@@ -25,6 +25,7 @@ import {
   cancelSingleNativeReminder,
 } from "@/lib/capacitor-notifications";
 import { apiRequest } from "@/lib/queryClient";
+import { isCycleTaskMirror } from "@shared/operating-cycle";
 import type {
   Task,
   CalendarEvent,
@@ -220,6 +221,7 @@ function tasksToItems(tasks: Task[], daysAhead = 0): ScheduleableItem[] {
 function eventsToItems(events: CalendarEvent[], daysAhead = 0): ScheduleableItem[] {
   const out: ScheduleableItem[] = [];
   for (const ev of events) {
+    if (isCycleTaskMirror(ev)) continue;
     const start = parseDateMaybe(ev.startTime);
     if (!start || !isWithinDays(start, daysAhead)) continue;
     const end = parseDateMaybe(ev.endTime);

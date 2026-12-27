@@ -31,6 +31,7 @@ import {
   type MonitoringAlert,
 } from "@shared/schema";
 import { sendOperatorAlertEmail } from "./email";
+import { isCycleTaskMirror } from "@shared/operating-cycle";
 
 const VAPID_ROW_ID = "default";
 const SCHEDULER_INTERVAL_MS = 60 * 1000;
@@ -908,6 +909,7 @@ async function buildRemindersForUser(
     });
   }
   for (const ev of userEvents) {
+    if (isCycleTaskMirror(ev)) continue; // the task owns reminders, including completion cancellation
     const start = toDate(ev.startTime);
     if (!start) continue;
     if (start < startOfDay || start >= endOfDay) continue;

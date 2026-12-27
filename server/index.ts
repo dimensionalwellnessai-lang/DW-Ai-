@@ -1,6 +1,7 @@
 import express, { type Request, Response, NextFunction } from "express";
 import helmet from "helmet";
 import { registerRoutes } from "./routes";
+import { registerOperatingCycleRoutes } from "./routes/operating-cycle";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { runMigrations } from "./migrate";
@@ -118,6 +119,7 @@ app.use((req, res, next) => {
   }
 
   await registerRoutes(httpServer, app);
+  registerOperatingCycleRoutes(app);
 
   // Initialize web push + start the server-side reminder scheduler so
   // pre-task and post-task notifications fire even when the user's tab/PWA
