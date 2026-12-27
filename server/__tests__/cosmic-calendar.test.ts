@@ -49,6 +49,7 @@ vi.mock("../ephemeris", () => ({
   computeTodaySnapshot: vi.fn(),
   computeCalendarEvents,
   currentTransits: vi.fn(),
+  moonPhaseInfo: vi.fn(() => ({name:"Full Moon",emoji:"🌕",illumination:1})),
   // Pass-through cache so the test exercises the real call path on every
   // request without sharing state across tests.
   withCache: vi.fn((_k: string, _ttl: number, fn: () => unknown) => fn()),
@@ -90,6 +91,8 @@ describe("GET /api/cosmic/calendar", () => {
     });
     expect(Array.isArray(body.events)).toBe(true);
     expect(body.events.length).toBeGreaterThan(0);
+    expect(body.days).toHaveLength(31);
+    expect(body.days[0]).toMatchObject({date:"2026-05-01",phase:"Full Moon",illumination:1});
     expect(body.events[0]).toMatchObject({
       type: "full_moon",
       label: "Full Moon in Scorpio",

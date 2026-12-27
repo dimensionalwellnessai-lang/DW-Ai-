@@ -18,12 +18,12 @@ export function registerContentFeedRoutes(app: Express): void {
         storage.getOnboardingProfile(userId),
       ]);
 
-      const activeGoals = goals.filter((g: any) => g.status === "active").slice(0, 5);
+      const activeGoals = goals.filter(g => g.isActive !== false && (g.progress ?? 0) < (g.targetValue ?? 100)).slice(0, 5);
       const activeHabits = habits.filter((h: any) => h.isActive !== false).slice(0, 8);
 
       const context = [
-        user?.name && `User: ${user.name}`,
-        profile?.fitnessGoal && `Fitness goal: ${profile.fitnessGoal}`,
+        user?.firstName && `User: ${user.firstName}`,
+        profile?.shortTermGoals && `Near-term goals: ${profile.shortTermGoals}`,
         activeGoals.length && `Active goals: ${activeGoals.map((g: any) => g.title).join(", ")}`,
         activeHabits.length && `Daily habits: ${activeHabits.map((h: any) => h.title).join(", ")}`,
       ].filter(Boolean).join("\n");

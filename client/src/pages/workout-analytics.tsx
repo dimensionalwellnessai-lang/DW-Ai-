@@ -27,7 +27,7 @@ function formatWeek(w: string) {
 }
 
 export default function WorkoutAnalyticsPage() {
-  usePageMeta({ title: "Workout Analytics | DW Wellness AI" });
+  usePageMeta("Workout Analytics | DW Wellness AI");
   const [, setLocation] = useLocation();
 
   const { data, isLoading } = useQuery<AnalyticsData>({

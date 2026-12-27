@@ -9,6 +9,8 @@ import { openai, getAiConfigStatus } from "../openai";
 
 import { insertCalendarEventSchema } from "@shared/schema";
 
+const PLANNER_CATEGORY_TO_EVENT_TYPE: Record<string,string> = { workout:"workout", meal:"meal", work:"event", personal:"event", social:"event", wellness:"meditation", sleep:"event" };
+
 export function registerWeekPlannerRoutes(app: Express): void {
   app.post("/api/week-planner/chat", chatLimiter, requireAuth, async (req, res) => {
     try {

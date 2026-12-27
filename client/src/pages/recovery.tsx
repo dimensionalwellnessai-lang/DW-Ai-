@@ -351,6 +351,7 @@ export function RecoveryPage() {
       reminders: [],
       recurring: false,
       recurrencePattern: null,
+      recurrenceEndDate: null,
       relatedFoundationIds: [],
       tags,
     });

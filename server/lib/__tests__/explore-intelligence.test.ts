@@ -56,6 +56,13 @@ describe("explore intelligence mix", () => {
           dimension: "intellectual",
           readTime: "1 min",
         },
+        ...Array.from({length: 4}, (_,i) => ({
+          id: `extra-${i}`, type: "article" as const, bucket: "explore" as const,
+          title: `News about a different topic ${i}`, summary: "A distinct news fixture",
+          synopsis: "A distinct news fixture", dwConnection: "Related perspective",
+          url: `https://example.test/news/${i}`, source: "News",
+          dimension: "intellectual", readTime: "5 min",
+        })),
       ],
       savedContent: [],
       interests: ["Yoruba studies"],
@@ -74,6 +81,7 @@ describe("explore intelligence mix", () => {
     expect(titles).toContain("From Your Interests");
     expect(titles).toContain("Something New");
     expect(titles).toContain("What the World Is Talking About");
+    expect(feed.sections.find(section=>section.key==="world_talking")?.cards.every(card=>card.recommendationClass==="timely")).toBe(true);
     expect(titles).toContain("Connections You May Not Have Noticed");
 
     const symbolicCard = feed.cards.find((card) => card.lens === "symbolic");

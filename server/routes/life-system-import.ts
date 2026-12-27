@@ -31,7 +31,7 @@ export function registerLifeSystemImportRoutes(app: Express): void {
     try {
       const userId = (req.session as any).userId;
       const { parsed, scheduleFrequency, startDate, conflictResolutions } = req.body as {
-        parsed: import("./life-system-parser.js").ParsedLifeSystem;
+        parsed: import("../life-system-parser").ParsedLifeSystem;
         scheduleFrequency: "weekly" | "biweekly" | "every3weeks" | "monthly";
         startDate: string;
         conflictResolutions: Record<string, "keep_existing" | "use_new">;
@@ -60,7 +60,7 @@ export function registerLifeSystemImportRoutes(app: Express): void {
         existingCalKeys.add(key);
         const enriched = {
           ...eventData,
-          linkedMeta: { ...(eventData.linkedMeta ?? {}), source: "life_system_import" },
+          linkedMeta: { ...(eventData.linkedMeta && typeof eventData.linkedMeta === "object" && !Array.isArray(eventData.linkedMeta) ? eventData.linkedMeta : {}), source: "life_system_import" },
         };
         return storage.createCalendarEvent(enriched);
       };
@@ -399,7 +399,7 @@ export function registerLifeSystemImportRoutes(app: Express): void {
         for (const slot of mealSlotsConfig) {
           const items = dayData.meals?.[slot.key];
           if (!items?.length) continue;
-          const macros = (dayData.meals as any)?.[slot.macrosKey] as import("./life-system-parser.js").ParsedMacros | undefined;
+          const macros = (dayData.meals as any)?.[slot.macrosKey] as import("../life-system-parser").ParsedMacros | undefined;
           const macroNote = macros
             ? `Est. macros: ${macros.calories} cal · ${macros.protein}g protein · ${macros.carbs}g carbs · ${macros.fat}g fat`
             : undefined;

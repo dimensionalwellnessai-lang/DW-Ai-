@@ -2,7 +2,7 @@
  * Provision schema first: DATABASE_URL=<local-test-url> npm run db:push -- --force
  * Then DWAI_CYCLE_TEST_DB_URL=<same-url> npm run test:run -- --project server operating-cycle-db
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -14,7 +14,7 @@ import {
   calendarEvents,
   habits,
   habitLogs,
-  onboardingProfiles,
+  onboardingProfiles, notifications, notificationPreferences, operatingCyclePreferences, operatingCycleNoticeLedger,
 } from "@shared/schema";
 
 const url = process.env.DWAI_CYCLE_TEST_DB_URL;
@@ -77,6 +77,7 @@ describe.skipIf(!url)("operating cycle — real local PostgreSQL and HTTP", () =
     if (!database) return;
     const { db, pool } = database;
     for (const id of [testUser, otherUser]) {
+      await db.delete(notificationPreferences).where(eq(notificationPreferences.userId,id));
       await db.delete(calendarEvents).where(eq(calendarEvents.userId, id));
       await db.delete(tasks).where(eq(tasks.userId, id));
       await db.delete(goals).where(eq(goals.userId, id));
@@ -87,6 +88,57 @@ describe.skipIf(!url)("operating cycle — real local PostgreSQL and HTTP", () =
     }
     await pool.end();
   }, 30000);
+  it("reviews opted-in users while no client is open, deduplicates even after dismissal, respects timing and ownership", async () => {
+    const {db}=database;
+    const {runOperatingCycleTick,runOperatingCycleForUser}=await import("../operating-cycle-scheduler");
+    const path="/api/operating-cycle/proactive";
+    const set=(uid:string,body:unknown)=>fetch(origin+path,{method:"PUT",headers:headers(uid),body:JSON.stringify(body)});
+    expect((await request(path)).status).toBe(401);
+    expect((await (await request(path,testUser)).json()).enabled).toBe(false);
+    expect((await set(testUser,{enabled:true,attentionEnabled:true,timezone:"UTC",userId:otherUser})).status).toBe(400);
+    expect((await set(testUser,{enabled:true,attentionEnabled:true,timezone:"bad"})).status).toBe(400);
+    expect((await set(testUser,{enabled:true,attentionEnabled:true,timezone:"UTC"})).status).toBe(200);
+    const notify=vi.fn<typeof import("../push").sendPushToUser>(async()=>({sent:1,removed:0}));
+    const now=Date.parse("2026-12-27T08:00:00Z");
+    const id=randomUUID();
+    await db.insert(tasks).values({id,userId:testUser,title:"Finish a saved task",dueDate:"2026-12-26",scheduledStart:"2026-12-27T06:00:00Z",scheduledEnd:"2026-12-27T06:30:00Z"});
+    // No HTTP request or browser involved in generating the review.
+    await Promise.all([runOperatingCycleTick(now,notify),runOperatingCycleForUser(testUser,now,notify)]);
+    const latest=await (await request(path,testUser)).json();
+    expect(latest.lastReview.overdueTasks).toEqual([{id,title:"Finish a saved task"}]);
+    expect(latest.lastReview.activeGoals).toBe(1);
+    expect((await (await request(path,otherUser)).json()).lastReview).toBeNull();
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0]).toEqual([testUser,expect.objectContaining({body:"You have a new headquarters check-in.",url:"/command-center"})]);
+    const notices=await db.select().from(notifications).where(eq(notifications.userId,testUser));
+    expect(notices).toHaveLength(1);
+    expect(notices[0].metadata).toMatchObject({kind:"morning",pushState:"sent"});
+    expect(await db.select().from(notifications).where(eq(notifications.userId,otherUser))).toHaveLength(0);
+    await db.delete(notifications).where(eq(notifications.id,notices[0].id));
+    await runOperatingCycleTick(now+15*60_000,notify);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(await db.select().from(notifications).where(eq(notifications.userId,testUser))).toHaveLength(0);
+    await db.insert(notificationPreferences).values({userId:testUser,quietHoursEnabled:true,quietHoursStart:"12:00",quietHoursEnd:"19:00"});
+    await runOperatingCycleTick(Date.parse("2026-12-27T14:00:00Z"),notify);
+    expect(notify).toHaveBeenCalledTimes(1);
+    await runOperatingCycleTick(Date.parse("2026-12-27T19:00:00Z"),notify);
+    expect(notify).toHaveBeenCalledTimes(2);
+    await db.update(tasks).set({isCompleted:true,status:"done"}).where(eq(tasks.id,id));
+    await runOperatingCycleTick(Date.parse("2026-12-27T21:00:00Z"),notify);
+    expect(notify).toHaveBeenCalledTimes(3);
+    const evening=await (await request(path,testUser)).json();
+    expect(evening.lastReview.overdueCount).toBe(0);
+    expect(evening.lastReview.scheduledTasksCompleted).toBe(1);
+    expect(await db.select().from(operatingCycleNoticeLedger).where(eq(operatingCycleNoticeLedger.userId,testUser))).toHaveLength(3);
+    expect((await set(testUser,{enabled:false,attentionEnabled:true,timezone:"UTC"})).status).toBe(200);
+    await runOperatingCycleTick(Date.parse("2026-12-28T08:00:00Z"),notify);
+    expect(notify).toHaveBeenCalledTimes(3);
+    await db.delete(tasks).where(eq(tasks.id,id));
+    await db.delete(notifications).where(eq(notifications.userId,testUser));
+    await db.delete(operatingCycleNoticeLedger).where(eq(operatingCycleNoticeLedger.userId,testUser));
+    await db.delete(notificationPreferences).where(eq(notificationPreferences.userId,testUser));
+    await db.delete(operatingCyclePreferences).where(eq(operatingCyclePreferences.userId,testUser));
+  });
   it("enforces auth and ownership, schedules atomically, retries safely, and reflects completion", async () => {
     const path = "/api/operating-cycle?timezone=UTC";
     expect((await request(path)).status).toBe(401);

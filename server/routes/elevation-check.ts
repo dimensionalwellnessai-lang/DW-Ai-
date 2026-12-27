@@ -66,7 +66,7 @@ export function registerElevationCheckRoutes(app: Express): void {
         moodData.logs,
         moodData.hasPriorLogs,
         // Only pass learning profile when personalization is enabled
-        (learningProfile?.learningEnabled !== false) ? (learningProfile ?? undefined) : undefined,
+        learningProfile && learningProfile.learningEnabled !== false ? { preferredActionTypes: learningProfile.preferredActionTypes ?? [], frictionPoints: learningProfile.frictionPoints ?? [], wins: learningProfile.wins ?? [] } : undefined,
       );
 
       const check = await storage.upsertElevationCheck({
@@ -86,42 +86,6 @@ export function registerElevationCheckRoutes(app: Express): void {
 
   // Support report endpoint (accessible to both guests and authenticated users)
 
-  const detailedSupportReportSchema = z.object({
-    category: z.enum(["bug", "demo_mismatch", "voice", "content_feed", "scheduling", "other"]),
-    description: z.string().min(1),
-    stepsToReproduce: z.string().optional(),
-    eventType: z.string().optional(),
-    requestedTerm: z.string().optional(),
-    normalizedTerm: z.string().optional(),
-    closestMatch: z.object({ id: z.string().optional(), name: z.string().optional() }).optional(),
-    confidence: z.number().min(0).max(1).optional(),
-    includeTechnicalDetails: z.boolean(),
-    technicalDetails: z.object({
-      appVersion: z.string().optional(),
-      platform: z.string().optional(),
-      deviceModel: z.string().optional(),
-      osVersion: z.string().optional(),
-      userAgent: z.string().optional(),
-    }).optional(),
-    includeRecentContext: z.boolean(),
-    recentContext: z.object({
-      route: z.string().optional(),
-      screen: z.string().optional(),
-      lastAction: z.string().optional(),
-    }).optional(),
-    includeConversationSnippet: z.boolean(),
-    conversationSnippet: z.object({
-      conversationId: z.string().optional(),
-      lastUserMessage: z.string().optional(),
-      lastDwReply: z.string().optional(),
-    }).optional(),
-    includeConstraintsSnapshot: z.boolean(),
-    constraintsSnapshot: z.object({
-      equipment: z.unknown().optional(),
-      injuries: z.unknown().optional(),
-      lowImpact: z.boolean().optional(),
-      dietaryRules: z.unknown().optional(),
-    }).optional(),
-  });
+
 
 }

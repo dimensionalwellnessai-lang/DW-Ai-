@@ -328,7 +328,7 @@ export function registerWellnessTrackingRoutes(app: Express): void {
   // Achievements endpoints
   app.get("/api/achievements", requireAuth, async (req, res) => {
     try {
-      const achievements = await storage.getAchievements(req.user!.id);
+      const achievements = await storage.getAchievements(req.session.userId!);
       res.json(achievements);
     } catch (error) {
       console.error("Get achievements error:", error);
@@ -339,7 +339,7 @@ export function registerWellnessTrackingRoutes(app: Express): void {
   app.post("/api/achievements", requireAuth, async (req, res) => {
     try {
       const achievement = await storage.createAchievement({
-        userId: req.user!.id,
+        userId: req.session.userId!,
         ...req.body,
       });
       res.json(achievement);
@@ -354,7 +354,7 @@ export function registerWellnessTrackingRoutes(app: Express): void {
     try {
       const { streakType } = req.query;
       const streaks = await storage.getStreaks(
-        req.user!.id,
+        req.session.userId!,
         streakType as string | undefined
       );
       res.json(streaks);
@@ -367,7 +367,7 @@ export function registerWellnessTrackingRoutes(app: Express): void {
   app.post("/api/streaks", requireAuth, async (req, res) => {
     try {
       const streak = await storage.createStreak({
-        userId: req.user!.id,
+        userId: req.session.userId!,
         ...req.body,
       });
       res.json(streak);

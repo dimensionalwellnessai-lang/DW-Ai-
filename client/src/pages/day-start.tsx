@@ -20,7 +20,7 @@ function formatDate(): string {
 }
 
 export default function DayStartPage() {
-  usePageMeta({ title: "Start Your Day — DW" });
+  usePageMeta("Start Your Day — DW");
   const [, nav] = useLocation();
   const context = useAssistantLaunch();
   const prefs = getVoicePreferences();

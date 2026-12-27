@@ -390,7 +390,8 @@ interface ReminderPayload {
     | "relationship_nudge"
     | "guide_checkin"
     | "challenge_reminder"
-    | "plaid_reconnect";
+    | "plaid_reconnect"
+    | "operating_cycle";
   url?: string;
   // Required for pre/post-task reminders so the service worker can post the
   // quick-reply back to the app; optional for other notification types that

@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { buildProactiveReview,dueReviewKinds,reviewMessage } from "@shared/operating-cycle-proactive";
+import type { CycleInput } from "@shared/operating-cycle";
+const zone="America/Los_Angeles";
+const time=(iso:string)=>Date.parse(iso);
+const empty=():CycleInput=>({pillars:[],goals:[],projects:[],lifeProjects:[],insights:[],followups:[],tasks:[],events:[],blocks:[],habits:[],habitLogs:[]});
+describe("background headquarters reviews",()=>{
+  it("uses local dates across the DST transition and distinguishes due today from overdue",()=>{
+    const input=empty();
+    input.tasks=[
+      {id:"past",title:"Past due",dueDate:"2026-03-07"},
+      {id:"today",title:"Due today",dueDate:"2026-03-08"},
+      {id:"done",title:"Done",dueDate:"2026-03-07",isCompleted:true},
+      {id:"late",title:"Late",scheduledStart:"2026-03-08T15:00:00Z",scheduledEnd:"2026-03-08T15:30:00Z"},
+    ];
+    input.habits=[{id:"h",title:"Read daily",frequency:"daily"},{id:"h2",title:"Stretch",frequency:"daily"}];
+    input.habitLogs=[{habitId:"h",completedAt:"2026-03-08T10:00:00Z"}];
+    input.events=[{id:"tomorrow",title:"Tomorrow",startTime:"2026-03-09T15:00:00Z",endTime:"2026-03-09T16:00:00Z"}];
+    const now=time("2026-03-08T16:00:00Z"), review=buildProactiveReview(input,now,zone);
+    expect(review.dateKey).toBe("2026-03-08");
+    expect(review.overdueTasks.map(t=>t.id)).toEqual(["past","late"]);
+    expect(review.dailyHabitsLoggedToday).toBe(1);
+    expect(review.dailyHabits).toBe(2);
+    expect(review.tomorrowAgendaCount).toBe(1);
+    expect(reviewMessage("evening",review).body).toContain("marked done");
+    expect(dueReviewKinds(review,now,{},true)).toEqual(["morning"]);
+    expect(dueReviewKinds(review,time("2026-03-08T22:00:00Z"),{},true)).toEqual(["attention"]);
+    expect(dueReviewKinds(review,time("2026-03-09T04:00:00Z"),{},true)).toEqual(["evening"]);
+  });
+  it("respects opt-outs and midnight-spanning quiet hours",()=>{
+    const input=empty();input.tasks=[{id:"t",title:"Past due",dueDate:"2026-03-07"}];
+    const now=time("2026-03-08T16:00:00Z"),review=buildProactiveReview(input,now,zone);
+    expect(dueReviewKinds(review,now,{accountabilityEnabled:false},true)).toEqual([]);
+    expect(dueReviewKinds(review,now,{morningBriefingEnabled:false},true)).toEqual([]);
+    expect(dueReviewKinds(review,now,{quietHoursEnabled:true,quietHoursStart:"22:00",quietHoursEnd:"10:00"},true)).toEqual([]);
+    expect(dueReviewKinds(review,time("2026-03-09T06:00:00Z"),{quietHoursEnabled:true},true)).toEqual([]);
+    expect(dueReviewKinds(review,time("2026-03-08T22:00:00Z"),{},false)).toEqual([]);
+    expect(dueReviewKinds(review,time("2026-03-09T04:00:00Z"),{eveningSummaryEnabled:false},true)).toEqual([]);
+  });
+  it("does not invent work for blank accounts; tomorrow's saved agenda is enough for a check-in",()=>{
+    const now=time("2026-03-08T16:00:00Z");
+    expect(dueReviewKinds(buildProactiveReview(empty(),now,zone),now,{},true)).toEqual([]);
+    const input=empty();input.events=[{id:"tomorrow",title:"Meeting",startTime:"2026-03-09T15:00:00Z",endTime:"2026-03-09T16:00:00Z"}];
+    const review=buildProactiveReview(input,now,zone);
+    expect(review.hasSavedWork).toBe(true);
+    expect(review.tomorrowAgendaCount).toBe(1);
+  });
+});

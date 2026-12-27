@@ -31,7 +31,7 @@ export function registerRoutinesBrowseRoutes(app: Express): void {
     const { templateId, templateTitle, defaultSteps } = body;
 
     try {
-      if (!aiConfig.configured) {
+      if (!getAiConfigStatus().configured) {
         return res.json({ steps: defaultSteps, aiGenerated: false, reason: "AI not configured" });
       }
 
@@ -47,7 +47,6 @@ export function registerRoutinesBrowseRoutes(app: Express): void {
           ]);
           userContext = {
             fitnessGoal: userProfile?.fitnessGoal || null,
-            energyLevel: userProfile?.energyLevel || null,
             goals: goals.slice(0, 3).map((g: Goal) => g.title),
             habits: habits.slice(0, 3).map((h: Habit) => h.title),
           };
@@ -286,7 +285,7 @@ Return ONLY:
         "night": "light evening snack or sleep-supportive food",
       };
 
-      let userId: number | undefined;
+      let userId: string | undefined;
       let userTopics = "";
       if (req.session?.userId) {
         userId = req.session.userId;

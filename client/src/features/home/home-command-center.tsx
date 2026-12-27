@@ -182,6 +182,7 @@ export default function HomeCommandCenter() {
     "/api/calendar",
     "/api/today",
     "/api/operating-cycle",
+    "/api/operating-cycle/proactive",
     "/api/dw/followups",
     "/api/dw/latestJournal",
     "/api/mood/today",

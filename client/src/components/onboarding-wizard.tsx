@@ -135,27 +135,8 @@ const STEP_VOICE_SCRIPTS: Record<number, string | ((name: string | null) => stri
 
 // ─── Speech recognition shims ─────────────────────────────────────────────────
 
-interface SpeechRecognitionEvent { results: SpeechRecognitionResultList; }
-interface SpeechRecognitionErrorEvent { error: string; }
-interface SpeechRecognitionInstance {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onstart: (() => void) | null;
-  onresult: ((e: SpeechRecognitionEvent) => void) | null;
-  onerror: ((e: SpeechRecognitionErrorEvent) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-}
-interface SpeechRecognitionCtor { new(): SpeechRecognitionInstance; }
-declare global {
-  interface Window {
-    SpeechRecognition?: SpeechRecognitionCtor;
-    webkitSpeechRecognition?: SpeechRecognitionCtor;
-  }
-}
+import type { SpeechRecognitionInstance, SpeechRecognitionConstructor as SpeechRecognitionCtor } from "@/lib/speech-recognition";
+
 function getSR(): SpeechRecognitionCtor | null {
   if (typeof window === "undefined") return null;
   return window.SpeechRecognition ?? window.webkitSpeechRecognition ?? null;

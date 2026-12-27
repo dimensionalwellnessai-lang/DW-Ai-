@@ -1,4 +1,6 @@
 import OpenAI from "openai";
+import type { ChatCompletion, ChatCompletionChunk, ChatCompletionCreateParamsBase, ChatCompletionCreateParamsNonStreaming, ChatCompletionCreateParamsStreaming } from "openai/resources/chat/completions";
+import type { Stream } from "openai/streaming";
 import type { CoachingMode } from "@shared/schema";
 import { chatComplete } from "./ai-engine";
 
@@ -455,10 +457,11 @@ function _releaseSlot(): void {
 // ─── Wrap chat.completions.create with resilience ─────────────────────────────
 const _originalCreate = _openai.chat.completions.create.bind(_openai.chat.completions);
 
-(_openai.chat.completions as { create: typeof _openai.chat.completions.create }).create = async function resilientCreate(
-  params: Parameters<typeof _openai.chat.completions.create>[0],
-  options?: Parameters<typeof _openai.chat.completions.create>[1],
-): Promise<ReturnType<typeof _openai.chat.completions.create>> {
+type CompletionOptions = Parameters<typeof _originalCreate>[1];
+function resilientCreate(params: ChatCompletionCreateParamsNonStreaming, options?: CompletionOptions): Promise<ChatCompletion>;
+function resilientCreate(params: ChatCompletionCreateParamsStreaming, options?: CompletionOptions): Promise<Stream<ChatCompletionChunk>>;
+function resilientCreate(params: ChatCompletionCreateParamsBase, options?: CompletionOptions): Promise<ChatCompletion | Stream<ChatCompletionChunk>>;
+async function resilientCreate(params: ChatCompletionCreateParamsBase, options?: CompletionOptions): Promise<ChatCompletion | Stream<ChatCompletionChunk>> {
   // ── Concurrency gate: queue requests during load spikes ────────────────────
   await _acquireSlot();
 
@@ -468,7 +471,7 @@ const _originalCreate = _openai.chat.completions.create.bind(_openai.chat.comple
       try {
         const result = await _withRetry(() => _originalCreate(params as Parameters<typeof _originalCreate>[0], options as Parameters<typeof _originalCreate>[1]), 3, 400);
         _recordSuccess("openai");
-        return result as ReturnType<typeof _openai.chat.completions.create>;
+        return result;
       } catch (err: any) {
         // Only trip circuit for non-rate-limit errors; 429 is expected under load
         if (err?.status !== 429) {
@@ -493,7 +496,7 @@ const _originalCreate = _openai.chat.completions.create.bind(_openai.chat.comple
           );
           _recordSuccess("perplexity");
           console.log("[openai] Perplexity fallback succeeded");
-          return result as ReturnType<typeof _openai.chat.completions.create>;
+          return result;
         } catch (err) {
           _recordFailure("perplexity");
           console.error("[openai] Perplexity fallback also failed:", (err as Error).message);
@@ -506,10 +509,16 @@ const _originalCreate = _openai.chat.completions.create.bind(_openai.chat.comple
   } finally {
     _releaseSlot();
   }
-} as typeof _openai.chat.completions.create;
+}
 
 // Export the resilient openai instance for direct use in routes
-const openai = _openai;
+// Resilient completion creation resolves a normal Promise, unlike the SDK's
+// APIPromise; audio and images keep their original SDK resource instances.
+const openai = {
+  chat: { completions: { create: resilientCreate } },
+  audio: _openai.audio,
+  images: _openai.images,
+};
 export { openai };
 
 /**

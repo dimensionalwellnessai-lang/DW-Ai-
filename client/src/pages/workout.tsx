@@ -701,23 +701,23 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
             {/* ── DW Education Cards ─────────────────────────────── */}
             {(() => {
               const goal = bodyProfile?.bodyGoal;
-              const fatPct = bodyProfile?.bodyFatPercentage;
+              const fatPct = bodyProfile?.measurements?.bodyFatPercent;
 
               // Body composition question — only show when user has a body goal
               if (!goal) return null;
 
               const goalLabels: Record<string, string> = {
-                lose_fat: "lose body fat",
+                slim_fit: "work toward your preferred body composition",
                 build_muscle: "build muscle",
                 tone: "tone up",
                 maintain: "maintain your current physique",
-                athletic_performance: "improve athletic performance",
+                endurance: "improve endurance",
               };
               const goalLabel = goalLabels[goal] ?? goal;
 
               const topic = goal === "build_muscle" && fatPct && fatPct > 18
                 ? `I want to build muscle but I also have body fat to lose (around ${fatPct}% body fat). Should I lose the fat first or start building muscle now? Which approach will actually work better for my situation and why?`
-                : goal === "lose_fat"
+                : goal === "slim_fit"
                   ? `I want to lose body fat${fatPct ? ` (currently around ${fatPct}%)` : ""}. What does that actually mean — does the fat just disappear? Where does it go? And how do my workouts vs my eating affect this differently?`
                   : goal === "build_muscle"
                     ? `I want to build muscle. How does muscle actually grow — like, what's happening in my body when I lift weights? And how much protein do I really need, and why does it matter?`
@@ -731,7 +731,7 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
                   question={
                     goal === "build_muscle" && fatPct && fatPct > 18
                       ? "Should you lose fat first or start building muscle?"
-                      : goal === "lose_fat"
+                      : goal === "slim_fit"
                         ? "Where does fat actually go when you lose it?"
                         : goal === "build_muscle"
                           ? "How does muscle actually grow — and what do you need?"
@@ -743,8 +743,6 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
                   userContext={{
                     bodyGoal: goal,
                     bodyFatPercentage: fatPct,
-                    bmi: bodyProfile?.bmi,
-                    fitnessLevel: bodyProfile?.fitnessLevel,
                   }}
                   accent="primary"
                 />

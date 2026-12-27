@@ -132,6 +132,14 @@ app.use((req, res, next) => {
     console.error("[push] Failed to start reminder scheduler:", err);
   }
 
+  // Background headquarters reviews run without a browser session or AI calls.
+  try {
+    const { startOperatingCycleScheduler } = await import("./operating-cycle-scheduler");
+    startOperatingCycleScheduler();
+  } catch (err) {
+    console.error("[operating-cycle] Failed to start scheduler:", err);
+  }
+
   // Start the background mood-insights refresh so the Correlations tab is
   // pre-warmed for every active user instead of only refreshing when the
   // user taps "Recompute". See server/mood-insights-scheduler.ts.

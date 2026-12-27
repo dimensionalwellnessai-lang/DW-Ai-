@@ -39,12 +39,15 @@ const MENU_ICON_MAP: Record<string, typeof Sun> = {
 
 interface PageHeaderProps {
   title: React.ReactNode;
+  subtitle?: string;
+  description?: string;
+  icon?: React.ReactNode;
   showBack?: boolean;
   backPath?: string;
   rightContent?: React.ReactNode;
 }
 
-export function PageHeader({ title, showBack = true, backPath, rightContent }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, description, icon, showBack = true, backPath, rightContent }: PageHeaderProps) {
   const [, setLocation] = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const { menuOpen: navMenuOpen, toggleMenu, closeMenu } = useNavigationStore();
@@ -141,9 +144,13 @@ export function PageHeader({ title, showBack = true, backPath, rightContent }: P
             <Menu className="h-6 w-6 text-foreground" aria-hidden="true" />
           </Button>
         </div>
-        <h1 className="font-display text-xl font-medium flex-1 text-foreground" data-testid="text-page-title">
-          {title}
-        </h1>
+        <div className="flex flex-1 min-w-0 items-center gap-2">
+          {icon && <span aria-hidden="true" className="shrink-0">{icon}</span>}
+          <div className="min-w-0">
+            <h1 className="font-display text-xl font-medium text-foreground truncate" data-testid="text-page-title">{title}</h1>
+            {(subtitle || description) && <p className="text-xs text-muted-foreground truncate" title={subtitle || description}>{subtitle || description}</p>}
+          </div>
+        </div>
         <NotificationBell />
         {rightContent}
       </header>

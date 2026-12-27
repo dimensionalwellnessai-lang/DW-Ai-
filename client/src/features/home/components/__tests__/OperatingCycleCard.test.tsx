@@ -26,6 +26,7 @@ const initial = (): CycleInput => ({
 });
 const snapshot = (input: CycleInput) =>
   buildOperatingCycle(input, Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+const proactive = { enabled:false, attentionEnabled:true, timezone:null, lastReviewedAt:null, lastReview:null, lastError:null, timing:{} };
 const response = (data: unknown) =>
   new Response(JSON.stringify(data), {
     status: 200,
@@ -50,13 +51,31 @@ describe("headquarters dashboard", () => {
   it("shows transformation and maintenance together and does not write on mount or opening a proposal", async () => {
     api.mockResolvedValue(response(snapshot(initial())));
     // Return a fresh response for each request.
-    api.mockImplementation(async () => response(snapshot(initial())));
+    api.mockImplementation(async (_method,url) => response(url.endsWith("/proactive") ? proactive : snapshot(initial())));
     show();
     expect(await screen.findByText("Read daily")).toBeTruthy();
     expect(screen.getByText("Maintain what matters")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Review next action" }));
     expect(screen.getByRole("button", { name: "Approve & schedule" })).toBeTruthy();
     expect(api.mock.calls.every(([method]) => method === "GET")).toBe(true);
+  });
+  it("enables background reviews only after explicit opt-in and allows disabling", async () => {
+    let preferences = {...proactive};
+    api.mockImplementation(async (method,url,body) => {
+      if (url.endsWith("/proactive")) {
+        if (method === "PUT") preferences = {...preferences,...body as typeof proactive};
+        return response(preferences);
+      }
+      return response(snapshot(initial()));
+    });
+    show();
+    const enable=await screen.findByRole("button",{name:"Turn on background check-ins"});
+    expect(api.mock.calls.every(([method])=>method==="GET")).toBe(true);
+    fireEvent.click(enable);
+    expect(await screen.findByText("Background reviews enabled")).toBeTruthy();
+    expect(api.mock.calls.find(([method])=>method==="PUT")?.[2]).toMatchObject({enabled:true,attentionEnabled:true});
+    fireEvent.click(screen.getByRole("button",{name:"Turn off background check-ins"}));
+    expect(await screen.findByRole("button",{name:"Turn on background check-ins"})).toBeTruthy();
   });
   it("submits only after approval and refreshes the saved plan", async () => {
     let input = initial();
@@ -67,7 +86,7 @@ describe("headquarters dashboard", () => {
         input = { ...input, tasks: [{ id: "saved", title: "Practice a skill", goalId: "g" }] };
         return response({ taskId: "saved", eventId: "event" });
       }
-      return response(snapshot(input));
+      return response(url.endsWith("/proactive") ? proactive : snapshot(input));
     });
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Review next action" }));
@@ -78,10 +97,10 @@ describe("headquarters dashboard", () => {
     expect(await screen.findByText(/You have work in progress/)).toBeTruthy();
   });
   it("exposes a scheduling conflict without claiming success", async () => {
-    api.mockImplementation(async (method) => {
+    api.mockImplementation(async (method,url) => {
       if (method === "POST")
         throw new Error('409: {"error":"That time overlaps your existing schedule."}');
-      return response(snapshot(initial()));
+      return response(url.endsWith("/proactive") ? proactive : snapshot(initial()));
     });
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Review next action" }));

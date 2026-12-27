@@ -118,7 +118,7 @@ const INJECTION_PATTERNS: RegExp[] = [
  */
 export function sanitizeTextFields<T>(value: T): T {
   if (typeof value === "string") {
-    let sanitized = value;
+    let sanitized: string = value;
     for (const pattern of INJECTION_PATTERNS) {
       // Reset lastIndex for global regexes to avoid skipping matches on
       // repeated calls to .replace() (exec() caches position in `g` regexes).

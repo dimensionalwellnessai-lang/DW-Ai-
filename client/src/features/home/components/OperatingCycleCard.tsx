@@ -1,3 +1,4 @@
+import { ProactiveCheckins } from "./ProactiveCheckins";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -160,7 +161,7 @@ function ActionApproval({
 
 async function refreshCycle() {
   await Promise.all(
-    ["/api/operating-cycle", "/api/tasks", "/api/calendar", "/api/today"].map((key) =>
+    ["/api/operating-cycle", "/api/operating-cycle/proactive", "/api/tasks", "/api/calendar", "/api/today"].map((key) =>
       queryClient.invalidateQueries({ queryKey: [key] })
     )
   );
@@ -218,12 +219,13 @@ function UserOperatingCycleCard({ userId }: { userId: string }) {
           variant="ghost"
           size="icon"
           aria-label="Refresh headquarters"
-          onClick={() => void cycle.refetch()}
+          onClick={() => { void cycle.refetch(); void queryClient.invalidateQueries({queryKey:["/api/operating-cycle/proactive",userId]}); }}
           disabled={cycle.isFetching}
         >
           <RefreshCw className={`h-4 w-4 ${cycle.isFetching ? "animate-spin" : ""}`} />
         </Button>
       </div>
+      <ProactiveCheckins userId={userId} timezone={timezone} />
       {cycle.isPending && (
         <p className="text-sm text-muted-foreground">
           Preparing your day from your saved life system…

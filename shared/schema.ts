@@ -1,3 +1,4 @@
+import type { ProactiveReview, ReviewKind } from "./operating-cycle-proactive";
 import { sql } from "drizzle-orm";
 import { pgTable, text, varchar, integer, boolean, timestamp, jsonb, real, numeric, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
@@ -137,7 +138,7 @@ export const onboardingProfiles = pgTable("onboarding_profiles", {
   currentCapacity: text("current_capacity"),
   tonePreference: text("tone_preference"),
   detailPreference: text("detail_preference"),
-  uncertaintyFlags: jsonb("uncertainty_flags"),
+  uncertaintyFlags: jsonb("uncertainty_flags").$type<{ barriersUnknown?: boolean; goalsUnclear?: boolean; capacityUnclear?: boolean; everythingConnected?: boolean }>(),
   suggestedStructure: jsonb("suggested_structure"),
   onboardingVersion: varchar("onboarding_version").default("v1"),
   completedAt: timestamp("completed_at"),
@@ -597,7 +598,7 @@ export const insertProjectMilestoneSchema = createInsertSchema(projectMilestones
 export type ProjectMilestone = typeof projectMilestones.$inferSelect;
 export type InsertProjectMilestone = z.infer<typeof insertProjectMilestoneSchema>;
 
-export const insertProjectArtifactSchema = createInsertSchema(projectArtifacts).omit({
+export const insertProjectArtifactSchema = createInsertSchema(projectArtifacts, { kind: () => z.enum(projectArtifactKindEnum) }).omit({
   id: true,
   addedAt: true,
 });
@@ -1616,7 +1617,7 @@ export const insertTaskSchema = createInsertSchema(tasks).omit({
   createdAt: true,
 });
 
-export const insertProjectSchema = createInsertSchema(projects).omit({
+export const insertProjectSchema = createInsertSchema(projects, { status: z.enum(projectStatusEnum).nullable().optional() }).omit({
   id: true,
   createdAt: true,
 });
@@ -2673,6 +2674,27 @@ export const notificationPreferences = pgTable("notification_preferences", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
+/** Explicit opt-in and persisted background review for the life headquarters. */
+export const operatingCyclePreferences = pgTable("operating_cycle_preferences", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(false),
+  attentionEnabled: boolean("attention_enabled").notNull().default(true),
+  timezone: text("timezone").notNull(),
+  lastReviewedAt: timestamp("last_reviewed_at"),
+  lastReview: jsonb("last_review").$type<ProactiveReview>(),
+  lastError: text("last_error"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [index("operating_cycle_enabled_idx").on(t.enabled, t.userId)]);
+/** Independent of inbox deletion: only one notice for a given local date and kind. */
+export const operatingCycleNoticeLedger = pgTable("operating_cycle_notice_ledger", {
+  id: varchar("id").primaryKey(),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  dateKey: text("date_key").notNull(),
+  kind: text("kind").notNull().$type<ReviewKind>(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [index("operating_cycle_notice_user_idx").on(t.userId)]);
+export type OperatingCyclePreferences = typeof operatingCyclePreferences.$inferSelect;
+
 export const notificationPreferencesRelations = relations(notificationPreferences, ({ one }) => ({
   user: one(users, {
     fields: [notificationPreferences.userId],
@@ -3415,7 +3437,7 @@ export const remindersRelations = relations(reminders, ({ one }) => ({
   }),
 }));
 
-export const insertReminderSchema = createInsertSchema(reminders).omit({
+export const insertReminderSchema = createInsertSchema(reminders, { type: () => z.enum(reminderTypeEnum), status: z.enum(reminderStatusEnum).optional(), responseState: z.enum(reminderResponseStateEnum).optional() }).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
@@ -3571,6 +3593,7 @@ export type InsertAccountabilityPartner = z.infer<typeof insertAccountabilityPar
 // ── In-App Notifications ──────────────────────────────────────────────────────
 export const notificationTypeEnum = [
   "dw_affirmation",
+  "operating_cycle",
   "dw_insight",
   "accountability",
   "friend_request",
@@ -3774,7 +3797,7 @@ export const triggerEvents = pgTable("trigger_events", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const insertTriggerEventSchema = createInsertSchema(triggerEvents).omit({
+export const insertTriggerEventSchema = createInsertSchema(triggerEvents, { outcome: z.enum(triggerOutcomeEnum).nullable().optional() }).omit({
   id: true,
   createdAt: true,
 });
@@ -3817,7 +3840,7 @@ export const dwRolePicks = pgTable("dw_role_picks", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const insertDwRolePickSchema = createInsertSchema(dwRolePicks).omit({
+export const insertDwRolePickSchema = createInsertSchema(dwRolePicks, { source: () => z.enum(dwRolePickSourceEnum), surface: () => z.enum(dwRolePickSurfaceEnum) }).omit({
   id: true,
   createdAt: true,
   overriddenByMode: true,
@@ -4211,7 +4234,7 @@ export const importedConversations = pgTable("imported_conversations", {
   index("imported_conversations_user_idx").on(t.userId),
 ]);
 
-export const insertImportedConversationSchema = createInsertSchema(importedConversations).omit({
+export const insertImportedConversationSchema = createInsertSchema(importedConversations, { source: () => z.enum(importedConversationSourceEnum) }).omit({
   id: true,
   importedAt: true,
 });
@@ -4353,6 +4376,7 @@ export const exerciseUpdateSchema = insertExerciseSchema
 export const workoutSessionUpdateSchema = insertWorkoutSessionSchema
   .omit({ userId: true, workoutPlanId: true })
   .partial()
+  .extend({ completedAt: z.string().datetime({ offset: true }).nullable().optional() })
   .strict();
 
 export const workoutSessionStepUpdateSchema = insertWorkoutSessionStepSchema

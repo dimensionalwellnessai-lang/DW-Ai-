@@ -844,7 +844,7 @@ export interface IStorage {
   createDwJournalEntry(entry: InsertDwJournalEntry): Promise<DwJournalEntry>;
   getDwFollowups(userId: string, status?: string): Promise<DwFollowup[]>;
   createDwFollowup(followup: InsertDwFollowup): Promise<DwFollowup>;
-  updateDwFollowupStatus(id: string, userId: string, status: string): Promise<DwFollowup | undefined>;
+  updateDwFollowup(id: string, userId: string, fields: Partial<Pick<DwFollowup, "status" | "snoozedUntil" | "acceptedAt" | "answeredAt" | "dismissedAt">>): Promise<DwFollowup | undefined>;
   // Elevation Engine (PR #3)
   getElevationCheckByDate(userId: string, date: string): Promise<ElevationCheck | undefined>;
   upsertElevationCheck(data: InsertElevationCheck): Promise<ElevationCheck>;
@@ -1129,16 +1129,18 @@ export class DatabaseStorage implements IStorage {
     await db.transaction(async (tx) => {
       await tx.delete(chatAttachments).where(eq(chatAttachments.userId, id));
       await tx.delete(aiPatternSnapshots).where(eq(aiPatternSnapshots.userId, id));
+      await tx.delete(baselineProfiles).where(inArray(baselineProfiles.blueprintId, tx.select({ id: wellnessBlueprints.id }).from(wellnessBlueprints).where(eq(wellnessBlueprints.userId, id))));
+      await tx.delete(stressSignals).where(inArray(stressSignals.blueprintId, tx.select({ id: wellnessBlueprints.id }).from(wellnessBlueprints).where(eq(wellnessBlueprints.userId, id))));
+      await tx.delete(stabilizingActions).where(inArray(stabilizingActions.blueprintId, tx.select({ id: wellnessBlueprints.id }).from(wellnessBlueprints).where(eq(wellnessBlueprints.userId, id))));
+      await tx.delete(supportPreferences).where(inArray(supportPreferences.blueprintId, tx.select({ id: wellnessBlueprints.id }).from(wellnessBlueprints).where(eq(wellnessBlueprints.userId, id))));
+      await tx.delete(recoveryReflections).where(inArray(recoveryReflections.blueprintId, tx.select({ id: wellnessBlueprints.id }).from(wellnessBlueprints).where(eq(wellnessBlueprints.userId, id))));
       await tx.delete(wellnessBlueprints).where(eq(wellnessBlueprints.userId, id));
-      await tx.delete(baselineProfiles).where(eq(baselineProfiles.userId, id));
-      await tx.delete(stressSignals).where(eq(stressSignals.userId, id));
-      await tx.delete(stabilizingActions).where(eq(stabilizingActions.userId, id));
-      await tx.delete(supportPreferences).where(eq(supportPreferences.userId, id));
-      await tx.delete(recoveryReflections).where(eq(recoveryReflections.userId, id));
-      await tx.delete(projectChats).where(eq(projectChats.userId, id));
+      await tx.delete(projectChats).where(inArray(projectChats.projectId, tx.select({ id: projects.id }).from(projects).where(eq(projects.userId, id))));
+      await tx.delete(importedConversations).where(eq(importedConversations.userId, id));
       await tx.delete(projects).where(eq(projects.userId, id));
-      await tx.delete(routineLogs).where(eq(routineLogs.userId, id));
+      await tx.delete(routineLogs).where(inArray(routineLogs.routineId, tx.select({ id: routines.id }).from(routines).where(eq(routines.userId, id))));
       await tx.delete(routines).where(eq(routines.userId, id));
+      await tx.delete(calendarEventTasks).where(eq(calendarEventTasks.userId, id));
       await tx.delete(calendarEvents).where(eq(calendarEvents.userId, id));
       await tx.delete(tasks).where(eq(tasks.userId, id));
       await tx.delete(challenges).where(eq(challenges.userId, id));
@@ -1146,27 +1148,27 @@ export class DatabaseStorage implements IStorage {
       await tx.delete(systemModules).where(eq(systemModules.userId, id));
       await tx.delete(dailyScheduleEvents).where(eq(dailyScheduleEvents.userId, id));
       await tx.delete(userSystemPreferences).where(eq(userSystemPreferences.userId, id));
-      await tx.delete(mealPlans).where(eq(mealPlans.userId, id));
       await tx.delete(mealPrepPreferences).where(eq(mealPrepPreferences.userId, id));
-      await tx.delete(shoppingListItems).where(eq(shoppingListItems.userId, id));
+      await tx.delete(shoppingListItems).where(inArray(shoppingListItems.shoppingListId, tx.select({ id: shoppingLists.id }).from(shoppingLists).where(eq(shoppingLists.userId, id))));
       await tx.delete(shoppingLists).where(eq(shoppingLists.userId, id));
+      await tx.delete(mealPlans).where(eq(mealPlans.userId, id));
       await tx.delete(wearableData).where(eq(wearableData.userId, id));
       await tx.delete(wearableDevices).where(eq(wearableDevices.userId, id));
       await tx.delete(astrologyPredictions).where(eq(astrologyPredictions.userId, id));
-      await tx.delete(importedDocumentItems).where(eq(importedDocumentItems.userId, id));
+      await tx.delete(importedDocumentItems).where(inArray(importedDocumentItems.documentId, tx.select({ id: importedDocuments.id }).from(importedDocuments).where(eq(importedDocuments.userId, id))));
       await tx.delete(importedDocuments).where(eq(importedDocuments.userId, id));
       await tx.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, id));
       await tx.delete(conversations).where(eq(conversations.userId, id));
       await tx.delete(userFeedback).where(eq(userFeedback.userId, id));
       await tx.delete(weeklyFeedbackResponses).where(eq(weeklyFeedbackResponses.userId, id));
-      await tx.delete(habitLogs).where(eq(habitLogs.userId, id));
+      await tx.delete(habitLogs).where(inArray(habitLogs.habitId, tx.select({ id: habits.id }).from(habits).where(eq(habits.userId, id))));
       await tx.delete(habits).where(eq(habits.userId, id));
       await tx.delete(goals).where(eq(goals.userId, id));
       await tx.delete(moodLogs).where(eq(moodLogs.userId, id));
       await tx.delete(checkIns).where(eq(checkIns.userId, id));
       await tx.delete(scheduleBlocks).where(eq(scheduleBlocks.userId, id));
       await tx.delete(categoryEntries).where(eq(categoryEntries.userId, id));
-      await tx.delete(aiSyncItems).where(eq(aiSyncItems.userId, id));
+      await tx.delete(aiSyncItems).where(inArray(aiSyncItems.sessionId, tx.select({ id: aiSyncSessions.id }).from(aiSyncSessions).where(eq(aiSyncSessions.userId, id))));
       await tx.delete(aiSyncSessions).where(eq(aiSyncSessions.userId, id));
       await tx.delete(interactionEvents).where(eq(interactionEvents.userId, id));
       await tx.delete(aiLearnings).where(eq(aiLearnings.userId, id));
@@ -4079,9 +4081,8 @@ export class DatabaseStorage implements IStorage {
 
   async getReminders(userId: string, status?: string): Promise<Reminder[]> {
     const userCond = eq(reminders.userId, userId);
-    const whereClause = status && status !== "all"
-      ? and(userCond, eq(reminders.status, status))
-      : userCond;
+    if (status && status !== "all" && status !== "scheduled" && status !== "sent" && status !== "dismissed" && status !== "cancelled") return [];
+    const whereClause = status === "scheduled" || status === "sent" || status === "dismissed" || status === "cancelled" ? and(userCond, eq(reminders.status, status)) : userCond;
     // Ascending: most imminent scheduled reminders appear first
     return db.select().from(reminders).where(whereClause).orderBy(reminders.scheduledAt);
   }

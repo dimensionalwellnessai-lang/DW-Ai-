@@ -68,7 +68,7 @@ class DeepLinkService {
         this.handleDeepLink(event.url);
       });
 
-      const result: LaunchUrlResult = await App.getLaunchUrl();
+      const result = await App.getLaunchUrl();
       if (result?.url) {
         // Delay slightly so the React tree is mounted and navigator is ready
         setTimeout(() => this.handleDeepLink(result.url!), 800);

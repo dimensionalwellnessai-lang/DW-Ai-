@@ -34,16 +34,7 @@ async function seedDemoAccount() {
     
     if (existingUser) {
       console.log("   Found existing demo account, deleting...");
-      // Delete all related data first
-      await db.delete(conversations).where(eq(conversations.userId, existingUser.id));
-      await db.delete(calendarEvents).where(eq(calendarEvents.userId, existingUser.id));
-      await db.delete(routines).where(eq(routines.userId, existingUser.id));
-      await db.delete(habitLogs).where(eq(habitLogs.userId, existingUser.id));
-      await db.delete(habits).where(eq(habits.userId, existingUser.id));
-      await db.delete(moodLogs).where(eq(moodLogs.userId, existingUser.id));
-      await db.delete(goals).where(eq(goals.userId, existingUser.id));
-      await db.delete(userProfiles).where(eq(userProfiles.userId, existingUser.id));
-      await db.delete(users).where(eq(users.id, existingUser.id));
+      await storage.deleteUser(existingUser.id);
       console.log("   ✅ Existing demo account deleted\n");
     } else {
       console.log("   No existing demo account found\n");
@@ -52,14 +43,14 @@ async function seedDemoAccount() {
     // Step 2: Create demo user
     console.log("2️⃣  Creating demo user account...");
     const hashedPassword = await bcrypt.hash(DEMO_PASSWORD, SALT_ROUNDS);
-    const user = await storage.createUser({
+    const [user] = await db.insert(users).values({
       email: DEMO_EMAIL,
       password: hashedPassword,
       username: "Demo User",
       firstName: "Demo",
       systemName: "My Wellness System",
       onboardingCompleted: true,
-    });
+    }).returning();
     console.log(`   ✅ Demo user created (ID: ${user.id})\n`);
 
     // Step 3: Create user profile
@@ -131,7 +122,7 @@ async function seedDemoAccount() {
     ];
 
     for (const goal of goalData) {
-      await storage.createGoal(goal);
+      await storage.createGoal({ userId: goal.userId, title: goal.title, description: goal.description, wellnessDimension: goal.dimension, progress: 0, isActive: true });
     }
     console.log(`   ✅ Created ${goalData.length} goals\n`);
 
@@ -198,9 +189,8 @@ async function seedDemoAccount() {
         logDate.setDate(logDate.getDate() - i);
         logDate.setHours(12, 0, 0, 0);
         
-        await storage.createHabitLog({
+        await db.insert(habitLogs).values({
           habitId: habit.id,
-          userId: user.id,
           completedAt: logDate,
           notes: i === 0 ? "Feeling great today!" : undefined,
         });
@@ -259,7 +249,7 @@ async function seedDemoAccount() {
     ];
 
     for (const routine of routineData) {
-      await storage.createRoutine(routine);
+      await storage.createRoutine({ userId: routine.userId, name: routine.title, steps: routine.steps, totalDurationMinutes: routine.estimatedDuration, scheduleOptions: { timeOfDay: routine.timeOfDay }, isActive: routine.isActive });
     }
     console.log(`   ✅ Created ${routineData.length} routines\n`);
 
@@ -281,12 +271,11 @@ async function seedDemoAccount() {
       logDate.setHours(20, 0, 0, 0); // Evening mood log
       
       const mood = moods[i];
-      await storage.createMoodLog({
+      await db.insert(moodLogs).values({
         userId: user.id,
-        date: logDate,
-        value: mood.value,
-        emoji: mood.emoji,
-        label: mood.label,
+        createdAt: logDate,
+        moodLevel: mood.value,
+        energyLevel: mood.value,
         notes: mood.notes,
       });
     }
@@ -355,7 +344,8 @@ async function seedDemoAccount() {
     ];
 
     for (const event of eventData) {
-      await storage.createCalendarEvent(event);
+      const recurrenceRule = event.recurrencePattern === "Daily" ? "FREQ=DAILY" : event.recurrencePattern === "Mon, Wed, Fri" ? "FREQ=WEEKLY;BYDAY=MO,WE,FR" : event.recurrencePattern === "Weekly on Monday" ? "FREQ=WEEKLY;BYDAY=MO" : event.recurrencePattern === "Weekly on Sunday" ? "FREQ=WEEKLY;BYDAY=SU" : null;
+      await storage.createCalendarEvent({ userId: event.userId, title: event.title, description: event.description, dimensionTags: [event.dimension], startTime: event.startTime.toISOString(), endTime: event.endTime.toISOString(), isRecurring: event.recurring, recurrenceRule });
     }
     console.log(`   ✅ Created ${eventData.length} calendar events\n`);
 

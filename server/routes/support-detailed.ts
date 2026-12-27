@@ -8,6 +8,44 @@ import { sendSupportReportEmail } from "../email";
 
 
 
+export const detailedSupportReportSchema = z.object({
+    category: z.enum(["bug", "demo_mismatch", "voice", "content_feed", "scheduling", "other"]),
+    description: z.string().min(1),
+    stepsToReproduce: z.string().optional(),
+    eventType: z.string().optional(),
+    requestedTerm: z.string().optional(),
+    normalizedTerm: z.string().optional(),
+    closestMatch: z.object({ id: z.string().optional(), name: z.string().optional() }).optional(),
+    confidence: z.number().min(0).max(1).optional(),
+    includeTechnicalDetails: z.boolean(),
+    technicalDetails: z.object({
+      appVersion: z.string().optional(),
+      platform: z.string().optional(),
+      deviceModel: z.string().optional(),
+      osVersion: z.string().optional(),
+      userAgent: z.string().optional(),
+    }).optional(),
+    includeRecentContext: z.boolean(),
+    recentContext: z.object({
+      route: z.string().optional(),
+      screen: z.string().optional(),
+      lastAction: z.string().optional(),
+    }).optional(),
+    includeConversationSnippet: z.boolean(),
+    conversationSnippet: z.object({
+      conversationId: z.string().optional(),
+      lastUserMessage: z.string().optional(),
+      lastDwReply: z.string().optional(),
+    }).optional(),
+    includeConstraintsSnapshot: z.boolean(),
+    constraintsSnapshot: z.object({
+      equipment: z.unknown().optional(),
+      injuries: z.unknown().optional(),
+      lowImpact: z.boolean().optional(),
+      dietaryRules: z.unknown().optional(),
+    }).optional(),
+  });
+
 export function registerSupportDetailedRoutes(app: Express): void {
   app.post("/api/support/detailed-report", supportReportLimiter, async (req, res) => {
     try {
@@ -51,13 +89,7 @@ export function registerSupportDetailedRoutes(app: Express): void {
   // ========================================
 
 
-  const elevationPlanDraftSchema = z.object({
-    conversationId: z.string().max(200).optional(),
-    reasons: z.string().max(2000).optional(),
-    recentInsights: z.string().max(2000).optional(),
-    userPreferences: z.string().max(1000).optional(),
-    focusDimension: z.string().max(100).optional(),
-  });
+
 
   const elevationPlanUpdateSchema = z.object({
     title: z.string().min(1).max(200).optional(),

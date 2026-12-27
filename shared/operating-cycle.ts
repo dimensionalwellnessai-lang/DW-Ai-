@@ -21,6 +21,7 @@ export type CycleTask = {
   status?: string | null;
   goalId?: string | null;
   projectId?: string | null;
+  dueDate?: string | null;
   scheduledStart?: string | null;
   scheduledEnd?: string | null;
 };
