@@ -41,9 +41,37 @@ const patchThreadSchema = z.object({
   linkedToId: z.string().max(100).optional().nullable(),
 });
 
+// Only offer and accept links to records owned by the signed-in user.
+async function linkTargets(userId: string) {
+  const [goals, projects, lifeSystemProjects, pillars] = await Promise.all([
+    storage.getGoals(userId), storage.getProjects(userId),
+    storage.getLifeSystemProjects(userId), storage.getLifeSystemPillars(userId),
+  ]);
+  return [
+    ...goals.map(item => ({ type: "goal", id: item.id, title: item.title })),
+    ...projects.map(item => ({ type: "project", id: item.id, title: item.name })),
+    ...lifeSystemProjects.map(item => ({ type: "life-system-project", id: item.id, title: item.name })),
+    ...pillars.map(item => ({ type: "pillar", id: item.id, title: item.pillarId })),
+  ];
+}
+async function validLink(userId: string, type?: string | null, id?: string | null) {
+  if (!type && !id) return true;
+  if (!type || !id) return false;
+  return (await linkTargets(userId)).some(item => item.type === type && item.id === id);
+}
+
 // ─── Route registration ───────────────────────────────────────────────────────
 
 export function registerLearningThreadRoutes(app: Express): void {
+  app.get("/api/learning-threads/link-targets", requireAuth, async (req, res) => {
+    try {
+      res.set("Cache-Control", "private, no-store");
+      res.json({ targets: await linkTargets(req.session.userId!) });
+    } catch {
+      res.status(503).json({ error: "Unable to load your life system links." });
+    }
+  });
+
   /** List all learning threads for the authenticated user. */
   app.get("/api/learning-threads", requireAuth, async (req, res) => {
     try {
@@ -79,6 +107,9 @@ export function registerLearningThreadRoutes(app: Express): void {
 
     try {
       const userId = req.session.userId!;
+      if (!(await validLink(userId, parsed.data.linkedToType, parsed.data.linkedToId))) {
+        return res.status(400).json({ error: "Choose a link from your own life system." });
+      }
       const thread = await storage.createLearningThread({
         userId,
         title: parsed.data.title,
@@ -104,6 +135,15 @@ export function registerLearningThreadRoutes(app: Express): void {
 
     try {
       const userId = req.session.userId!;
+      if (parsed.data.linkedToType !== undefined || parsed.data.linkedToId !== undefined) {
+        const existing = await storage.getLearningThread(req.params.id, userId);
+        if (!existing) return res.status(404).json({ error: "Thread not found" });
+        const type = parsed.data.linkedToType === undefined ? existing.linkedToType : parsed.data.linkedToType;
+        const id = parsed.data.linkedToId === undefined ? existing.linkedToId : parsed.data.linkedToId;
+        if (!(await validLink(userId, type, id))) {
+          return res.status(400).json({ error: "Choose a link from your own life system." });
+        }
+      }
       const updated = await storage.updateLearningThread(req.params.id, userId, parsed.data);
       if (!updated) return res.status(404).json({ error: "Thread not found" });
       res.json({ thread: updated });

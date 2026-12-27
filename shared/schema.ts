@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, boolean, timestamp, jsonb, real, numeric, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp, jsonb, real, numeric, uniqueIndex, index, check } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { relations } from "drizzle-orm";
@@ -4950,3 +4950,18 @@ export const pillarCheckinUpdateSchema = createInsertSchema(pillarCheckins)
 
 export type PillarCheckin = typeof pillarCheckins.$inferSelect;
 export type InsertPillarCheckin = z.infer<typeof insertPillarCheckinSchema>;
+
+// The 90-day spine; distinct from existing short elevation plans. No personal
+// reflections are duplicated here (saved learning threads own that content).
+export const transformationJourneys = pgTable("transformation_journeys", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  curriculumVersion: integer("curriculum_version").notNull().default(1),
+  status: text("status").notNull().default("active").$type<"active" | "paused" | "completed">(),
+  completedDays: integer("completed_days").notNull().default(0),
+  startedAt: timestamp("started_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => [
+  check("transformation_journey_days", sql`${table.completedDays} BETWEEN 0 AND 90`),
+  check("transformation_journey_status", sql`${table.status} IN ('active', 'paused', 'completed')`),
+  check("transformation_journey_completion", sql`(${table.status} = 'completed') = (${table.completedDays} = 90)`),
+]);

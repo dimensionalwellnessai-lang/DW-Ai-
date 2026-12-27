@@ -16,6 +16,7 @@
 // - Creation                 → list of user-defined Projects + "Add Project".
 //
 // Empty state: "Adopt the Starter Template" CTA inside the snapshot card.
+import { TransformationEntry } from "@/components/transformation-entry";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -317,6 +318,8 @@ export default function LifeSystemPage() {
           yours, and Creation puts you into the world.
         </p>
       </header>
+
+      <TransformationEntry source="blueprint" />
 
       {/* ── Snapshot card ───────────────────────────────────────────────
           Side-by-side on tablet+ (orbit ⇆ stats + actions); stacks on

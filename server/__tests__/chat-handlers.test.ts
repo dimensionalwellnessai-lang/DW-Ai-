@@ -78,6 +78,14 @@ process.env.SESSION_SECRET ||= "test-secret";
 
 // ─── Mocks (declared with hoisted spy refs so we can assert on them) ─────────
 
+const journeyRead = vi.fn();
+const journeyStart = vi.fn();
+const journeyComplete = vi.fn();
+const journeyStatus = vi.fn();
+vi.mock("../lib/transformation-store", () => ({
+  transformationStore: { read: journeyRead, start: journeyStart, complete: journeyComplete, setStatus: journeyStatus },
+}));
+
 const generateChatResponse = vi.fn();
 const detectIntentAndRespond = vi.fn();
 const enforceOneQuestion = vi.fn((s: string) => s);
@@ -252,6 +260,10 @@ beforeEach(() => {
   });
   serializeCompanionContext.mockReturnValue("");
   getAiConfigStatus.mockReturnValue({ configured: true });
+  journeyRead.mockReset().mockResolvedValue(null);
+  journeyStart.mockReset();
+  journeyComplete.mockReset();
+  journeyStatus.mockReset();
 });
 
 afterEach(() => {
@@ -461,5 +473,33 @@ describe("POST /api/chat/smart — adaptive DW mode integration", () => {
       surface: "smart",
       message: "hello smart",
     });
+  });
+});
+
+
+describe("90-day journey within the existing DW conversation", () => {
+  it("starts in chat without paying for a model call", async () => {
+    journeyRead.mockResolvedValueOnce(null).mockResolvedValueOnce({ status: "active", completedDays: 0 });
+    getAiConfigStatus.mockReturnValueOnce({ configured: false });
+    const r = await fetch(`${baseUrl}/api/chat/smart`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "Start my 90-day transformation" }),
+    });
+    expect(r.status).toBe(200);
+    const body = await r.json();
+    expect(body.journey.lesson.day).toBe(1);
+    expect(journeyStart).toHaveBeenCalledWith(mockUserId);
+    expect(detectIntentAndRespond).not.toHaveBeenCalled();
+  });
+  it("uses verified progress and learning guidance in ordinary chat without advancing", async () => {
+    journeyRead.mockResolvedValue({ status: "active", completedDays: 3 });
+    const r = await fetch(`${baseUrl}/api/chat/smart`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "Help me understand values with an example." }),
+    });
+    expect(r.status).toBe(200);
+    expect(detectIntentAndRespond.mock.calls[0][3]).toContain("current day 4");
+    expect(detectIntentAndRespond.mock.calls[0][3]).toContain("everyday learning partner");
+    expect(journeyComplete).not.toHaveBeenCalled();
   });
 });

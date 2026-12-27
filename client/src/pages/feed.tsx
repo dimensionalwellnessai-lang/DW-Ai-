@@ -4,6 +4,7 @@
  * Feed stream for `/feed`.
  */
 
+import { TransformationEntry } from "@/components/transformation-entry";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -27,6 +28,7 @@ import {
   Star,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { journeyChatUrl } from "@shared/transformation";
 
 interface FeedItem {
   id: string;
@@ -90,7 +92,6 @@ export default function FeedPage() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState<"relevant" | "latest">("relevant");
-  const loaderRef = useRef<HTMLDivElement | null>(null);
   const pullStartRef = useRef<number | null>(null);
 
   const queryString = useMemo(() => {
@@ -161,24 +162,6 @@ export default function FeedPage() {
   });
 
   useEffect(() => {
-    const node = loaderRef.current;
-    if (!node) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const first = entries[0];
-        if (first?.isIntersecting && hasNextPage && !isFetchingNextPage) {
-          void fetchNextPage();
-        }
-      },
-      { rootMargin: "300px" },
-    );
-
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
-
-  useEffect(() => {
     const onTouchStart = (event: TouchEvent) => {
       if (window.scrollY <= 0) {
         pullStartRef.current = event.touches[0]?.clientY ?? null;
@@ -229,6 +212,7 @@ export default function FeedPage() {
       />
 
       <div className="mx-auto max-w-2xl space-y-3 px-4 pb-28 pt-1">
+        <TransformationEntry source="current" />
         <Card className="border-border/50">
           <CardContent className="space-y-4 p-4">
             <div className="relative">
@@ -339,16 +323,20 @@ export default function FeedPage() {
             key={`${item.id}-${item.url}`}
             item={item}
             onOpen={handleOpen}
+            onDiscuss={(entry) => setLocation(journeyChatUrl(`Help me explore the topic titled "${entry.title.slice(0, 160)}". Explain the main idea and a practical connection to my life; it is only a title, not a source you have read.`, "current"))}
             onInteract={(action) => interactionMutation.mutate({ item, action })}
           />
         ))}
 
         {!feedQuery.isLoading && !feedQuery.isError && (
-          <div ref={loaderRef} className="py-6 text-center text-xs text-muted-foreground">
+          <div className="py-6 text-center text-xs text-muted-foreground" aria-live="polite">
             {isFetchingNextPage ? (
               <Loader2 className="mx-auto h-4 w-4 animate-spin" />
             ) : hasNextPage ? (
-              "Scroll for more"
+              <div className="space-y-2">
+                <p>Take a pause, or explore more when you're ready.</p>
+                <Button variant="outline" size="sm" onClick={() => void fetchNextPage()}>More to explore</Button>
+              </div>
             ) : (
               "You're caught up"
             )}
@@ -362,10 +350,11 @@ export default function FeedPage() {
 interface FeedCardProps {
   item: FeedItem;
   onOpen: (item: FeedItem) => void;
+  onDiscuss: (item: FeedItem) => void;
   onInteract: (action: "like" | "favorite" | "save" | "hide") => void;
 }
 
-function FeedCard({ item, onOpen, onInteract }: FeedCardProps) {
+function FeedCard({ item, onOpen, onDiscuss, onInteract }: FeedCardProps) {
   const mixKey =
     (item.mix && MIX_LABELS[item.mix] && MIX_COLORS[item.mix] ? item.mix : null) ??
     (item.streamBucket ? item.streamBucket : null);
@@ -396,6 +385,10 @@ function FeedCard({ item, onOpen, onInteract }: FeedCardProps) {
           )}
         </div>
 
+        {item.thumbnail?.startsWith("https://") && (
+          <img src={item.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer"
+            className="w-full aspect-video rounded-lg object-cover" />
+        )}
         <div>
           <h3 className="text-sm font-semibold leading-snug">{item.title}</h3>
           <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
@@ -417,6 +410,9 @@ function FeedCard({ item, onOpen, onInteract }: FeedCardProps) {
           <p className="text-[11px] italic text-muted-foreground/60">{item.timingNote}</p>
         )}
 
+        <Button size="sm" variant="outline" onClick={() => onDiscuss(item)} className="w-full">
+          Explore with DW
+        </Button>
         <div className="flex items-center justify-between gap-2 pt-1">
           <span className="text-[11px] text-muted-foreground">{item.source}</span>
           <div className="flex flex-wrap items-center justify-end gap-1">

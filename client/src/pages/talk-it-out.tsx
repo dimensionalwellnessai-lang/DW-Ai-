@@ -30,7 +30,7 @@ import { DW_MODES, type DWMode } from "@shared/dw-persona";
 import { MessageActions } from "@/components/message-actions";
 import { TriggerProtocolSheet } from "@/components/triggers/trigger-protocol-sheet";
 import { Heart } from "lucide-react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, parseApiError } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
@@ -218,6 +218,14 @@ export function TalkItOutPage() {
   // Save as Learning Thread (Spec 13 PR C)
   const [saveThreadOpen, setSaveThreadOpen] = useState(false);
   const [threadTitleDraft, setThreadTitleDraft] = useState("");
+  const [threadLinkKey, setThreadLinkKey] = useState("");
+  const linkTargets = useQuery<{ targets: Array<{ type: string; id: string; title: string }> }>({
+    queryKey: ["/api/learning-threads/link-targets", user?.id],
+    enabled: saveThreadOpen && !!user?.id,
+    queryFn: async () => (await apiRequest("GET", "/api/learning-threads/link-targets")).json(),
+    retry: false,
+  });
+
   const [systemOverrideOverride, setSystemOverrideOverride] = useState<string | null>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -437,9 +445,12 @@ export function TalkItOutPage() {
       const realMessages = messages
         .filter((m) => m.role === "user" || m.role === "assistant")
         .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
+      const link = linkTargets.data?.targets.find(item => `${item.type}:${item.id}` === threadLinkKey);
+      if (threadLinkKey && !link) throw new Error("Selected life system link is unavailable.");
       const res = await apiRequest("POST", "/api/learning-threads", {
         title: title.trim(),
         messages: realMessages,
+        ...(link ? { linkedToType: link.type, linkedToId: link.id } : {}),
       });
       return res.json();
     },
@@ -451,6 +462,7 @@ export function TalkItOutPage() {
       });
       setSaveThreadOpen(false);
       setThreadTitleDraft("");
+      setThreadLinkKey("");
     },
     onError: () => {
       toast({
@@ -462,6 +474,7 @@ export function TalkItOutPage() {
   });
 
   const handleSaveAsThread = () => {
+    setThreadLinkKey("");
     // Pre-fill the title with the session topic if AI generated one
     const sessionInHistory = loadHistory().find((s) => s.id === sessionIdRef.current);
     const suggested = sessionInHistory?.topicTitle ?? "";
@@ -684,6 +697,10 @@ export function TalkItOutPage() {
       return response.json();
     },
     onSuccess: (data, variables) => {
+      if (data && Object.prototype.hasOwnProperty.call(data, "journey")) {
+        void queryClient.invalidateQueries({ queryKey: ["/api/transformation"] });
+        void queryClient.invalidateQueries({ queryKey: ["/api/feed"] });
+      }
       // Stage the insight payload inside the setMessages updater so we capture
       // prev.length (the accurate future index) and the post-processed text.
       // The actual save is deferred to a useEffect that fires after React commits
@@ -1401,7 +1418,7 @@ export function TalkItOutPage() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Share what's on your mind..."
+              placeholder="Ask DW anything, or learn together…"
               className="min-h-[48px] max-h-[200px] resize-none rounded-2xl bg-card border font-body text-base"
               rows={1}
               data-testid="input-talk-message"
@@ -1588,6 +1605,20 @@ export function TalkItOutPage() {
                 }
               }}
             />
+            <label className="block space-y-1 text-sm">
+              <span>Connect to your life system (optional)</span>
+              <select value={threadLinkKey} onChange={e => setThreadLinkKey(e.target.value)}
+                className="w-full rounded-md border bg-background p-2 text-sm"
+                disabled={linkTargets.isPending || linkTargets.isError}>
+                <option value="">Save without a link</option>
+                {linkTargets.data?.targets.map(item => (
+                  <option key={`${item.type}:${item.id}`} value={`${item.type}:${item.id}`}>
+                    {item.title} ({item.type.replace(/-/g, " ")})
+                  </option>
+                ))}
+              </select>
+              {linkTargets.isError && <span className="text-xs text-muted-foreground">Links unavailable; you can still save the conversation.</span>}
+            </label>
             <div className="flex gap-2 justify-end">
               <Button variant="ghost" size="sm" onClick={() => setSaveThreadOpen(false)}>
                 Cancel

@@ -39,6 +39,8 @@ import {
   serializeCompanionContext,
 } from "../lib/companion-context";
 import { DW_GUIDE_BEHAVIOR } from "@shared/dw-persona";
+import { CONVERSATIONAL_LEARNING_GUIDANCE } from "@shared/transformation";
+import { handleJourneyMessage, safeJourneyPrompt } from "../lib/transformation-chat";
 import { resolveAdaptiveDWMode } from "../lib/dw-role-picker";
 import { logDwRolePick } from "../lib/dw-role-pick-log";
 
@@ -87,6 +89,9 @@ export async function chatHandler(req: Request, res: Response) {
     }
 
     const userId = req.session.userId!;
+    const journeyResult = await handleJourneyMessage(message, userId);
+    if (journeyResult) return res.json({ ...journeyResult, ...(triggerSuggestion ? { suggestion: triggerSuggestion } : {}) });
+    const journeyContext = await safeJourneyPrompt(userId);
 
     const snapshot = await getUserContextSnapshot(userId);
     const companion = await buildCompanionContext(userId, {
@@ -119,7 +124,7 @@ export async function chatHandler(req: Request, res: Response) {
       message,
       conversationHistory || [],
       userContext,
-      [dwModeResult.modeAddendum, DW_GUIDE_BEHAVIOR].filter(Boolean).join("\n\n"),
+      [dwModeResult.modeAddendum, DW_GUIDE_BEHAVIOR, CONVERSATIONAL_LEARNING_GUIDANCE, journeyContext].filter(Boolean).join("\n\n"),
       companionContextBlock,
     );
 
@@ -300,6 +305,9 @@ export async function smartChatHandler(req: Request, res: Response) {
       return res.status(400).json({ error: `Message is too long (max ${DW_MAX_MESSAGE_CONTENT_LENGTH} characters)` });
     }
 
+    const journeyResult = await handleJourneyMessage(message, req.session.userId);
+    if (journeyResult) return res.json({ ...journeyResult, ...(triggerSuggestion ? { suggestion: triggerSuggestion } : {}) });
+
     const aiConfig = getAiConfigStatus();
     if (!aiConfig.configured || testOverride === "unconfigured") {
       return res.json({
@@ -310,6 +318,7 @@ export async function smartChatHandler(req: Request, res: Response) {
     }
 
     const userId = req.session.userId;
+    const journeyContext = await safeJourneyPrompt(userId);
 
     let documentContext = "";
     if (userId && documentIds && Array.isArray(documentIds) && documentIds.length > 0) {
@@ -390,7 +399,7 @@ export async function smartChatHandler(req: Request, res: Response) {
       typeof context === "string" && Object.prototype.hasOwnProperty.call(CONTEXT_SYSTEM_OVERRIDES, context)
         ? CONTEXT_SYSTEM_OVERRIDES[context]
         : undefined;
-    const composedOverride = [dwModeResult.modeAddendum, DW_GUIDE_BEHAVIOR, ctxOverride]
+    const composedOverride = [dwModeResult.modeAddendum, DW_GUIDE_BEHAVIOR, ctxOverride, CONVERSATIONAL_LEARNING_GUIDANCE, journeyContext]
       .filter(Boolean)
       .join("\n\n");
 

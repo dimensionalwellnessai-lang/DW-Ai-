@@ -1,3 +1,4 @@
+import type { JourneyLesson } from "../shared/transformation";
 import type { CompanionContext, ZoneId } from "./lib/companion-context";
 
 export type FeedStreamBucket = "constructive" | "recreational" | "social";
@@ -188,6 +189,7 @@ export function rankFeedItems(
   items: FeedEngineItem[],
   options: {
     context: CompanionContext;
+    journeyFocus?: JourneyLesson;
     query: string;
     filter: string;
     sort: "relevant" | "latest";
@@ -206,13 +208,19 @@ export function rankFeedItems(
         (item.favorited ? 3 : 0) +
         (item.liked ? 1 : 0);
 
-      const relevance = withElectricalRules(base, item, options.context);
+      const streamBucket = inferBucket(item);
+      // Topic match, not a diagnosis or engagement-maximization score.
+      // Recreational/social content remains in the existing balanced mix.
+      const topicWords = options.journeyFocus?.searchTerms.toLowerCase().split(/\s+/) ?? [];
+      const text = `${item.title} ${item.description} ${item.category ?? ""}`.toLowerCase();
+      const matchesJourney = streamBucket === "constructive" && topicWords.some(word => word.length >= 4 && text.includes(word));
+      const relevance = withElectricalRules(base, item, options.context) + (matchesJourney ? 12 : 0);
       return {
         ...item,
         relevance,
         textRelevance,
-        streamBucket: inferBucket(item),
-        whyForYou: buildWhyForYou(item, options.context),
+        streamBucket,
+        whyForYou: matchesJourney ? `Related to your current journey theme: ${options.journeyFocus!.theme}` : buildWhyForYou(item, options.context),
       };
     })
     .filter((item) => {
@@ -228,7 +236,7 @@ export function rankFeedItems(
       return b.relevance - a.relevance || a.title.localeCompare(b.title);
     });
 
-  const mixed = rebalanceMix(ranked, ranked.length);
+  const mixed = options.sort === "latest" ? ranked : rebalanceMix(ranked, ranked.length);
   const paged = mixed.slice(options.offset, options.offset + options.limit);
   const nextOffset = options.offset + options.limit;
   const hasMore = nextOffset < mixed.length;

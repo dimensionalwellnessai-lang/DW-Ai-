@@ -1,3 +1,4 @@
+import { TransformationEntry } from "@/components/transformation-entry";
 import { useState, useRef, useEffect, useCallback, useMemo, type ReactNode } from "react";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -761,6 +762,7 @@ export default function HomeCommandCenter() {
 
       <div className="flex-1 overflow-y-auto">
         <div className="w-full max-w-lg mx-auto px-4 pb-8 pt-3 space-y-4">
+          <TransformationEntry source="today" />
           <DashboardCommandBlocks
             state={dashboardState}
             onNavigate={handleDashboardNavigate}

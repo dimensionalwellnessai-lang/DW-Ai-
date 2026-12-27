@@ -73,6 +73,7 @@ export default function AccountDeletePage() {
         '/api/tasks',
         '/api/projects',
         '/api/challenges',
+        '/api/transformation',
       ];
 
       const data: Record<string, any> = {};

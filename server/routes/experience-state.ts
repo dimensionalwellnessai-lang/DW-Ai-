@@ -6,6 +6,7 @@ import { requireAuth } from "./_shared";
 import { DISCOVER_STATIC_LIBRARY } from "../discover-static";
 import { buildCompanionContext } from "../lib/companion-context";
 import { rankFeedItems } from "../feed-engine";
+import { fetchJourneyView } from "../lib/transformation-chat";
 
 const STATIC_FEED_CREATED_AT = "2026-08-31T00:00:00.000Z";
 
@@ -19,6 +20,16 @@ function inferRoute(type: string, category?: string | null): string | null {
 }
 
 export function registerExperienceStateRoutes(app: Express): void {
+  // One read-only view, reused by Today, Life Blueprint and The Current.
+  app.get("/api/transformation", requireAuth, async (req, res) => {
+    try {
+      res.set("Cache-Control", "private, no-store");
+      res.json(await fetchJourneyView(req.session.userId!));
+    } catch {
+      res.status(503).json({ error: "Journey progress is temporarily unavailable." });
+    }
+  });
+
   app.get("/api/feed", async (req, res) => {
     const querySchema = z.object({
       search: z.string().optional(),
@@ -31,13 +42,14 @@ export function registerExperienceStateRoutes(app: Express): void {
     try {
       const { search = "", filter = "all", sort = "relevant", cursor = 0, limit = 12 } = querySchema.parse(req.query);
       const userId = req.session.userId;
-      const [wellness, interactions, savedContent, companionContext] = await Promise.all([
+      const [wellness, interactions, savedContent, companionContext, journey] = await Promise.all([
         storage.getWellnessContent(),
         userId
           ? storage.getFeedInteractions(userId, ["like", "favorite", "save", "hide", "not_interested"])
           : Promise.resolve([]),
         userId ? storage.getSavedContent(userId) : Promise.resolve([]),
         userId ? buildCompanionContext(userId) : Promise.resolve(null),
+        userId ? fetchJourneyView(userId).catch(() => null) : Promise.resolve(null),
       ]);
 
       const latestActions = new Map<string, Set<string>>();
@@ -170,6 +182,7 @@ export function registerExperienceStateRoutes(app: Express): void {
 
       const ranked = rankFeedItems(baseItems, {
         context: companionContext ?? fallbackContext,
+        journeyFocus: journey?.status === "active" ? journey.lesson ?? undefined : undefined,
         query,
         filter,
         sort,
