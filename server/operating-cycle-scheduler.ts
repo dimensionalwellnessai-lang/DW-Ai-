@@ -1,3 +1,5 @@
+import { runExecutionForUser } from "./lib/execution-runner";
+import { executionSummary } from "./lib/execution-store";
 /** Server-side, opt-in headquarters review: no model or paid API is used. */
 import { refreshLifeCalendar } from "./lib/life-calendar-sync";
 import { loadBusy, reviewJourney } from "./lib/journey";
@@ -81,6 +83,11 @@ export async function runOperatingCycleForUser(
     await db.update(notifications).set({metadata:sql`jsonb_set(coalesce(${notifications.metadata}, '{}'::jsonb), '{pushState}', '"unknown"'::jsonb)`})
       .where(and(eq(notifications.userId,userId),eq(notifications.type,"operating_cycle"),lt(notifications.createdAt,new Date(now-2*REVIEW_INTERVAL)),sql`${notifications.metadata}->>'pushState' = 'pending'`));
     await refreshLifeCalendar(userId,now);
+    let execution;
+    try{
+      await runExecutionForUser(userId,now,{background:true,timezone:check.timezone});
+      execution=await executionSummary(userId,now,check.timezone);
+    }catch{execution={queued:0,running:0,awaitingApproval:0,blocked:0,verifiedToday:0,needsReview:0,cancelPending:0,needsRevision:0,unknown:true};}
     const external=await loadBusy(userId,now);
     const result = await db.transaction(async tx => {
       const [row] = await tx.select().from(prefs).where(eq(prefs.userId,userId))
@@ -95,6 +102,7 @@ export async function runOperatingCycleForUser(
       const transitions = await tx.select({key:adaptiveTransitionRecords.occurrenceKey,status:adaptiveTransitionRecords.status}).from(adaptiveTransitionRecords).where(eq(adaptiveTransitionRecords.userId,userId));
       const review=buildProactiveReview(input,now,row.timezone,new Map(transitions.map(r=>[r.key,r.status as TransitionStatus])));
       review.away = journey ? journey.away : lastActive != null && now-lastActive >= 2*86400000;
+      if(execution&&(execution.unknown||Object.values(execution).some(Boolean))){review.execution=execution;review.hasSavedWork=true;}
       if(journey){review.journey=journey;review.hasSavedWork=true;}
       const [guided] = await tx.select().from(transformationJourneys).where(eq(transformationJourneys.userId,userId));
       if(guided?.curriculumVersion===JOURNEY_VERSION){const personal=await readLifeOs(userId,tx);attachTransformation(review,{...guided,...(personal?{view:personalizedJourney(personal,guided.status,now)}:{})});}

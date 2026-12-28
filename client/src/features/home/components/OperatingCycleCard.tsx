@@ -42,18 +42,25 @@ function ActionApproval({
       onClose();
     },
   });
+  const delegate = useMutation({
+    mutationFn: async (body: ScheduleRequest) => (await apiRequest("POST","/api/execution/jobs",{
+      requestId:body.requestId,spec:{provider:"dw_local",operation:"schedule_action",title:body.title,brief:body.instructions,schedule:body,priority:"normal",dependsOn:[]}
+    })).json(),
+    onSuccess:async()=>{await queryClient.invalidateQueries({queryKey:["/api/execution"]});}
+  });
   function edit(setter: (x: string) => void, value: string) {
     setter(value);
     setRequestId(crypto.randomUUID());
     setFormError("");
     schedule.reset();
+    delegate.reset();
   }
   return (
     <form
       className="space-y-3 rounded-xl border border-border p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (schedule.isPending) return;
+        if (schedule.isPending || delegate.isPending || delegate.isSuccess) return;
         const time = new Date(start).getTime(),
           minutes = Number(duration);
         if (
@@ -71,7 +78,9 @@ function ActionApproval({
           return;
         }
         setFormError("");
-        schedule.mutate({
+        const submitter=(e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null;
+        const submit=submitter?.value==="delegate"?delegate:schedule;
+        submit.mutate({
           kind: source.kind,
           id: source.id,
           requestId,
@@ -90,7 +99,7 @@ function ActionApproval({
           required
           maxLength={200}
           value={title}
-          disabled={schedule.isPending}
+          disabled={schedule.isPending||delegate.isPending||delegate.isSuccess}
           onChange={(e) => edit(setTitle, e.target.value)}
           className="mt-1"
         />
@@ -101,7 +110,7 @@ function ActionApproval({
           required
           maxLength={3000}
           value={instructions}
-          disabled={schedule.isPending}
+          disabled={schedule.isPending||delegate.isPending||delegate.isSuccess}
           onChange={(e) => edit(setInstructions, e.target.value)}
           className="mt-1 w-full rounded-md border border-input bg-background p-2 text-sm text-foreground"
           rows={4}
@@ -114,7 +123,7 @@ function ActionApproval({
             required
             type="datetime-local"
             value={start}
-            disabled={schedule.isPending}
+            disabled={schedule.isPending||delegate.isPending||delegate.isSuccess}
             onChange={(e) => edit(setStart, e.target.value)}
             className="mt-1"
           />
@@ -127,7 +136,7 @@ function ActionApproval({
             min={5}
             max={240}
             value={duration}
-            disabled={schedule.isPending}
+            disabled={schedule.isPending||delegate.isPending||delegate.isSuccess}
             onChange={(e) => edit(setDuration, e.target.value)}
             className="mt-1"
           />
@@ -137,21 +146,25 @@ function ActionApproval({
         Approval creates one task and a linked calendar event. DW checks the saved in-app schedule;
         external commitments may not be included.
       </p>
-      {(formError || schedule.isError) && (
+      {(formError || schedule.isError || delegate.isError) && (
         <p role="alert" className="text-sm text-destructive">
-          {formError || parseApiError(schedule.error)}
+          {formError || parseApiError(schedule.error??delegate.error)}
         </p>
       )}
+      {delegate.isSuccess&&<p role="status" className="text-xs">Proposal saved, not booked. <Link href="/my-plan?view=assignments" className="underline">Review and approve in DW assignments.</Link></p>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={schedule.isPending}>
+        <Button type="submit" size="sm" disabled={schedule.isPending||delegate.isPending||delegate.isSuccess}>
           {schedule.isPending ? "Scheduling…" : "Approve & schedule"}
+        </Button>
+        <Button type="submit" size="sm" variant="outline" value="delegate" disabled={schedule.isPending||delegate.isPending||delegate.isSuccess}>
+          {delegate.isPending?"Saving proposal…":"Delegate to DW"}
         </Button>
         <Button
           type="button"
           size="sm"
           variant="ghost"
           onClick={onClose}
-          disabled={schedule.isPending}
+          disabled={schedule.isPending||delegate.isPending}
         >
           Cancel
         </Button>
@@ -168,12 +181,12 @@ async function refreshCycle() {
   );
 }
 
-export function OperatingCycleCard() {
+export function OperatingCycleCard({mode="all"}:{mode?:"all"|"routines"}={}) {
   const { user } = useAuth();
-  return user ? <UserOperatingCycleCard key={user.id} userId={user.id} /> : null;
+  return user ? <UserOperatingCycleCard key={user.id} userId={user.id} mode={mode} /> : null;
 }
 
-function UserOperatingCycleCard({ userId }: { userId: string }) {
+function UserOperatingCycleCard({ userId,mode }: { userId: string;mode:"all"|"routines" }) {
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const cycle = useQuery<CycleSnapshot>({
     queryKey: ["/api/operating-cycle", userId, timezone],
@@ -214,7 +227,7 @@ function UserOperatingCycleCard({ userId }: { userId: string }) {
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-semibold flex gap-2 items-center">
           <CalendarClock className="h-5 w-5 text-primary" />
-          Your life headquarters
+          {mode==="routines"?"Your saved maintenance":"Your life headquarters"}
         </h2>
         <Button
           variant="ghost"
@@ -226,8 +239,8 @@ function UserOperatingCycleCard({ userId }: { userId: string }) {
           <RefreshCw className={`h-4 w-4 ${cycle.isFetching ? "animate-spin" : ""}`} />
         </Button>
       </div>
-      <JourneyPanel compact/>
-      <ProactiveCheckins userId={userId} timezone={timezone} />
+      {mode==="all"&&<><JourneyPanel compact/>
+      <ProactiveCheckins userId={userId} timezone={timezone} /></>}
       {cycle.isPending && (
         <p className="text-sm text-muted-foreground">
           Preparing your day from your saved life system…
@@ -245,18 +258,18 @@ function UserOperatingCycleCard({ userId }: { userId: string }) {
       )}
       {data && (
         <>
-          {data.direction && (
+          {mode==="all"&&data.direction && (
             <div>
               <p className="text-xs text-muted-foreground">Your saved direction</p>
               <p className="text-sm">{data.direction}</p>
             </div>
           )}
-          {data.capacity && data.capacity !== "unclear" && (
+          {mode==="all"&&data.capacity && data.capacity !== "unclear" && (
             <p className="text-xs text-muted-foreground">
               Saved pace: {data.capacity}. You can choose a different pace today.
             </p>
           )}
-          {!data.direction && !data.sources.length && (
+          {mode==="all"&&!data.direction && !data.sources.length && (
             <div className="space-y-2">
               <p className="text-sm">
                 Start wherever you are. Tell DW what matters to you, or add a goal when you’re
@@ -277,17 +290,17 @@ function UserOperatingCycleCard({ userId }: { userId: string }) {
           )}
           <div className="space-y-2">
             <div className="flex justify-between items-center">
-              <h3 className="text-sm font-medium">Today’s agenda</h3>
+              <h3 className="text-sm font-medium">{mode==="routines"?"Today’s saved routine blocks":"Today’s agenda"}</h3>
               <Link href="/calendar" className="text-xs text-primary underline">
                 Calendar
               </Link>
             </div>
-            {data.agenda.length === 0 && (
+            {data.agenda.filter(item=>mode==="all"||item.kind==="routine").length === 0 && (
               <p className="text-sm text-muted-foreground">
-                Nothing scheduled in your in-app calendar today.
+                {mode==="routines"?"No in-app routine blocks today. Check the unified schedule for imported routine instructions.":"Nothing scheduled in your in-app calendar today."}
               </p>
             )}
-            {data.agenda.map((item) => (
+            {data.agenda.filter(item=>mode==="all"||item.kind==="routine").map((item) => (
               <div
                 key={item.id}
                 className="flex items-start gap-3 border-b border-border/60 pb-2 last:border-0"
@@ -363,7 +376,7 @@ function UserOperatingCycleCard({ userId }: { userId: string }) {
               ))
             )}
           </div>
-          <div className="space-y-2">
+          {mode==="all"&&<div className="space-y-2">
             <div className="flex justify-between items-center">
               <h3 className="text-sm font-medium">Your next step toward change</h3>
               <Link href="/my-life" className="text-xs text-primary underline">
@@ -439,7 +452,7 @@ function UserOperatingCycleCard({ userId }: { userId: string }) {
                 </Link>
               </div>
             )}
-          </div>
+          </div>}
           <p className="text-xs text-muted-foreground">
             {data.preparation.detail} Updated {time(data.generatedAt)}.
           </p>

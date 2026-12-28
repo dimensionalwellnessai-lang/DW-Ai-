@@ -1,9 +1,13 @@
+import { LifeAgenda } from "@/components/life-agenda";
+import { OperatingCycleCard } from "@/features/home/components/OperatingCycleCard";
+import { isRouteEnabled } from "@/routes/registry";
+import { ExecutionCenter } from "@/components/execution-center";
 import {JourneyPanel} from "@/components/journey";
 import { PrivateLifeOs } from "@/components/private-life-os";
 import { TransformationEntry } from "@/components/transformation-entry";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { useLocation, useSearch, Link } from "wouter";
 import { queryClient } from "@/lib/queryClient";
 import { PageHeader } from "@/components/page-header";
 import { usePageMeta } from "@/hooks/use-page-meta";
@@ -216,17 +220,19 @@ function PlanSkeleton() {
 export default function MyPlanPage() {
   usePageMeta("My Plan", "Your unified weekly system.");
   const [, setLocation] = useLocation();
+  const view=new URLSearchParams(useSearch()).get("view");
+  const focused=view==="assignments"||view==="learning"||view==="agenda"||view==="routines";
   const [bodyScanOpen, setBodyScanOpen] = useState(false);
   const [bodyScanDone, setBodyScanDone] = useState(hasCompletedBodyScan());
 
   const [weekly,setWeekly]=useState(false);
   const { data: plan, isLoading, refetch, isFetching } = useQuery<any>({
-    queryKey: ["/api/my-plan"], enabled:weekly,
+    queryKey: ["/api/my-plan"], enabled:weekly&&!focused,
     staleTime: 1000 * 60 * 30,
   });
 
-  const { data: goals = [] } = useQuery<any[]>({ queryKey: ["/api/goals"] });
-  const { data: habits = [] } = useQuery<any[]>({ queryKey: ["/api/habits"] });
+  const { data: goals = [] } = useQuery<any[]>({ queryKey: ["/api/goals"],enabled:!focused });
+  const { data: habits = [] } = useQuery<any[]>({ queryKey: ["/api/habits"],enabled:!focused });
 
   const activeGoals = (goals as any[]).filter((g: any) => g.isActive !== false && (g.progress ?? 0) < 100);
   const todayHabits = (habits as any[]).filter((h: any) => h.isActive !== false);
@@ -244,6 +250,17 @@ export default function MyPlanPage() {
   };
 
   const hasPlan = plan && plan.days && Array.isArray(plan.days);
+  if(focused)return <div className="flex flex-col min-h-screen bg-background">
+    <PageHeader title={view==="assignments"?"DW assignments":view==="learning"?"Becoming Me":view==="agenda"?"Schedule":"Routines & habits"}/>
+    <PlanHubNav/>
+    <div className="px-4 pt-4 pb-24 space-y-3">
+      <Link href="/command-center" className="text-xs underline text-primary">Back to your dashboard</Link>
+      {view==="assignments"?<ExecutionCenter key="focused-assignments"/>:view==="learning"?<><TransformationEntry source="plan"/><PrivateLifeOs/><JourneyPanel/></>:view==="agenda"?<LifeAgenda/>:<>
+        <div className="flex flex-wrap gap-2">{isRouteEnabled("/routines")&&<Link className="rounded-md border p-2 text-sm" href="/routines">Saved routines</Link>}<Link className="rounded-md border p-2 text-sm" href="/habits">Manage habits</Link><Link className="rounded-md border p-2 text-sm" href="/my-plan?view=agenda">Routine schedule & instructions</Link></div>
+        <OperatingCycleCard mode="routines"/>
+      </>}
+    </div>
+  </div>;
 
   return (
     <div className="flex flex-col min-h-screen bg-background">
@@ -274,6 +291,7 @@ export default function MyPlanPage() {
         <div className="px-4 pt-4">
           <TransformationEntry source="plan" />
           <PrivateLifeOs/>
+          <Link href="/my-plan?view=assignments" className="block rounded-lg border p-3 text-sm font-medium">DW assignments & approvals</Link>
           <JourneyPanel/>
           <DWContextPrompt
             topic="Help me optimize my weekly plan"

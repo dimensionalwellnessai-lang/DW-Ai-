@@ -28,7 +28,7 @@ function OwnerLifeOs({userId}:{userId:string}){
   const {profile,journey,calendar}=q.data;
   return <Card><CardContent className="space-y-3 p-4">
     <h2 className="font-semibold">Your existing Life OS</h2>
-    <p className="text-sm text-muted-foreground">{profile?<>Linked privately: <a className="underline" href={profile.bundle.source.workbookUrl} target="_blank" rel="noreferrer">{profile.bundle.source.title}</a>. {journey?.completedDays??0}/90 explicitly completed. Your calendar dates do not mark lessons complete.</>:"Use your own approved 90-day workbook instead of starting another curriculum. Import a private source bundle only if you have one."}</p>
+    <p className="text-sm text-muted-foreground">{profile?<>Linked privately: <a className="underline" href={profile.bundle.source.workbookUrl} target="_blank" rel="noreferrer">{profile.bundle.source.title}</a>. <a className="underline" href={profile.bundle.source.masterUrl} target="_blank" rel="noreferrer">Master Life OS source</a>. {journey?.completedDays??0}/90 explicitly completed. Your calendar dates do not mark lessons complete.</>:"Use your own approved 90-day workbook instead of starting another curriculum. Import a private source bundle only if you have one."}</p>
     {calendar&&<p className="text-xs text-muted-foreground">{calendar.eventCount} read-only calendar records ({calendar.assistantOnly} assistant-only). Captured {new Date(calendar.capturedAt).toLocaleString()}. {calendar.stale?"Refresh before booking new time.":calendar.live?"Last complete Google read; changes after that time are not yet known.":"Existing calendar remains authoritative."}</p>}
     {profile?.bundle.calendar&&<CalendarConnection key={userId} userId={userId} profile={profile}/>}
     {profile&&journey&&<DayRecord key={journey.lesson?.day??"finished"} profile={profile} journey={journey} navigate={navigate}/>}
@@ -97,7 +97,7 @@ function CalendarConnection({userId,profile}:{userId:string;profile:LifeOsProfil
   const selected=mapping.length>0&&mapping.every(m=>!!m.calendarId)&&new Set(mapping.map(m=>m.calendarId)).size===mapping.length;
   return <section className="border-t pt-3 space-y-2">
     <h3 className="text-sm font-medium">Keep your calendar current</h3>
-    <p className="text-xs text-muted-foreground">Google read-only access is separate from your imported source. DW reads only your approved mapped calendars, never changes them, and uses the existing opt-in headquarters review for refreshes.</p>
+    <p className="text-xs text-muted-foreground">Google read-only access is separate from your imported source. DW reads titles, times and available owner-facing instructions from only your approved mapped calendars, never changes them, and uses the existing opt-in headquarters review for refreshes.</p>
     {!connection.available&&<p className="text-xs">Live connection is not configured on this server. The approved snapshot remains available.</p>}
     {!connection.connected&&connection.available&&<Button size="sm" variant="outline" disabled={action.isPending} onClick={()=>action.mutate("connect")}>Connect Google read-only</Button>}
     {connection.connected&&<>

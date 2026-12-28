@@ -5,7 +5,7 @@ const now=Date.parse("2027-03-13T18:00:00Z"),iso=(n:number)=>new Date(n).toISOSt
 const mapping:CalendarMapping[]=[{source:"Life",calendarId:"life@example.test",ownerAction:true},{source:"HQ",calendarId:"hq@example.test",ownerAction:false}];
 const old:CalendarSnapshot={capturedAt:iso(now),coverageStart:iso(now-86400000),coverageEnd:iso(now+86400000*90),sources:["Life","HQ"],events:[{id:"old-known-id",calendar:"Life",title:"Study",start:"2027-03-13T20:00:00Z",end:"2027-03-13T21:00:00Z",ownerAction:true}]};
 const calendars={items:[{id:mapping[0].calendarId,summary:"Personal calendar",primary:true,accessRole:"owner",timeZone:"America/Los_Angeles"},{id:mapping[1].calendarId,summary:"HQ",accessRole:"writer",timeZone:"America/Los_Angeles"},{id:"unselected",summary:"Other",accessRole:"reader",timeZone:"UTC"}]};
-const timed={id:"study",iCalUID:"study@fixture",summary:"Study",start:{dateTime:"2027-03-13T12:00:00-08:00"},end:{dateTime:"2027-03-13T13:00:00-08:00"}};
+const timed={id:"study",iCalUID:"study@fixture",summary:"Study",description:"Read chapter one. Bring notebook.",start:{dateTime:"2027-03-13T12:00:00-08:00"},end:{dateTime:"2027-03-13T13:00:00-08:00"}};
 function provider(fail=false){
   return vi.fn<typeof fetch>(async(input)=>{
     const u=new URL(String(input));
@@ -27,11 +27,11 @@ describe("consented read-only calendar snapshots",()=>{
   it("reads every page and selected source, preserves exact IDs, accounts for DST, never writes or imports duplicate invitations",async()=>{
     const send=provider(),result=await fetchCalendarSnapshot("token",mapping,old,"America/Los_Angeles",now,send);
     expect(result.events.map(e=>e.title).sort()).toEqual(["All-day commitment","Assistant work","Study"]);
-    const study=result.events.find(e=>e.title==="Study")!;expect(study.id).toBe("old-known-id");expect(study.ownerAction).toBe(true);
+    const study=result.events.find(e=>e.title==="Study")!;expect(study.id).toBe("old-known-id");expect(study.ownerAction).toBe(true);expect(study.description).toBe("Read chapter one. Bring notebook.");expect(result.events.find(e=>!e.ownerAction)?.description).toBeUndefined();
     const all=result.events.find(e=>e.allDay)!;expect(Date.parse(all.end)-Date.parse(all.start)).toBe(23*3600000);
     expect(result.blockingCalendarIds).toEqual([mapping[0].calendarId]);
     const profile={revision:1,bundle:{calendar:result} as any,outcomes:{}};
-    expect(externalEvents(profile,[]).map(e=>e.title)).toContain("All-day commitment");expect(externalEvents(profile,[],[],true).map(e=>e.title)).toEqual(["Study"]);
+    expect(externalEvents(profile,[]).map(e=>e.title)).toContain("All-day commitment");expect(externalEvents(profile,[],[],true).map(e=>e.title)).toEqual(["Study"]);expect(externalEvents(profile,[],[],true)[0].description).toContain("Bring notebook.");
     expect(send.mock.calls.every(([url,opts])=>!String(url).includes("unselected")&&(!opts?.method||opts.method==="GET"))).toBe(true);
   });
   it("fails closed when a selected source is unavailable or pagination is incomplete",async()=>{

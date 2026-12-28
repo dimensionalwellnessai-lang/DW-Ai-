@@ -19,7 +19,7 @@ const lesson = z.object({
   resources:z.array(https).max(15),resourceNote:text(2000).optional()
 }).strict();
 const event=z.object({id:text(300),calendar:text(150),title:text(300),start:stamp,end:stamp,
-  ownerAction:z.boolean(),allDay:z.boolean().optional()}).strict().refine(e=>Date.parse(e.start)<Date.parse(e.end),"Invalid event interval");
+  ownerAction:z.boolean(),allDay:z.boolean().optional(),description:z.string().max(6000).optional()}).strict().refine(e=>Date.parse(e.start)<Date.parse(e.end),"Invalid event interval");
 export const calendarSnapshotSchema=z.object({capturedAt:stamp,coverageStart:stamp,coverageEnd:stamp,
   sources:z.array(text(150)).min(1).max(30),blockingCalendarIds:z.array(text(300)).min(1).max(30).optional(),events:z.array(event).max(2000)}).strict()
   .refine(c=>Date.parse(c.coverageStart)<Date.parse(c.coverageEnd)&&Date.parse(c.coverageEnd)-Date.parse(c.coverageStart)<=370*86400000,"Invalid coverage")
@@ -68,7 +68,7 @@ export function externalEvents(profile:LifeOsProfile|undefined,events:CycleEvent
   const s=profile?.bundle.calendar;if(!s)return [];
   const matches=(title:string,start:string,end:string,e:{title:string;startTime?:string|null;endTime?:string|null})=>e.title===title&&Date.parse(e.startTime??"")===Date.parse(start)&&Date.parse(e.endTime??"")===Date.parse(end);
   return s.events.filter(e=>e.ownerAction&&(!transitionsOnly||!e.allDay)&&!events.some(x=>matches(e.title,e.start,e.end,x))&&!tasks.some(t=>matches(e.title,e.start,e.end,{title:t.title,startTime:t.scheduledStart,endTime:t.scheduledEnd})))
-    .map(e=>({id:"life-os:"+e.id,title:e.title,startTime:e.start,endTime:e.end,external:true,allDay:e.allDay,description:"Read-only source: "+e.calendar}));
+    .map(e=>({id:"life-os:"+e.id,title:e.title,startTime:e.start,endTime:e.end,external:true,allDay:e.allDay,description:e.description?"Read-only source: "+e.calendar+"\n\n"+e.description:"Read-only source: "+e.calendar+" (no saved instructions)"}));
 }
 export function contentPrompt(profile:LifeOsProfile,day:number){
   const l=profile.bundle.lessons[day-1],o=profile.outcomes[day],s=profile.bundle.content;

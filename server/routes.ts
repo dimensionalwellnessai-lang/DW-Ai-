@@ -1,3 +1,5 @@
+import { parseExecutionCommand } from "@shared/execution";
+import { handleExecutionMessage } from "./lib/execution-chat";
 import { generateCookSessionRecipe } from "./openai";
 import { getSavedInterests } from "./lib/saved-interests";
 import type { Express, Request, Response, NextFunction } from "express";
@@ -2308,7 +2310,7 @@ export async function registerRoutes(
   // app for integration tests without dragging in this file's startup
   // side-effects (passport, OAuth, seeders, schedulers).
   const transitionOrChatQuota = (anonymous: boolean) => (req: Request, res: Response, next: NextFunction) => {
-    if (typeof req.body?.message === "string" && (isTransitionHelp(req.body.message) || parseJourneyCommand(req.body.message) || isCustomPlanCommand(req.body.message))) return next();
+    if (typeof req.body?.message === "string" && (parseExecutionCommand(req.body.message) || isTransitionHelp(req.body.message) || parseJourneyCommand(req.body.message) || isCustomPlanCommand(req.body.message))) return next();
     return requirePaidOrQuota("chat", undefined, { allowAnonymous: anonymous })(req, res, next);
   };
   app.post("/api/chat", chatLimiter, transitionOrChatQuota(false), chatHandler);
@@ -2324,7 +2326,8 @@ export async function registerRoutes(
   // ── DW Command endpoint ──────────────────────────────────────────────────────
   // Processes a short command/question from the floating widget.
   // Returns a text response plus an optional navigation action.
-  app.post("/api/chat/command", chatLimiter, requirePaidOrQuota("chat"), async (req, res) => {
+  const executionOrChatQuota=(req:Request,res:Response,next:NextFunction)=>typeof req.body?.message==="string"&&parseExecutionCommand(req.body.message)?next():requirePaidOrQuota("chat")(req,res,next);
+  app.post("/api/chat/command", chatLimiter, executionOrChatQuota, async (req, res) => {
     try {
       const { message } = req.body as { message?: string };
       if (!message || typeof message !== "string" || !message.trim()) {
@@ -2335,6 +2338,8 @@ export async function registerRoutes(
         return res.status(400).json({ error: `Message is too long (max ${DW_MAX_MESSAGE_CONTENT_LENGTH} characters)` });
       }
 
+      const execution=await handleExecutionMessage(message,req.session?.userId);
+      if(execution)return res.json({response:execution.response,action:req.session?.userId?{type:"navigate",path:"/my-plan?view=assignments"}:null});
       // Detect Cosmic navigation intent before calling the full AI
       type CosmicTab = "calendar" | "insights" | "astrology" | "numerology";
       const lower = message.toLowerCase();
@@ -2372,7 +2377,7 @@ export async function registerRoutes(
   });
 
   // Streaming chat endpoint for improved performance
-  app.post("/api/chat/stream", chatLimiter, requirePaidOrQuota("chat"), async (req, res) => {
+  app.post("/api/chat/stream", chatLimiter, executionOrChatQuota, async (req, res) => {
     try {
       const { message, conversationHistory, context, userProfile: clientProfile, lifeSystemContext, energyContext, documentIds, cosmicConsent } = req.body;
 
@@ -2390,6 +2395,11 @@ export async function registerRoutes(
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Connection', 'keep-alive');
       
+      const execution=await handleExecutionMessage(message,req.session?.userId);
+      if(execution){
+        res.write(`data: ${JSON.stringify({content:execution.response})}\n\n`);
+        res.write('data: [DONE]\n\n');res.end();return;
+      }
       // Handle document attachments
       let documentContext = "";
       if (documentIds && Array.isArray(documentIds) && documentIds.length > 0) {

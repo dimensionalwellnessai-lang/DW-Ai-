@@ -1,3 +1,4 @@
+import { handleExecutionMessage } from "../lib/execution-chat";
 /**
  * Express handlers for /api/chat and /api/chat/smart.
  *
@@ -91,6 +92,8 @@ export async function chatHandler(req: Request, res: Response) {
     }
 
     const userId = req.session.userId!;
+    const executionResult = await handleExecutionMessage(message,userId);
+    if(executionResult)return res.json(executionResult);
     const transitionResult = await handleTransitionMessage(message, userId);
     if (transitionResult) return res.json(transitionResult);
     const journeyResult = await handleJourneyMessage(message, userId);
@@ -311,6 +314,8 @@ export async function smartChatHandler(req: Request, res: Response) {
       return res.status(400).json({ error: `Message is too long (max ${DW_MAX_MESSAGE_CONTENT_LENGTH} characters)` });
     }
 
+    const executionResult = await handleExecutionMessage(message,req.session.userId);
+    if(executionResult)return res.json(executionResult);
     const transitionResult = await handleTransitionMessage(message, req.session.userId);
     if (transitionResult) return res.json(transitionResult);
     const journeyResult = await handleJourneyMessage(message, req.session.userId);

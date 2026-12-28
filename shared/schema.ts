@@ -5027,3 +5027,45 @@ export const dwJourneys = pgTable("dw_journeys", {
   state: jsonb("state").notNull().$type<import("./journey").Journey>(),
   credential: text("credential"),
 });
+
+// Server-owned durable assignment lifecycle. Credentials and lease tokens are
+// never serialized to an owner response. Owner deletion cascades all records.
+export const dwExecutionPreferences=pgTable("dw_execution_preferences",{
+  userId:varchar("user_id").primaryKey().references(()=>users.id,{onDelete:"cascade"}),
+  paused:boolean("paused").notNull().default(false),
+  backgroundEnabled:boolean("background_enabled").notNull().default(false),
+  dailyReview:boolean("daily_review").notNull().default(false),
+  revision:integer("revision").notNull().default(1),
+  updatedAt:timestamp("updated_at").notNull().defaultNow()
+});
+export const dwExecutionAssignments=pgTable("dw_execution_assignments",{
+  id:varchar("id").primaryKey(),
+  userId:varchar("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  requestId:varchar("request_id").notNull(),
+  spec:jsonb("spec").notNull().$type<import("./execution").AssignmentSpec>(),
+  digest:text("digest").notNull(),
+  status:text("status").notNull().$type<import("./execution").ExecutionStatus>(),
+  revision:integer("revision").notNull().default(1),
+  approvedDigest:text("approved_digest"),
+  approvalType:text("approval_type").$type<"explicit"|"standing_local">(),
+  approvedAt:timestamp("approved_at"),
+  attempts:integer("attempts").notNull().default(0),
+  nextAttemptAt:timestamp("next_attempt_at"),
+  leaseToken:text("lease_token"),
+  leaseUntil:timestamp("lease_until"),
+  remoteStarted:boolean("remote_started").notNull().default(false),
+  cancelRequested:boolean("cancel_requested").notNull().default(false),
+  problem:text("problem"),
+  receipt:jsonb("receipt").$type<import("./execution").ExecutionReceipt>(),
+  feedback:jsonb("feedback").$type<import("./execution").ExecutionFeedback>(),
+  createdAt:timestamp("created_at").notNull().defaultNow(),
+  updatedAt:timestamp("updated_at").notNull().defaultNow(),
+},t=>[uniqueIndex("dw_execution_owner_request_idx").on(t.userId,t.requestId),index("dw_execution_owner_status_idx").on(t.userId,t.status,t.nextAttemptAt),check("dw_execution_revision_check",sql`${t.revision}>0 AND ${t.attempts}>=0`),check("dw_execution_status_check",sql`${t.status} IN ('awaiting_approval','queued','running','waiting_external','verified','blocked','failed','cancel_requested','cancelled','declined')`),check("dw_execution_receipt_check",sql`${t.status}<>'verified' OR ${t.receipt} IS NOT NULL`)]);
+export const dwExecutionEvents=pgTable("dw_execution_events",{
+  id:varchar("id").primaryKey(),
+  userId:varchar("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  assignmentId:varchar("assignment_id").notNull().references(()=>dwExecutionAssignments.id,{onDelete:"cascade"}),
+  type:text("type").notNull(),
+  detail:text("detail"),
+  at:timestamp("at").notNull().defaultNow(),
+},t=>[index("dw_execution_event_owner_idx").on(t.userId,t.assignmentId,t.at)]);

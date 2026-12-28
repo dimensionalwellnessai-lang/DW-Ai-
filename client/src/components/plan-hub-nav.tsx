@@ -1,4 +1,4 @@
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { cn } from "@/lib/utils";
 import { isFeatureEnabled } from "@/config/featureFlags";
 
@@ -29,7 +29,8 @@ export function PlanHubNav() {
   const [location, setLocation] = useLocation();
 
   // wouter's `location` is the pathname only; read query params separately.
-  const search = typeof window !== "undefined" ? window.location.search : "";
+  const search = useSearch();
+  const view=new URLSearchParams(search).get("view");
 
   const elevationEnabled = isFeatureEnabled("ELEVATION_PLAN");
   const followupsEnabled = isFeatureEnabled("DW_INSIGHT_JOURNAL");
@@ -39,9 +40,10 @@ export function PlanHubNav() {
       id: "this-week",
       label: "This Week",
       to: "/my-plan",
-      isActive: (p) => p === "/my-plan",
+      isActive: (p) => p === "/my-plan"&&!view,
       enabled: true,
     },
+    {id:"dw-assignments",label:"DW work",to:"/my-plan?view=assignments",isActive:p=>p==="/my-plan"&&view==="assignments",enabled:true},
     {
       id: "plans",
       label: "Plans",

@@ -37,7 +37,7 @@ export async function listReadableCalendars(token:string,send=fetch,signal=Abort
   });
 }
 const edge=z.object({dateTime:z.string().datetime({offset:true}).optional(),date:z.string().optional(),timeZone:z.string().optional()});
-const event=z.object({id:z.string().min(1).max(1024),iCalUID:z.string().optional(),summary:z.string().optional(),status:z.string().optional(),transparency:z.string().optional(),eventType:z.string().optional(),start:edge.optional(),end:edge.optional(),attendees:z.array(z.object({self:z.boolean().optional(),responseStatus:z.string().optional()})).optional()});
+const event=z.object({id:z.string().min(1).max(1024),iCalUID:z.string().optional(),summary:z.string().optional(),description:z.string().optional(),status:z.string().optional(),transparency:z.string().optional(),eventType:z.string().optional(),start:edge.optional(),end:edge.optional(),attendees:z.array(z.object({self:z.boolean().optional(),responseStatus:z.string().optional()})).optional()});
 const stamp=(n:number)=>new Date(n).toISOString();
 export function completeMapping(sources:string[],mapping:CalendarMapping[]){
   return mapping.length===sources.length&&mapping.length>0&&mapping.length<=30&&
@@ -58,7 +58,7 @@ export async function fetchCalendarSnapshot(token:string,mapping:CalendarMapping
   for(let i=0;i<mapping.length;i+=4){
     const batch=await Promise.all(mapping.slice(i,i+4).map(async m=>{
       const rows=await pages("https://www.googleapis.com/calendar/v3/calendars/"+encodeURIComponent(m.calendarId)+"/events",
-        {timeMin:stamp(start),timeMax:stamp(end),singleEvents:"true",showDeleted:"false",maxResults:"2500",fields:"nextPageToken,items(id,iCalUID,summary,status,transparency,eventType,start,end,attendees(self,responseStatus))"},
+        {timeMin:stamp(start),timeMax:stamp(end),singleEvents:"true",showDeleted:"false",maxResults:"2500",fields:"nextPageToken,items(id,iCalUID,summary,description,status,transparency,eventType,start,end,attendees(self,responseStatus))"},
         token,event,send,signal,4000);
       return {m,rows};
     }));
@@ -78,7 +78,9 @@ export async function fetchCalendarSnapshot(token:string,mapping:CalendarMapping
       if(identities.has(id))throw Error("Duplicate provider occurrence");identities.add(id);
       // Preserve old exact-match IDs where unique so existing transition notes remain attached.
       const prior=matchOld.get(key(m.source,title,stamp(a),stamp(b)));
-      const next={id:prior?.length===1?prior[0].id:id,calendar:m.source,title,start:stamp(a),end:stamp(b),ownerAction:m.ownerAction,...(allDay?{allDay:true}:{})};
+      const note=m.ownerAction?raw.description?.trim():undefined;
+      const description=note&&note.length>6000?note.slice(0,5930)+"\n[Source description truncated; open the original calendar for the rest.]":note;
+      const next={id:prior?.length===1?prior[0].id:id,calendar:m.source,title,start:stamp(a),end:stamp(b),ownerAction:m.ownerAction,...(description?{description}:{}),...(allDay?{allDay:true}:{})};
       // An identical invitation on two selected calendars is one activity; prefer
       // the owner-facing copy. Never fuzzy-merge separate events by title.
       const duplicate=raw.iCalUID?JSON.stringify([raw.iCalUID,a,b]):id;

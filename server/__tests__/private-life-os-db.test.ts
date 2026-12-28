@@ -52,6 +52,7 @@ describe.skipIf(!url)("private Master Life OS integration",()=>{
     expect((await request("/api/life-os/content/2",uid)).status).toBe(409);
     const {fetchTransitionView,setTransitionPreferences}=await import("../lib/transition-store");await setTransitionPreferences(uid,true,bundle.timezone);
     const cycle=await get("/api/operating-cycle?timezone=America%2FLos_Angeles");expect(cycle.agenda.map((x:{title:string})=>x.title)).toEqual(["Personal commitment"]);
+    const day=await get("/api/operating-cycle/agenda?timezone=America%2FLos_Angeles&date=2026-12-27");expect(day.items.map((x:{title:string})=>x.title)).toEqual(["Personal commitment"]);
     expect(cycle.externalCalendar.eventCount).toBe(2);expect(cycle.externalCalendar.assistantOnly).toBe(1);
     const transit=await fetchTransitionView(uid,new Date(t));expect(transit.next?.external).toBe(true);
     expect((await request("/api/transitions/action",other,{key:transit.next!.key,revision:0,action:"save_note",note:"no"})).status).toBe(404);
@@ -67,6 +68,16 @@ describe.skipIf(!url)("private Master Life OS integration",()=>{
     expect((await request("/api/life-os/outcome",uid,{...denied,approvePublicText:true},"PUT")).status).toBe(409);
     const draft=await get("/api/life-os/content/2");expect(draft.prompt).toContain("Public observation");expect(draft.prompt).not.toContain("SECRET REFLECTION");
     expect((await request("/api/life-os/content/2",other)).status).toBe(409);
+    const execution=await import("../lib/execution-store"),runner=await import("../lib/execution-runner");
+    for(const operation of ["lesson_pack","content_brief"] as const){
+      const proposed=await execution.createAssignment(uid,randomUUID(),{provider:"dw_local",operation,title:"Prepare day two",brief:"Use saved approved material only.",lessonDay:2,priority:"normal",dependsOn:[]},t);
+      await execution.commandAssignment(uid,proposed.id,{action:"approve",revision:proposed.revision,digest:proposed.digest,shareExternal:false},t);
+      await runner.runExecutionForUser(uid,t,{id:proposed.id});
+      const result=(await execution.executionDetail(uid,proposed.id)).item;
+      expect(result.status,result.problem??"").toBe("verified");
+      expect(result.receipt?.text).toContain(operation==="lesson_pack"?"Personal lesson 2":"Public observation");
+      expect(result.receipt?.text).not.toContain("SECRET REFLECTION");
+    }
     expect((await handleJourneyMessage("I completed day 2",uid))?.response).toContain("Day 2 is recorded");
     const after=await get("/api/life-os");expect(after.journey.completedDays).toBe(1);expect(after.journey.personalized.reported["1"]).toBe("partial");
     expect((await request("/api/life-os/outcome",uid,{day:2,revision:after.profile.revision,status:"completed",approvedPublicText:""},"PUT")).status).toBe(200);
