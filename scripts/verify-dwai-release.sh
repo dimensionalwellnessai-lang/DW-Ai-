@@ -35,7 +35,14 @@ SERVER_LOG="$(mktemp)"
 env -i HOME="$HOME" PATH="$PATH" LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" DATABASE_URL="$DATABASE_URL" SESSION_SECRET=disposable-release-local-only NODE_ENV=production PORT="$HTTP_PORT" OPENAI_API_KEY=local-test-placeholder OPENAI_BASE_URL=http://127.0.0.1:1/v1 AI_INTEGRATIONS_OPENAI_API_KEY=local-test-placeholder AI_INTEGRATIONS_OPENAI_BASE_URL=http://127.0.0.1:1/v1 MEDITATION_AUDIO_PREWARM=0 node dist/index.cjs >"$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
 cleanup_http() {
-  kill "$SERVER_PID" 2>/dev/null || true
+  # Give the scheduler's SIGTERM lease release a short grace period.
+  # Its interval timers can keep the disposable process alive indefinitely.
+  kill -TERM "$SERVER_PID" 2>/dev/null || true
+  for _ in $(seq 1 12); do
+    kill -0 "$SERVER_PID" 2>/dev/null || break
+    sleep 0.25
+  done
+  kill -KILL "$SERVER_PID" 2>/dev/null || true
   wait "$SERVER_PID" 2>/dev/null || true
   rm -f "$SERVER_LOG"
 }
