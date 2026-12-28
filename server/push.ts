@@ -31,6 +31,7 @@ import {
   type MonitoringAlert,
 } from "@shared/schema";
 import { sendOperatorAlertEmail } from "./email";
+import { collectOccurrences, inQuietHours, isTerminal, type TransitionStatus } from "../shared/transitions";
 
 const VAPID_ROW_ID = "default";
 const SCHEDULER_INTERVAL_MS = 60 * 1000;
@@ -386,6 +387,7 @@ interface ReminderPayload {
   notificationType:
     | "pre_task"
     | "post_task"
+    | "transition"
     | "relationship_nudge"
     | "guide_checkin"
     | "challenge_reminder"
@@ -880,6 +882,27 @@ async function buildRemindersForUser(
       .where(eq(calendarEventsTable.userId, userId)),
   ])) as [Task[], CalendarEvent[]];
 
+  // Reuse the existing leased scheduler, ledger and OS push tags. Opt-in changes
+  // the existing pre/post notifications, never creates a second stream.
+  let transitionZone: string | null = null;
+  let transitionRecords = new Map<string, TransitionStatus>();
+  try {
+    const { readTransitionPreferences, readTransitionStates } = await import("./lib/transition-store");
+    const transitionPrefs = await readTransitionPreferences(userId);
+    if (transitionPrefs.enabled && transitionPrefs.timeZone) {
+      transitionRecords = await readTransitionStates(userId);
+      transitionZone = transitionPrefs.timeZone;
+    }
+  } catch (error) {
+    // Missing migration is compatible with the legacy scheduler. On other
+    // failures skip this tick rather than exposing a private reminder or
+    // assuming support was disabled.
+    if ((error as { code?: string })?.code !== "42P01") throw error;
+  }
+  const quiet = (when: Date) => transitionZone
+    ? inQuietHours(when, transitionZone, !!prefs.quietHoursEnabled, prefs.quietHoursStart, prefs.quietHoursEnd)
+    : isInQuietHours(when, prefs);
+
   interface Item {
     id: string;
     kind: "task" | "event";
@@ -894,6 +917,19 @@ async function buildRemindersForUser(
   };
 
   const items: Item[] = [];
+  if (transitionZone) {
+    for (const occurrence of collectOccurrences(userTasks, userEvents).items) {
+      const status = transitionRecords.get(occurrence.key);
+      if (status && isTerminal(status)) continue;
+      items.push({
+        id: occurrence.kind + ":" + occurrence.sourceId,
+        kind: occurrence.kind,
+        name: occurrence.title,
+        start: new Date(occurrence.start),
+        end: occurrence.end ? new Date(occurrence.end) : null,
+      });
+    }
+  } else {
   for (const t of userTasks) {
     if (t.isCompleted) continue;
     const start = toDate(t.scheduledStart);
@@ -920,7 +956,8 @@ async function buildRemindersForUser(
     });
   }
 
-  const minutesBefore = prefs.preTaskMinutes ?? 15;
+  }
+  const minutesBefore = transitionZone ? Math.min(1440, Math.max(0, prefs.preTaskMinutes ?? 15)) : prefs.preTaskMinutes ?? 15;
   const out: PendingReminder[] = [];
 
   for (const item of items) {
@@ -938,12 +975,18 @@ async function buildRemindersForUser(
       if (
         fireAt >= windowStart &&
         fireAt < windowEnd &&
-        !isInQuietHours(new Date(fireAt), prefs) &&
+        !quiet(new Date(fireAt)) &&
         !sentLedger.has(sentKey(userId, preTag, fireAt))
       ) {
         out.push({
           fireAt,
-          payload: {
+          payload: transitionZone ? {
+            title: "DW — Time to prepare",
+            body: "Save your next thought, prepare, and choose your next action in DW.",
+            notificationType: "transition",
+            url: "/",
+            tag: preTag,
+          } : {
             title: `⏰ Coming Up: ${item.name}`,
             body: `Scheduled for ${formatTime(item.start)}. Will you be doing this?`,
             notificationType: "pre_task",
@@ -970,12 +1013,18 @@ async function buildRemindersForUser(
       if (
         fireAt >= windowStart &&
         fireAt < windowEnd &&
-        !isInQuietHours(new Date(fireAt), prefs) &&
+        !quiet(new Date(fireAt)) &&
         !sentLedger.has(sentKey(userId, postTag, fireAt))
       ) {
         out.push({
           fireAt,
-          payload: {
+          payload: transitionZone ? {
+            title: "DW — Check in",
+            body: "Record what actually happened, adjust, or choose rest.",
+            notificationType: "transition",
+            url: "/",
+            tag: postTag,
+          } : {
             title: `${item.name} - Time's Up!`,
             body: "Did you complete this task?",
             notificationType: "post_task",

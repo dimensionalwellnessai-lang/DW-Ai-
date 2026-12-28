@@ -34,6 +34,8 @@ import { registerFinancesRoutes } from "./routes/finances";
 import { registerSpiritualRoutes } from "./routes/spiritual";
 import { registerWearablesRoutes, getMoodCorrelationFactors, safeGetWearablesYesterday } from "./routes/wearables";
 import { registerTodayRoutes } from "./routes/today";
+import { registerTransitionRoutes } from "./routes/transitions";
+import { isTransitionHelp } from "@shared/transitions";
 import { registerChatImportRoutes } from "./routes/imports-chat";
 import { registerBillingRoutes } from "./routes/billing";
 import { requirePaidOrQuota, makeIcalToken, verifyIcalToken } from "./routes/_shared";
@@ -629,6 +631,7 @@ export async function registerRoutes(
 
   // Unified daily brief — the "Today" / "Tonight" card on home.
   registerTodayRoutes(app);
+  registerTransitionRoutes(app);
 
   // ChatGPT export + raw paste import → seeded DW continuation chat
   registerChatImportRoutes(app);
@@ -2300,12 +2303,16 @@ export async function registerRoutes(
   // ./routes/chat-handlers.ts so they can be mounted into a fresh Express
   // app for integration tests without dragging in this file's startup
   // side-effects (passport, OAuth, seeders, schedulers).
-  app.post("/api/chat", chatLimiter, requirePaidOrQuota("chat"), chatHandler);
+  const transitionOrChatQuota = (anonymous: boolean) => (req: Request, res: Response, next: NextFunction) => {
+    if (typeof req.body?.message === "string" && isTransitionHelp(req.body.message)) return next();
+    return requirePaidOrQuota("chat", undefined, { allowAnonymous: anonymous })(req, res, next);
+  };
+  app.post("/api/chat", chatLimiter, transitionOrChatQuota(false), chatHandler);
   app.post(
     "/api/chat/smart",
     chatLimiter,
     anonymousChatLimiter,
-    requirePaidOrQuota("chat", undefined, { allowAnonymous: true }),
+    transitionOrChatQuota(true),
     smartChatHandler,
   );
 

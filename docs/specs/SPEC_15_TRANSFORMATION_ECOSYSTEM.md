@@ -121,3 +121,55 @@ and make The Current a supported discovery entry from Today/DW rather than
 introducing another mandatory navigation destination. Navigation/visibility
 choices remain to be reconciled before release. This first slice does not
 modify onboarding, navigation flags, voice/streaming, or the private pilot.
+
+## Adaptive transitions — implemented review slice
+
+One opt-in transition projection is integrated into the existing Today command
+center and normal DW chat, not a separate navigation destination or calendar.
+The dated task/calendar source records remain authoritative. DWAI makes no
+claim about observed behavior: "scheduled now" is a schedule projection,
+while preparation, start, completion, partial, skip and rest are explicit
+self-reported outcomes. A transition receipt is not canonical task completion,
+journey progress, publication, payment or calendar mutation. A user can review
+or adjust the actual plan using the existing calendar. A private continuation
+note is editable/clearable and included in the account export; account deletion
+cascades. The new record is keyed by user + source kind/id/start/end with a
+revision, validated against the current owned record. Retried matching actions
+return the existing receipt; stale edits conflict instead of silently replacing
+a newer action. The source task/event is locked and rechecked before recording.
+
+The deterministic projection reads scheduled tasks and materialized timed
+calendar events, ignores invalid or offset-free times, skips known all-day
+events, deduplicates explicitly linked task/calendar occurrences at the same
+instant, and surfaces overlaps without moving commitments. Legacy schedule
+blocks, recurring rules not materialized as dated events, external provider
+sync and accepted plan-to-calendar resolution still require reconciliation;
+the projection does not invent those occurrences. Confirmed tasks remain
+authoritative; a user can choose a smaller activity or rest without stacking
+catch-up work. The current/next/recent projection is shared by the Today
+surface and the exact ordinary chat command for transition guidance; the
+deterministic command bypasses the model meter and invokes no paid provider.
+Unrelated DW chat and existing journey completion rules remain unchanged.
+
+The existing server push scheduler and user reminder preferences are reused.
+Opted-in users' existing pre/post reminders become generic private transition
+cues (no personal title or continuation note on the notification, same source
+tag/ledger), with saved account timezone and quiet hours. Explicitly reported
+terminal transitions are not queued for another cue. Existing reminder consent,
+lead time, disable settings and subscription are required; this does not
+automatically enable OS push or change another reminder channel. Opening a
+notification only opens Today. No automatic completion or inferred monitoring.
+The Opt-in is reversible and does not modify other reminders. Native /
+browser-closed receipt, in-page scheduling parity, opt-in notification
+deduplication across all devices, stale event race and provider receipt
+verification remain release gates, not demonstrated live behavior.
+
+Verification: `node --test scripts/test-adaptive-transitions.cjs` covers
+projection, overlap, explicit note/outcome transitions, retries, linked
+dedupe, date validation, stale occurrences, cross-midnight/DST quiet hours and
+narrow deterministic chat recognition. Strict-check the shared module and
+parse changed TS/TSX. Before release execute migrations in a disposable DB,
+API account isolation/CSRF/concurrency/export/deletion tests, full TypeScript
+check and production build, existing tests, browser/mobile app-closed delivery,
+real user-adjustment and schedule/recurrence reconciliation. Do not deploy,
+merge, invoke paid providers, or migrate a live database for this slice.

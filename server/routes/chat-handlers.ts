@@ -41,6 +41,7 @@ import {
 import { DW_GUIDE_BEHAVIOR } from "@shared/dw-persona";
 import { CONVERSATIONAL_LEARNING_GUIDANCE } from "@shared/transformation";
 import { handleJourneyMessage, safeJourneyPrompt } from "../lib/transformation-chat";
+import { handleTransitionMessage } from "../lib/transition-chat";
 import { resolveAdaptiveDWMode } from "../lib/dw-role-picker";
 import { logDwRolePick } from "../lib/dw-role-pick-log";
 
@@ -89,6 +90,8 @@ export async function chatHandler(req: Request, res: Response) {
     }
 
     const userId = req.session.userId!;
+    const transitionResult = await handleTransitionMessage(message, userId);
+    if (transitionResult) return res.json(transitionResult);
     const journeyResult = await handleJourneyMessage(message, userId);
     if (journeyResult) return res.json({ ...journeyResult, ...(triggerSuggestion ? { suggestion: triggerSuggestion } : {}) });
     const journeyContext = await safeJourneyPrompt(userId);
@@ -305,6 +308,8 @@ export async function smartChatHandler(req: Request, res: Response) {
       return res.status(400).json({ error: `Message is too long (max ${DW_MAX_MESSAGE_CONTENT_LENGTH} characters)` });
     }
 
+    const transitionResult = await handleTransitionMessage(message, req.session.userId);
+    if (transitionResult) return res.json(transitionResult);
     const journeyResult = await handleJourneyMessage(message, req.session.userId);
     if (journeyResult) return res.json({ ...journeyResult, ...(triggerSuggestion ? { suggestion: triggerSuggestion } : {}) });
 

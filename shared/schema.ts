@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, boolean, timestamp, jsonb, real, numeric, uniqueIndex, index, check } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp, jsonb, real, numeric, uniqueIndex, index, check, primaryKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { relations } from "drizzle-orm";
@@ -4964,4 +4964,26 @@ export const transformationJourneys = pgTable("transformation_journeys", {
   check("transformation_journey_days", sql`${table.completedDays} BETWEEN 0 AND 90`),
   check("transformation_journey_status", sql`${table.status} IN ('active', 'paused', 'completed')`),
   check("transformation_journey_completion", sql`(${table.status} = 'completed') = (${table.completedDays} = 90)`),
+]);
+
+// Adaptive transitions reference existing dated tasks/events; they do not
+// create a parallel schedule or silently change a task's actual completion.
+export const adaptiveTransitionPreferences = pgTable("adaptive_transition_preferences", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(false),
+  timeZone: text("time_zone").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+export const adaptiveTransitionRecords = pgTable("adaptive_transition_records", {
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  occurrenceKey: text("occurrence_key").notNull(),
+  status: text("status").notNull().default("pending"),
+  note: text("note"),
+  revision: integer("revision").notNull().default(1),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, table => [
+  primaryKey({ columns: [table.userId, table.occurrenceKey] }),
+  check("adaptive_transition_status", sql`${table.status} IN ('pending','preparing','ready','started','completed','partial','skipped','rest')`),
+  check("adaptive_transition_note_length", sql`${table.note} IS NULL OR char_length(${table.note}) <= 500`),
+  check("adaptive_transition_revision", sql`${table.revision} > 0`),
 ]);

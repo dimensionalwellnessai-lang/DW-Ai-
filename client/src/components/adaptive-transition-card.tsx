@@ -1,0 +1,129 @@
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "wouter";
+import { useAuth } from "@/hooks/use-auth";
+import { apiRequest, parseApiError } from "@/lib/queryClient";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
+import { transitionChatUrl, type TransitionView, type TransitionItem, type TransitionAction, type TransitionRecord } from "@shared/transitions";
+
+function scheduledTime(item: TransitionItem, zone?: string | null) {
+  return new Intl.DateTimeFormat(undefined, { timeZone: zone || undefined, weekday: "short", hour: "numeric", minute: "2-digit" }).format(new Date(item.start));
+}
+
+function TransitionControls({ item, zone, queryKey, onPlan }: { item: TransitionItem; zone?: string | null; queryKey: string[]; onPlan: () => void }) {
+  const qc = useQueryClient();
+  const [note, setNote] = useState(item.record.note || "");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => { setNote(item.record.note || ""); }, [item.record.note, item.key]);
+  const mutation = useMutation({
+    mutationFn: async ({action, text}: {action: TransitionAction; text?: string}) =>
+      (await apiRequest("POST", "/api/transitions/action", { key: item.key, revision:item.record.revision, action, ...(text !== undefined ? {note:text} : {}) })).json() as Promise<{record:TransitionRecord}>,
+    onSuccess: async ({record}, vars) => {
+      setError("");
+      setMessage(vars.action === "save_note" ? "Continuation note saved privately." : vars.action === "clear_note" ? "Continuation note removed." : `Recorded: ${record.status}. Your calendar has not changed.`);
+      await qc.invalidateQueries({queryKey});
+    },
+    onError: async (err) => { setError(parseApiError(err)); setMessage(""); await qc.invalidateQueries({queryKey}); },
+  });
+  const act = (action: TransitionAction, text?: string) => mutation.mutate({action,text});
+  const status = item.record.status;
+  return (
+    <div className="space-y-3 rounded-xl border border-border p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="font-medium text-sm break-words">{item.title}</p>
+        <span className="text-xs text-muted-foreground">{scheduledTime(item,zone)}</span>
+      </div>
+      {item.conflicts > 0 && <p className="text-xs text-muted-foreground" role="status">Overlapping activities detected. Check your plan before starting.</p>}
+      <p className="text-sm text-muted-foreground">Save where you are, prepare what you need, then begin with one manageable action. You can choose rest or adjust your schedule.</p>
+      <label className="block text-xs font-medium" htmlFor="transition-continuation">Private continuation note</label>
+      <Textarea id="transition-continuation" value={note} maxLength={500} onChange={e=>setNote(e.target.value)} placeholder="What did I finish? What is my next step when I return?" rows={2}/>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" disabled={mutation.isPending || !note.trim() || note.trim() === item.record.note} onClick={()=>act("save_note",note)}>Save note</Button>
+        {item.record.note && <Button variant="ghost" size="sm" disabled={mutation.isPending} onClick={()=>act("clear_note")}>Clear saved note</Button>}
+      </div>
+      <p className="text-xs text-muted-foreground">Reported transition: {status}. A calendar time or reminder does not record completion.</p>
+      <div className="flex flex-wrap gap-2">
+        {status === "pending" && <Button size="sm" disabled={mutation.isPending} onClick={()=>act("prepare")}>Wrap up & prepare</Button>}
+        {(status==="pending" || status==="preparing") && <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={()=>act("ready")}>Ready</Button>}
+        {status !== "started" && <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={()=>act("start")}>I've started</Button>}
+        <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={()=>act("complete")}>I completed it</Button>
+        <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={()=>act("partial")}>Partial</Button>
+        <Button size="sm" variant="ghost" disabled={mutation.isPending} onClick={()=>act("rest")}>Choose rest</Button>
+        <Button size="sm" variant="ghost" disabled={mutation.isPending} onClick={()=>act("skip")}>Skip</Button>
+        <Button size="sm" variant="ghost" disabled={mutation.isPending} onClick={onPlan}>Review or adjust plan</Button>
+      </div>
+      {message && <p className="text-xs" role="status">{message}</p>}
+      {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+export function AdaptiveTransitionCard() {
+  const {user} = useAuth();
+  const [, navigate] = useLocation();
+  const qc = useQueryClient();
+  const queryKey = ["/api/transitions", user?.id || ""];
+  const [selected, setSelected] = useState<"now"|"next"|"recent"|null>(null);
+  const [prefError,setPrefError] = useState("");
+  const [showNotes,setShowNotes] = useState(false);
+  const [noteError,setNoteError] = useState("");
+  const query = useQuery<TransitionView>({
+    queryKey, enabled:!!user?.id, staleTime:15000, refetchInterval:60000, retry:false,
+    queryFn:async () => (await apiRequest("GET","/api/transitions")).json(),
+  });
+  const prefs = useMutation({
+    mutationFn: async (enabled:boolean) => (await apiRequest("PUT","/api/transitions/preferences",{enabled,timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"})).json(),
+    onSuccess:async()=>{setPrefError("");await qc.invalidateQueries({queryKey});},
+    onError:(err)=>setPrefError(parseApiError(err)),
+  });
+  const clearSavedNote = useMutation({
+    mutationFn: async (record: TransitionRecord) => (await apiRequest("POST","/api/transitions/action",{key:record.key,revision:record.revision,action:"clear_note"})).json(),
+    onSuccess:async()=>{setNoteError("");await qc.invalidateQueries({queryKey});},
+    onError:async(err)=>{setNoteError(parseApiError(err));await qc.invalidateQueries({queryKey});},
+  });
+  if (!user) return null;
+  if (query.isError || !query.data) return query.isError ? (
+    <p className="text-xs text-muted-foreground" role="status">Transition support unavailable. <Button variant="ghost" size="sm" onClick={()=>void query.refetch()}>Retry</Button></p>
+  ) : null;
+  const view = query.data;
+  const imminent = view.next && Date.parse(view.next.start) - Date.parse(view.asOf) <= view.preferences.leadMinutes * 60000;
+  const focus = (selected ? view[selected] : null) || (imminent ? view.next : null) || view.now || view.next || view.recent;
+  return (
+    <Card data-testid="adaptive-transition-card">
+      <CardContent className="space-y-3 pt-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-semibold text-sm">Now &amp; next</h2>
+          <Button size="sm" variant="ghost" disabled={prefs.isPending} onClick={()=>prefs.mutate(!view.preferences.enabled)}>{view.preferences.enabled ? "Turn off advance support" : "Turn on advance support"}</Button>
+        </div>
+        {prefError && <p role="alert" className="text-xs text-destructive">{prefError}</p>}
+        <p className="text-xs text-muted-foreground">{view.preferences.enabled ? `Uses your existing ${view.preferences.leadMinutes}-minute reminder preference; ${view.preferences.notificationsEnabled ? "advance reminders are enabled in settings" : "enable pre-task notifications in Accountability settings for push delivery"}.` : "Turn on private, guided advance reminders without creating a separate schedule."}</p>
+        {(["now","next","recent"] as const).map(kind=> {
+          const item = view[kind];
+          return item ? <button key={kind} type="button" onClick={()=>setSelected(kind)} className="w-full flex items-center justify-between gap-3 rounded-lg p-2 text-left hover:bg-muted/40" aria-pressed={focus?.key===item.key}>
+            <span><span className="block text-xs text-muted-foreground">{kind==="now" ? "Scheduled now (not observed)" : kind==="next" ? "Next" : "Recent — no outcome reported"}</span><span className="text-sm break-words">{item.title}</span></span>
+            <span className="shrink-0 text-xs text-muted-foreground">{scheduledTime(item,view.preferences.timeZone)}</span>
+          </button> : null;
+        })}
+        {focus && <TransitionControls key={user.id+focus.key} item={focus} zone={view.preferences.timeZone} queryKey={queryKey} onPlan={()=>navigate("/calendar")}/>}
+        {view.lastReported && <p className="text-xs text-muted-foreground" role="status">Latest reported scheduled outcome: {view.lastReported.title} — {view.lastReported.record.status}.</p>}
+        {!focus && <p className="text-sm text-muted-foreground">No unresolved timed task or calendar event. You can rest or review your existing plan.</p>}
+        {view.excluded > 0 && <p className="text-xs text-muted-foreground">Some records need an explicit time zone or valid start/end before they can support transitions.</p>}
+        {view.savedNotes.length > 0 && <>
+          <Button variant="ghost" size="sm" onClick={()=>setShowNotes(v=>!v)}>{showNotes ? "Hide" : "Show"} saved continuation notes ({view.savedNotes.length})</Button>
+          {showNotes && <div className="space-y-2">
+            {view.savedNotes.map(record=><div key={record.key} className="rounded-lg border p-2">
+              <p className="whitespace-pre-wrap break-words text-sm">{record.note}</p>
+              <Button variant="ghost" size="sm" disabled={clearSavedNote.isPending} onClick={()=>clearSavedNote.mutate(record)}>Delete note</Button>
+            </div>)}
+            {noteError && <p className="text-xs text-destructive" role="alert">{noteError}</p>}
+          </div>}
+        </>}
+        <Button className="w-full" variant="outline" size="sm" onClick={()=>navigate(transitionChatUrl())}>Help me transition with DW</Button>
+        <Button className="w-full" variant="ghost" size="sm" onClick={()=>navigate("/accountability")}>Notification settings</Button>
+      </CardContent>
+    </Card>
+  );
+}

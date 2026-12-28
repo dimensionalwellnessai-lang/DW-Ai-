@@ -74,6 +74,7 @@ export default function AccountDeletePage() {
         '/api/projects',
         '/api/challenges',
         '/api/transformation',
+        '/api/transitions/export',
       ];
 
       const data: Record<string, any> = {};
@@ -82,7 +83,7 @@ export default function AccountDeletePage() {
         try {
           const response = await fetch(endpoint, { credentials: 'include' });
           if (response.ok) {
-            const name = endpoint.split('/').pop() || endpoint;
+            const name = endpoint === '/api/transitions/export' ? 'transitions' : endpoint.split('/').pop() || endpoint;
             data[name] = await response.json();
           }
         } catch (e) {
