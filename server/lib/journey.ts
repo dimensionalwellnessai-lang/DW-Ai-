@@ -22,6 +22,7 @@ import {
   type Busy,
 } from "@shared/journey";
 import { lockLifeSettings, synchronizeLifeTimezone } from "./life-timezone";
+import { refreshLifeCalendar } from "./life-calendar-sync";
 import { readLifeOs } from "./life-os-store";
 import { readCycle } from "./operating-cycle-read";
 import { available, calendarBusy, registerCalendar } from "./journey-calendar";
@@ -214,6 +215,9 @@ export function registerJourney(app: Express) {
       cmd = parsed.data,
       now = Date.now();
     try {
+      // A live mapping must be freshly checked when explicitly booking, even
+      // when the passive agenda refresh runs only every six hours.
+      if(cmd.action==="book")await refreshLifeCalendar(userId,now,true);
       const checked = cmd.action === "book" ? await loadBusy(userId, now) : undefined;
       const ok = await db.transaction(async (tx) => {
         if (cmd.action === "start" || cmd.action === "book" || cmd.action === "release_booking")
@@ -275,6 +279,9 @@ export function registerJourney(app: Express) {
             row.credential
           )
             return false;
+          const personal=await readLifeOs(userId,tx);
+          if(personal?.calendarSync?.mapping.length&&(!personal.calendarSync.lastSuccessAt||personal.calendarSync.error||
+            Date.now()-Date.parse(personal.calendarSync.lastSuccessAt)>120000))return false;
           const input = await readCycle(tx, userId);
           const task = input.tasks.find((t) => t.id === p.taskId);
           const start = Date.parse(cmd.slot),

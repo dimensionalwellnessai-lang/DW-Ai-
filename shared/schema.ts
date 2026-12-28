@@ -4996,6 +4996,8 @@ export const lifeOsProfiles = pgTable("life_os_profiles", {
   revision: integer("revision").notNull().default(1),
   bundle: jsonb("bundle").notNull().$type<import("./life-os").LifeOsBundle>(),
   outcomes: jsonb("outcomes").notNull().$type<import("./life-os").LessonOutcomes>().default({}),
+  calendarCredential: text("calendar_credential"),
+  calendarSync: jsonb("calendar_sync").$type<import("./life-os").CalendarSyncState>(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 

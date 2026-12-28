@@ -19,17 +19,17 @@ const lesson = z.object({
   resources:z.array(https).max(15),resourceNote:text(2000).optional()
 }).strict();
 const event=z.object({id:text(300),calendar:text(150),title:text(300),start:stamp,end:stamp,
-  ownerAction:z.boolean()}).strict().refine(e=>Date.parse(e.start)<Date.parse(e.end),"Invalid event interval");
-const calendar=z.object({capturedAt:stamp,coverageStart:stamp,coverageEnd:stamp,
+  ownerAction:z.boolean(),allDay:z.boolean().optional()}).strict().refine(e=>Date.parse(e.start)<Date.parse(e.end),"Invalid event interval");
+export const calendarSnapshotSchema=z.object({capturedAt:stamp,coverageStart:stamp,coverageEnd:stamp,
   sources:z.array(text(150)).min(1).max(30),blockingCalendarIds:z.array(text(300)).min(1).max(30).optional(),events:z.array(event).max(2000)}).strict()
   .refine(c=>Date.parse(c.coverageStart)<Date.parse(c.coverageEnd)&&Date.parse(c.coverageEnd)-Date.parse(c.coverageStart)<=370*86400000,"Invalid coverage")
-  .refine(c=>new Set(c.events.map(e=>e.id)).size===c.events.length&&c.events.every(e=>c.sources.includes(e.calendar)&&Date.parse(e.end)>Date.parse(c.coverageStart)&&Date.parse(e.start)<Date.parse(c.coverageEnd)),"Invalid source IDs or coverage");
+  .refine(c=>new Set(c.sources).size===c.sources.length&&new Set(c.events.map(e=>e.id)).size===c.events.length&&c.events.every(e=>c.sources.includes(e.calendar)&&Date.parse(e.end)>Date.parse(c.coverageStart)&&Date.parse(e.start)<Date.parse(c.coverageEnd)),"Invalid source IDs or coverage");
 export const lifeOsBundleSchema=z.object({
   schemaVersion:z.literal(1),source:z.object({title:text(200),revision:text(500),workbookUrl:https,masterUrl:https}).strict(),
   timezone:zone,lessons:z.array(lesson).length(90),
   initialReported:z.array(z.object({day:z.number().int().min(1).max(90),status:z.enum(["partial","rest","skipped"])}).strict()).max(90),
   content:z.object({opening:text(500),introduction:text(1000),closing:text(1000),standard:text(3000)}).strict().optional(),
-  calendar:calendar.optional()
+  calendar:calendarSnapshotSchema.optional()
 }).strict().superRefine((b,ctx)=>{
   if(b.lessons.some((l,i)=>l.day!==i+1||(i>0&&Date.parse(l.date)-Date.parse(b.lessons[i-1].date)!==86400000)))
     ctx.addIssue({code:"custom",message:"Supply 90 ordered, consecutively dated lessons."});
@@ -37,7 +37,10 @@ export const lifeOsBundleSchema=z.object({
     ctx.addIssue({code:"custom",message:"Duplicate reported days."});
 });
 export type LifeOsBundle=z.infer<typeof lifeOsBundleSchema>;
-export type LifeOsProfile={revision:number;bundle:LifeOsBundle;outcomes:LessonOutcomes};
+export type CalendarSnapshot=z.infer<typeof calendarSnapshotSchema>;
+export type CalendarMapping={source:string;calendarId:string;ownerAction:boolean};
+export type CalendarSyncState={generation:string;mapping:CalendarMapping[];lastAttemptAt?:string;lastSuccessAt?:string;error?:string;attemptId?:string};
+export type LifeOsProfile={revision:number;bundle:LifeOsBundle;outcomes:LessonOutcomes;calendarSync?:CalendarSyncState|null};
 export function localDate(now:number,timezone:string){return new Intl.DateTimeFormat("en-CA",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit"}).format(now);}
 export function countComplete(outcomes:LessonOutcomes){return Object.values(outcomes).filter(x=>x.status==="completed").length;}
 export function personalizedJourney(profile:LifeOsProfile,status:JourneyStatus,now=Date.now()):JourneyView {
@@ -56,16 +59,16 @@ export function snapshotInfo(profile:LifeOsProfile|undefined,now=Date.now()){
   const s=profile?.bundle.calendar;if(!s)return undefined;
   const age=now-Date.parse(s.capturedAt);
   return {capturedAt:s.capturedAt,coverageStart:s.coverageStart,coverageEnd:s.coverageEnd,
-    stale:age>48*3600000||age< -5*60000,sources:s.sources,eventCount:s.events.length,
-    assistantOnly:s.events.filter(e=>!e.ownerAction).length};
+    stale:age>48*3600000||age< -5*60000||!!profile?.calendarSync?.error||!!(profile?.calendarSync?.mapping.length&&!profile.calendarSync.lastSuccessAt)||!!(profile?.calendarSync?.attemptId&&now-Date.parse(profile.calendarSync.lastAttemptAt??"")>120000),sources:s.sources,eventCount:s.events.length,
+    assistantOnly:s.events.filter(e=>!e.ownerAction).length,live:!!profile?.calendarSync?.lastSuccessAt&&!profile.calendarSync.error};
 }
 // Merge only exact matches, never guess by fuzzy text. Stable IDs preserve
 // transition records across refresh; snapshots do not create reminders.
-export function externalEvents(profile:LifeOsProfile|undefined,events:CycleEvent[],tasks:CycleTask[]=[]):CycleEvent[]{
+export function externalEvents(profile:LifeOsProfile|undefined,events:CycleEvent[],tasks:CycleTask[]=[],transitionsOnly=false):CycleEvent[]{
   const s=profile?.bundle.calendar;if(!s)return [];
   const matches=(title:string,start:string,end:string,e:{title:string;startTime?:string|null;endTime?:string|null})=>e.title===title&&Date.parse(e.startTime??"")===Date.parse(start)&&Date.parse(e.endTime??"")===Date.parse(end);
-  return s.events.filter(e=>e.ownerAction&&!events.some(x=>matches(e.title,e.start,e.end,x))&&!tasks.some(t=>matches(e.title,e.start,e.end,{title:t.title,startTime:t.scheduledStart,endTime:t.scheduledEnd})))
-    .map(e=>({id:"life-os:"+e.id,title:e.title,startTime:e.start,endTime:e.end,external:true,description:"Read-only source: "+e.calendar}));
+  return s.events.filter(e=>e.ownerAction&&(!transitionsOnly||!e.allDay)&&!events.some(x=>matches(e.title,e.start,e.end,x))&&!tasks.some(t=>matches(e.title,e.start,e.end,{title:t.title,startTime:t.scheduledStart,endTime:t.scheduledEnd})))
+    .map(e=>({id:"life-os:"+e.id,title:e.title,startTime:e.start,endTime:e.end,external:true,allDay:e.allDay,description:"Read-only source: "+e.calendar}));
 }
 export function contentPrompt(profile:LifeOsProfile,day:number){
   const l=profile.bundle.lessons[day-1],o=profile.outcomes[day],s=profile.bundle.content;

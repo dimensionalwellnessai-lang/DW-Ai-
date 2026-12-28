@@ -1,7 +1,8 @@
 /** Server-side, opt-in headquarters review: no model or paid API is used. */
+import { refreshLifeCalendar } from "./lib/life-calendar-sync";
 import { loadBusy, reviewJourney } from "./lib/journey";
 import { createHash } from "node:crypto";
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, lt, sql } from "drizzle-orm";
 import { db } from "./db";
 import {
   notifications, notificationPreferences, users, adaptiveTransitionRecords, operatingCyclePreferences as prefs,
@@ -75,6 +76,11 @@ export async function runOperatingCycleForUser(
   try {
     const [check]=await db.select().from(prefs).where(eq(prefs.userId,userId));
     if(!check?.enabled || (check.lastReviewedAt && now-check.lastReviewedAt.getTime()<REVIEW_INTERVAL-60000)) return false;
+    // A crash between transport and acknowledgement cannot prove delivery.
+    // Recover the inbox receipt without resending a possibly accepted push.
+    await db.update(notifications).set({metadata:sql`jsonb_set(coalesce(${notifications.metadata}, '{}'::jsonb), '{pushState}', '"unknown"'::jsonb)`})
+      .where(and(eq(notifications.userId,userId),eq(notifications.type,"operating_cycle"),lt(notifications.createdAt,new Date(now-2*REVIEW_INTERVAL)),sql`${notifications.metadata}->>'pushState' = 'pending'`));
+    await refreshLifeCalendar(userId,now);
     const external=await loadBusy(userId,now);
     const result = await db.transaction(async tx => {
       const [row] = await tx.select().from(prefs).where(eq(prefs.userId,userId))
@@ -125,7 +131,7 @@ export async function runOperatingCycleForUser(
           pushState = delivery.sent > 0 ? "sent" : "not_delivered";
         }
       } catch { pushState = "not_delivered"; }
-      await db.update(notifications).set({metadata:{kind,dateKey:result.review.dateKey,pushState}})
+      await db.update(notifications).set({metadata:{kind,dateKey:result.review.dateKey,pushState,deliveryEvidence:pushState==="sent"?"provider_accepted_not_device_confirmed":pushState}})
         .where(and(eq(notifications.id,id),eq(notifications.userId,userId)));
     }
     return true;

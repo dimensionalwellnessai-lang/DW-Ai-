@@ -293,7 +293,7 @@ function UserOperatingCycleCard({ userId }: { userId: string }) {
                 className="flex items-start gap-3 border-b border-border/60 pb-2 last:border-0"
               >
                 <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap pt-1">
-                  {time(item.start)}
+                  {item.allDay?"All day":time(item.start)}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p
@@ -302,7 +302,7 @@ function UserOperatingCycleCard({ userId }: { userId: string }) {
                     {item.title}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Until {time(item.end)} ·{" "}
+                    {item.allDay?"All-day commitment · ":"Until "+time(item.end)+" · "}
                     {item.external ? "External calendar (read-only)" : item.kind === "routine" ? "Routine" : item.taskId ? "Task" : "Calendar"}
                   </p>
                 </div>
@@ -326,7 +326,7 @@ function UserOperatingCycleCard({ userId }: { userId: string }) {
                 {parseApiError(complete.error)}
               </p>
             )}
-            {data.externalCalendar&&<p className="text-xs text-muted-foreground">External calendar snapshot: {new Date(data.externalCalendar.capturedAt).toLocaleString()}. {data.externalCalendar.stale?"Refresh before scheduling.":"Read-only; live changes are not verified."} {data.externalCalendar.assistantOnly} assistant-only operations kept out of your agenda.</p>}
+            {data.externalCalendar&&<p className="text-xs text-muted-foreground">External calendar snapshot: {new Date(data.externalCalendar.capturedAt).toLocaleString()}. {data.externalCalendar.stale?"Refresh before scheduling.":data.externalCalendar.live?"Last complete read; changes after that time are not yet known.":"Imported read-only snapshot; live changes are not verified."} {data.externalCalendar.assistantOnly} assistant-only operations kept out of your agenda.</p>}
             {data.scheduleWarnings.length > 0 && (
               <p className="text-xs text-muted-foreground">
                 Some schedule entries need review before DW can check a new time.

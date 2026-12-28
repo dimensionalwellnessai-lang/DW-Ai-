@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { registerLifeCalendar } from "./life-calendar";
 import { z } from "zod";
 import { requireAuth } from "./_shared";
 import { bundleDigest,installLifeOs,LifeOsConflict,readLifeOs,recordPersonalOutcome } from "../lib/life-os-store";
@@ -9,6 +10,7 @@ const command=z.object({bundle:lifeOsBundleSchema,expectedRevision:revision,dige
 const outcome=z.object({day:z.number().int().min(1).max(90),revision,status:z.enum(["completed","partial","skipped","rest"]),privateNote:z.string().max(4000).optional(),approvedPublicText:z.string().trim().max(1600).optional(),approvePublicText:z.boolean().optional()}).strict().refine(o=>o.approvedPublicText===undefined||o.approvedPublicText===""||o.approvePublicText===true,"Explicit approval required for public material.");
 export function registerLifeOsRoutes(app:Express){
   const path="/api/life-os";
+  registerLifeCalendar(app);
   app.get(path,requireAuth,async(req,res)=>{
     try{const p=await readLifeOs(req.session.userId!),journey=await transformationStore.read(req.session.userId!);
       res.set("Cache-Control","private, no-store").json({profile:p??null,journey:journey?.view??null,calendar:snapshotInfo(p),existingCompleted:journey?.completedDays??0});

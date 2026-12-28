@@ -75,7 +75,11 @@ describe.skipIf(!url)("private Master Life OS integration",()=>{
     const {runOperatingCycleForUser,setOperatingCyclePreferences,getOperatingCycleStatus}=await import("../operating-cycle-scheduler");
     await setOperatingCyclePreferences(uid,{enabled:true,attentionEnabled:true,timezone:bundle.timezone});
     const send=vi.fn<typeof import("../push").sendPushToUser>(async()=>({sent:1,removed:0}));
-    await runOperatingCycleForUser(uid,t,send);expect((await getOperatingCycleStatus(uid)).lastReview?.transformation).toMatchObject({nextDay:2,title:"Personal lesson 2",completedDays:1});
+    const [interrupted]=await db.insert(notifications).values({userId:uid,type:"operating_cycle",title:"Previous inbox notice",body:"Saved but unacknowledged",createdAt:new Date(t-31*60000),metadata:{kind:"morning",pushState:"pending"}}).returning();
+    await runOperatingCycleForUser(uid,t,send);
+    const [recovered]=await db.select().from(notifications).where(eq(notifications.id,interrupted.id));
+    expect(recovered.metadata).toMatchObject({pushState:"unknown"});expect(send.mock.calls.every(([,p])=>p.tag!==interrupted.id)).toBe(true);
+    expect((await getOperatingCycleStatus(uid)).lastReview?.transformation).toMatchObject({nextDay:2,title:"Personal lesson 2",completedDays:1});
     expect(send.mock.calls.every(([,p])=>!JSON.stringify(p).includes("SECRET REFLECTION"))).toBe(true);
     vi.useRealTimers();
   },40000);
@@ -89,6 +93,46 @@ describe.skipIf(!url)("private Master Life OS integration",()=>{
       await expect(calendarBusy(uid,token,t,t+86400000,fail,["primary","second"])).rejects.toThrow();
     }finally{vi.unstubAllEnvs();}
   });
+  it("refreshes an approved mapping atomically, retains progress, rejects partial reads and disconnect races",async()=>{
+    vi.stubEnv("DW_CALENDAR_ENABLED","true");vi.stubEnv("DW_GOOGLE_CLIENT_ID","dummy");vi.stubEnv("DW_GOOGLE_CLIENT_SECRET","dummy");vi.stubEnv("DW_PUBLIC_ORIGIN","https://example.test");vi.stubEnv("DW_CALENDAR_KEY","a".repeat(64));
+    try{
+      await importBundle(other,bundle);
+      const {seal}=await import("../lib/journey-calendar");
+      const {connectLifeCalendar,configureLifeCalendar,calendarConnectionStatus,refreshLifeCalendar,disconnectLifeCalendar}=await import("../lib/life-calendar-sync");
+      const {readLifeOs,recordPersonalOutcome}=await import("../lib/life-os-store");
+      const token=seal(other+":life-os-events","secret-refresh-token");
+      expect(await connectLifeCalendar(other,1,token)).toBe(true);
+      expect(await connectLifeCalendar(other,1,token)).toBe(false);
+      const connection=await calendarConnectionStatus(other);
+      expect(JSON.stringify(await get("/api/life-os/export",other))).not.toContain(token);
+      expect(JSON.stringify(await get("/api/life-os/calendar",other))).not.toContain(token);
+      const mapping=[{source:"Personal",calendarId:"personal@example.test",ownerAction:true},{source:"Assistant",calendarId:"assistant@example.test",ownerAction:false}];
+      const provider=(bad=false,hold?:()=>Promise<void>)=>vi.fn<typeof fetch>(async(input)=>{
+        const path=new URL(String(input)).pathname;
+        if(path.endsWith("/token"))return Response.json({access_token:"fake"});
+        if(path.endsWith("/calendarList"))return Response.json({items:mapping.map(m=>({id:m.calendarId,summary:m.source,accessRole:"owner",timeZone:bundle.timezone}))});
+        if(path.includes("personal%40example.test")){
+          await hold?.();return Response.json({items:[{id:"google-event",summary:"Updated commitment",start:{dateTime:iso(t+7200000)},end:{dateTime:iso(t+9000000)}}]});
+        }
+        return bad?new Response("",{status:403}):Response.json({items:[{id:"assistant-job",summary:"Assistant-only operations",start:{dateTime:iso(t+7200000)},end:{dateTime:iso(t+9000000)}}]});
+      });
+      expect(await configureLifeCalendar(other,mapping.slice(0,1),connection.sync!.generation,provider())).toBe(false);
+      expect(await configureLifeCalendar(other,mapping,connection.sync!.generation,provider())).toBe(true);
+      expect(snapshotInfo(await readLifeOs(other),t)?.stale).toBe(true);
+      expect(await refreshLifeCalendar(other,t,true,provider())).toBe("refreshed");
+      const first=(await readLifeOs(other))!;expect(snapshotInfo(first,t)).toMatchObject({stale:false,live:true,eventCount:2,assistantOnly:1});
+      expect(first.bundle.calendar?.events.map(e=>e.title)).toContain("Updated commitment");
+      expect(await refreshLifeCalendar(other,t+1000,true,provider())).toBe("not_due");
+      expect(await refreshLifeCalendar(other,t+3*60000,true,provider(true))).toBe("failed");
+      const failed=(await readLifeOs(other))!;expect(failed.bundle.calendar).toEqual(first.bundle.calendar);expect(snapshotInfo(failed,t+3*60000)?.stale).toBe(true);
+      // A user's outcome entered during provider I/O survives the transaction.
+      expect(await refreshLifeCalendar(other,t+6*60000,true,provider(false,async()=>{await recordPersonalOutcome(other,2,{status:"completed",privateNote:"private record"});}))).toBe("refreshed");
+      const completed=(await readLifeOs(other))!;expect(completed.outcomes[2].status).toBe("completed");
+      expect(await refreshLifeCalendar(other,t+9*60000,true,provider(false,async()=>{await disconnectLifeCalendar(other);}))).toBe("superseded");
+      const final=(await readLifeOs(other))!;expect(final.bundle.calendar).toEqual(completed.bundle.calendar);expect(final.outcomes[2].privateNote).toBe("private record");expect((await calendarConnectionStatus(other)).connected).toBe(false);expect(snapshotInfo(final,t+9*60000)?.stale).toBe(true);
+      expect(await database.db.select().from(calendarEvents).where(eq(calendarEvents.userId,other))).toEqual([]);
+    }finally{vi.unstubAllEnvs();}
+  },40000);
   it.skipIf(!process.env.DWAI_PRIVATE_FIXTURE)("validates real private source without copying any data into the repository",async()=>{
     const b=lifeOsBundleSchema.parse(JSON.parse(readFileSync(process.env.DWAI_PRIVATE_FIXTURE!,"utf8")));
     await importBundle(realUser,b);

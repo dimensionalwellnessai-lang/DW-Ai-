@@ -8,6 +8,8 @@ export interface ProactiveReview {
   away?: boolean;
   journey?: {position:number;total:number;away:boolean;slot?:string;problem?:string;booked?:boolean};
   transformation?: {status:JourneyStatus;completedDays:number;nextDay:number|null;title:string|null};
+  calendarSource?: {capturedAt:string;verified:boolean;live:boolean};
+  nextActivity?: {title:string;start:string};
   reviewedAt: string;
   dateKey: string;
   timezone: string;
@@ -80,7 +82,11 @@ export function buildProactiveReview(input:CycleInput, now:number, timezone:stri
   const daily=snapshot.maintenance.filter(h=>h.frequency.toLowerCase()==="daily");
   const activeGoals=snapshot.sources.filter(source=>source.kind==="goal").length;
   const activeProjects=snapshot.sources.filter(source=>source.kind==="project"||source.kind==="life_project").length;
+  const externalVerified=!input.externalCalendar?.stale&&(!input.externalCalendar||now>=Date.parse(input.externalCalendar.coverageStart)&&now<Date.parse(input.externalCalendar.coverageEnd));
+  const nextActivity=snapshot.agenda.filter(i=>!i.allDay&&i.completed!==true&&Date.parse(i.start)>now&&(!i.external||externalVerified)).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start))[0];
   return {
+    ...(input.externalCalendar?{calendarSource:{capturedAt:input.externalCalendar.capturedAt,verified:externalVerified,live:!!input.externalCalendar.live}}:{}),
+    ...(nextActivity?{nextActivity:{title:nextActivity.title,start:nextActivity.start}}:{}),
     reviewedAt:new Date(now).toISOString(),dateKey,timezone,
     agendaCount:snapshot.agenda.length,remainingAgendaCount:snapshot.agenda.filter(item=>Date.parse(item.end)>now&&item.completed!==true).length,
     scheduledTasksToday:todayTasks.size,scheduledTasksCompleted:Array.from(todayTasks.values()).filter(item=>item.completed===true).length,
@@ -119,11 +125,13 @@ export function dueReviewKinds(review:ProactiveReview, now:number, timing:Review
   return [];
 }
 export function reviewMessage(kind:ReviewKind, review:ProactiveReview) {
+  const prep=review.nextActivity?" Next saved activity: "+review.nextActivity.title+" at "+new Intl.DateTimeFormat("en-US",{timeZone:review.timezone,hour:"numeric",minute:"2-digit"}).format(new Date(review.nextActivity.start))+". Save your place and prepare before it starts.":"";
+  const calendar=review.calendarSource&&!review.calendarSource.verified?" Calendar needs refresh; the saved schedule is not verified.":"";
   const guided = review.transformation?.status === "active" ? " Becoming Me: Day "+review.transformation.nextDay+" is ready in Talk to DW; progress advances only when you record completion." : "";
   if(kind==="transition")return {title:"Time to wrap up",body:"Save your place. Your 15-minute practice is coming up in My Plan."};
-  if(kind==="morning"&&(review.away||review.journey?.away)) return {title:"Resume when ready",body:"Whenever you are ready, open your life headquarters to review what is saved. Nothing has been marked complete on your behalf."+guided};
-  if(kind==="morning"&&review.journey)return {title:review.journey.away?"Resume when ready":"Your day is ready",body:review.agendaCount+" agenda items. "+review.journey.position+" of "+review.journey.total+" steps recorded complete. "+(review.journey.problem??"Open My Plan for the next custom practice.")+guided};
-  if(kind==="morning") return { title:"Your day is ready", body:`${review.agendaCount} saved agenda items, ${review.openTasks} open tasks, and ${review.dailyHabits} daily habits to maintain.${review.overdueCount?` ${review.overdueCount} tasks have passed their saved time or due date.`:""} Open your life headquarters to choose your next step.${guided}` };
+  if(kind==="morning"&&(review.away||review.journey?.away)) return {title:"Resume when ready",body:"Whenever you are ready, open your life headquarters to review what is saved. Nothing has been marked complete on your behalf."+calendar+guided};
+  if(kind==="morning"&&review.journey)return {title:review.journey.away?"Resume when ready":"Your day is ready",body:review.agendaCount+" agenda items. "+review.journey.position+" of "+review.journey.total+" steps recorded complete. "+(review.journey.problem??"Open My Plan for the next custom practice.")+prep+calendar+guided};
+  if(kind==="morning") return { title:"Your day is ready", body:`${review.agendaCount} saved agenda items, ${review.openTasks} open tasks, and ${review.dailyHabits} daily habits to maintain.${review.overdueCount?` ${review.overdueCount} tasks have passed their saved time or due date.`:""} Open your life headquarters to choose your next step.${prep}${calendar}${guided}` };
   if(kind==="attention") return {title:"A gentle check-in from DW",body:`${review.overdueCount} tasks have passed their saved time or due date without recorded completion. Review, adjust, or leave them for later — no judgment.`};
-  return {title:"Your evening review is ready",body:`${review.scheduledTasksCompleted} of ${review.scheduledTasksToday} tasks scheduled today are marked done. ${review.dailyHabitsLoggedToday} of ${review.dailyHabits} daily habits have a log today. ${review.tomorrowAgendaCount} items are on tomorrow's saved schedule. Review what to carry forward.`};
+  return {title:"Your evening review is ready",body:`${review.scheduledTasksCompleted} of ${review.scheduledTasksToday} tasks scheduled today are marked done. ${review.dailyHabitsLoggedToday} of ${review.dailyHabits} daily habits have a log today. ${review.tomorrowAgendaCount} items are on tomorrow's saved schedule. Review what to carry forward.${calendar}`};
 }

@@ -7,7 +7,7 @@ import { JOURNEY_VERSION } from "@shared/transformation";
 import { lockLifeSettings } from "./life-timezone";
 type Tx=Parameters<Parameters<typeof db.transaction>[0]>[0];
 export async function readLifeOs(userId:string,connection:Tx|typeof db=db):Promise<LifeOsProfile|undefined>{
-  const [row]=await connection.select().from(lifeOsProfiles).where(eq(lifeOsProfiles.userId,userId));
+  const [row]=await connection.select({revision:lifeOsProfiles.revision,bundle:lifeOsProfiles.bundle,outcomes:lifeOsProfiles.outcomes,calendarSync:lifeOsProfiles.calendarSync}).from(lifeOsProfiles).where(eq(lifeOsProfiles.userId,userId));
   return row;
 }
 function canonical(data:unknown):string{
@@ -30,9 +30,9 @@ export async function installLifeOs(userId:string,bundle:LifeOsBundle,expected:n
     if(!prior&&journey?.completedDays)for(let i=1;i<=journey.completedDays;i++)outcomes[i]={status:"completed",updatedAt:now};
     for(const r of bundle.initialReported)if(!outcomes[r.day])outcomes[r.day]={status:r.status,updatedAt:now};
     const revision=(prior?.revision??0)+1;
-    const [profile]=await tx.insert(lifeOsProfiles).values({userId,bundle,outcomes,revision}).onConflictDoUpdate({target:lifeOsProfiles.userId,set:{bundle,outcomes,revision,updatedAt:new Date()}}).returning();
+    const [profile]=await tx.insert(lifeOsProfiles).values({userId,bundle,outcomes,revision}).onConflictDoUpdate({target:lifeOsProfiles.userId,set:{bundle,outcomes,revision,calendarCredential:null,calendarSync:null,updatedAt:new Date()}}).returning();
     await tx.insert(transformationJourneys).values({userId,curriculumVersion:JOURNEY_VERSION,completedDays:countComplete(outcomes),status:journey?.status??"active"}).onConflictDoNothing();
-    return profile;
+    return {revision:profile.revision,bundle:profile.bundle,outcomes:profile.outcomes,calendarSync:profile.calendarSync};
   });
 }
 export async function recordPersonalOutcome(userId:string,day:number,outcome:Pick<LessonOutcome,"status"|"privateNote"|"approvedPublicText">,expected?:number){
@@ -53,5 +53,5 @@ export async function recordPersonalOutcomeLocked(tx:Tx,userId:string,day:number
     const outcomes={...profile.outcomes,[day]:next},count=countComplete(outcomes);
     await tx.update(transformationJourneys).set({completedDays:count,status:count===90?"completed":"active",updatedAt:new Date()}).where(eq(transformationJourneys.userId,userId));
     const [updated]=await tx.update(lifeOsProfiles).set({outcomes,revision:profile.revision+1,updatedAt:new Date()}).where(eq(lifeOsProfiles.userId,userId)).returning();
-    return updated;
+    return {revision:updated.revision,bundle:updated.bundle,outcomes:updated.outcomes,calendarSync:updated.calendarSync};
 }

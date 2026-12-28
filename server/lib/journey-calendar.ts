@@ -18,7 +18,7 @@ declare module "express-session" {
     };
   }
 }
-function config() {
+export function calendarOAuthConfig(callbackPath=path+"/callback") {
   const e = process.env;
   if (
     e.DW_CALENDAR_ENABLED !== "true" ||
@@ -32,23 +32,23 @@ function config() {
   return {
     client_id: e.DW_GOOGLE_CLIENT_ID,
     client_secret: e.DW_GOOGLE_CLIENT_SECRET,
-    redirect_uri: e.DW_PUBLIC_ORIGIN + path + "/callback",
+    redirect_uri: e.DW_PUBLIC_ORIGIN + callbackPath,
     key: Buffer.from(e.DW_CALENDAR_KEY!, "hex"),
   };
 }
 export function available() {
-  return !!config();
+  return !!calendarOAuthConfig();
 }
 export function seal(owner: string, token: string) {
   const iv = randomBytes(12),
-    cipher = createCipheriv("aes-256-gcm", config()!.key, iv);
+    cipher = createCipheriv("aes-256-gcm", calendarOAuthConfig()!.key, iv);
   cipher.setAAD(Buffer.from(owner));
   return [iv, cipher.update(token), cipher.final(), cipher.getAuthTag()]
     .map((b) => b.toString("base64"))
     .join(".");
 }
-async function exchange(fields: Record<string, string>, send = fetch) {
-  const { client_id, client_secret } = config()!;
+export async function exchangeCalendarToken(fields: Record<string, string>, send = fetch) {
+  const { client_id, client_secret } = calendarOAuthConfig()!;
   const response = await send("https://oauth2.googleapis.com/token", {
     method: "POST",
     body: new URLSearchParams({ client_id, client_secret, ...fields }),
@@ -64,6 +64,17 @@ async function exchange(fields: Record<string, string>, send = fetch) {
     })
     .parse(await response.json());
 }
+export function unseal(owner:string,credential:string){
+  const [iv, body, final, tag] = credential.split(".").map((b) => Buffer.from(b, "base64"));
+  const cipher = createDecipheriv("aes-256-gcm", calendarOAuthConfig()!.key, iv);
+  cipher.setAAD(Buffer.from(owner));
+  cipher.setAuthTag(tag);
+  return Buffer.concat([
+    cipher.update(body),
+    cipher.update(final),
+    cipher.final(),
+  ]).toString();
+}
 export async function calendarBusy(
   owner: string,
   credential: string,
@@ -74,16 +85,8 @@ export async function calendarBusy(
 ) {
   const ids=[...new Set(calendarIds)];
   if(!ids.length||ids.length>30||ids.some(id=>!id||id.length>300))throw Error("Invalid calendar selection");
-  const [iv, body, final, tag] = credential.split(".").map((b) => Buffer.from(b, "base64"));
-  const cipher = createDecipheriv("aes-256-gcm", config()!.key, iv);
-  cipher.setAAD(Buffer.from(owner));
-  cipher.setAuthTag(tag);
-  const refresh_token = Buffer.concat([
-    cipher.update(body),
-    cipher.update(final),
-    cipher.final(),
-  ]).toString();
-  const token = await exchange({ grant_type: "refresh_token", refresh_token }, send);
+  const refresh_token = unseal(owner, credential);
+  const token = await exchangeCalendarToken({ grant_type: "refresh_token", refresh_token }, send);
   const r = await send("https://www.googleapis.com/calendar/v3/freeBusy", {
     method: "POST",
     headers: { Authorization: "Bearer " + token.access_token, "Content-Type": "application/json" },
@@ -107,7 +110,7 @@ export async function calendarBusy(
 }
 export function registerCalendar(app: Express) {
   app.post(path, requireAuth, async (req, res) => {
-    const c = config(),
+    const c = calendarOAuthConfig(),
       owner = req.session.userId!;
     if (!c) return res.sendStatus(503);
     try {
@@ -155,11 +158,11 @@ export function registerCalendar(app: Express) {
       return res.sendStatus(400);
     delete req.session.journeyGrant;
     try {
-      const token = await exchange({
+      const token = await exchangeCalendarToken({
         code: req.query.code,
         code_verifier: grant.verifier,
         grant_type: "authorization_code",
-        redirect_uri: config()!.redirect_uri,
+        redirect_uri: calendarOAuthConfig()!.redirect_uri,
       });
       if (!token.refresh_token || !token.scope?.split(" ").includes(scope)) throw Error();
       const credential = seal(owner, token.refresh_token);

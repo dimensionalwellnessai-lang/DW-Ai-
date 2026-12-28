@@ -27,6 +27,7 @@ export type CycleTask = {
 };
 export type CycleEvent = {
   external?: boolean;
+  allDay?: boolean;
   id: string;
   title: string;
   startTime: string;
@@ -55,6 +56,7 @@ export type CycleAgendaItem = {
   end: string;
   kind: "event" | "task" | "routine";
   external?: boolean;
+  allDay?: boolean;
   taskId?: string;
   completed?: boolean;
 };
@@ -101,7 +103,7 @@ export type CycleInput = {
   tasks: CycleTask[];
   events: CycleEvent[];
   blocks: CycleBlock[];
-  externalCalendar?: {capturedAt:string;coverageStart:string;coverageEnd:string;stale:boolean;sources:string[];eventCount:number;assistantOnly:number};
+  externalCalendar?: {capturedAt:string;coverageStart:string;coverageEnd:string;stale:boolean;sources:string[];eventCount:number;assistantOnly:number;live?:boolean};
 };
 export type ScheduleRequest = SourceRef & {
   requestId: string;
@@ -171,6 +173,14 @@ export function dayBounds(now: number, zone: string): [number, number] {
   const end = toInstant(day + DAY, 0, 0, 0, zone);
   if (start == null || end == null) throw new Error("Unable to resolve local day");
   return [start, end];
+}
+export function localDateMidnight(date:string,zone:string):number {
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!isTimezone(zone))throw Error("Invalid local calendar date");
+  const day=Date.parse(date+"T00:00:00Z");
+  if(!Number.isFinite(day)||new Date(day).toISOString().slice(0,10)!==date)throw Error("Invalid local calendar date");
+  const instant=toInstant(day,0,0,0,zone);
+  if(instant==null)throw Error("Unresolved local calendar date");
+  return instant;
 }
 function validTime(s: string | null | undefined): number | null {
   if (!s) return null;
@@ -322,7 +332,7 @@ export function agendaFor(
       items.push(
         toItem(`${event.id}:${a}`, event.title, a, b, "event", {
           description: event.description,
-          ...(event.external?{external:true}:{}),
+          ...(event.external?{external:true}:{}),...(event.allDay?{allDay:true}:{}),
           ...(task ? { taskId: task.id, completed: isTaskDone(task) } : {}),
         })
       );

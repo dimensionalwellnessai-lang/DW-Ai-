@@ -46,7 +46,7 @@ export async function fetchTransitionView(userId: string, now = new Date()): Pro
   const [tasks, events, records, preferences, blocks, personal] = await Promise.all([
     storage.getTasks(userId), storage.getCalendarEvents(userId), readTransitionRecords(userId), readTransitionPreferences(userId), storage.getScheduleBlocks(userId), readLifeOs(userId),
   ]);
-  return buildTransitionView(tasks,[...events,...(snapshotInfo(personal,now.getTime())?.stale?[]:externalEvents(personal,events,tasks))],records,preferences,now,blocks);
+  return buildTransitionView(tasks,[...events,...(snapshotInfo(personal,now.getTime())?.stale?[]:externalEvents(personal,events,tasks,true))],records,preferences,now,blocks);
 }
 
 export class TransitionConflict extends Error {
@@ -60,7 +60,7 @@ export async function recordTransition(userId: string, key: string, revision: nu
   let start = NaN;
   try { start = Date.parse(JSON.parse(key)[2]); } catch { /* invalid key */ }
   const window = preferences.timeZone && Number.isFinite(start) ? transitionWindow(start, preferences.timeZone, blocks) : undefined;
-  const item = collectOccurrences(tasks,[...events,...(snapshotInfo(personal)?.stale?[]:externalEvents(personal,events,tasks))],window).items.find(i => i.key === key);
+  const item = collectOccurrences(tasks,[...events,...(snapshotInfo(personal)?.stale?[]:externalEvents(personal,events,tasks,true))],window).items.find(i => i.key === key);
   if (!item && action !== "clear_note" && action !== "save_note") throw new TransitionConflict("This activity has changed or is unavailable. Refresh your plan.", 404);
   const client = await pool.connect();
   try {
@@ -73,9 +73,9 @@ export async function recordTransition(userId: string, key: string, revision: nu
         client.query<import("../../shared/operating-cycle").CycleBlock>('SELECT id,title,day_of_week AS "dayOfWeek",start_time AS "startTime",end_time AS "endTime" FROM schedule_blocks WHERE user_id=$1 FOR SHARE',[userId]),
       ]);
       const lockedWindow = window ? { ...window, blocks: lockedBlocks.rows } : undefined;
-      const lockedProfile=await client.query<LifeOsProfile>("SELECT revision,bundle,outcomes FROM life_os_profiles WHERE user_id=$1 FOR SHARE",[userId]);
+      const lockedProfile=await client.query<LifeOsProfile>('SELECT revision,bundle,outcomes,calendar_sync AS "calendarSync" FROM life_os_profiles WHERE user_id=$1 FOR SHARE',[userId]);
       const p=lockedProfile.rows[0];
-      const combined=[...lockedEvents.rows,...(snapshotInfo(p)?.stale?[]:externalEvents(p,lockedEvents.rows,lockedTasks.rows))];
+      const combined=[...lockedEvents.rows,...(snapshotInfo(p)?.stale?[]:externalEvents(p,lockedEvents.rows,lockedTasks.rows,true))];
       if (!collectOccurrences(lockedTasks.rows,combined,lockedWindow).items.some(i => i.key === key)) {
         throw new TransitionConflict("This activity changed. Refresh your plan.");
       }

@@ -80,3 +80,12 @@ it("leaves a booked practice's transition cues to the existing task reminder sch
  review.journey.booked=false;
  expect(dueReviewKinds(review,now,{},true)).toEqual(["transition"]);
 });
+
+it("includes upcoming verified activity preparation in the existing briefing and identifies failed source refresh",()=>{
+ const now=time("2026-12-27T16:00:00Z"),input=empty();
+ input.externalCalendar={capturedAt:new Date(now).toISOString(),coverageStart:new Date(now-86400000).toISOString(),coverageEnd:new Date(now+86400000*2).toISOString(),stale:false,sources:["Life"],eventCount:1,assistantOnly:0,live:true};
+ input.events=[{id:"ext",title:"Leave for work",startTime:new Date(now+3600000).toISOString(),endTime:new Date(now+7200000).toISOString(),external:true}];
+ const review=buildProactiveReview(input,now,zone);expect(reviewMessage("morning",review).body).toContain("Leave for work");expect(reviewMessage("morning",review).body).toContain("Save your place");
+ input.externalCalendar.stale=true;
+ const stale=buildProactiveReview(input,now,zone);expect(stale.nextActivity).toBeUndefined();expect(reviewMessage("morning",stale).body).toContain("Calendar needs refresh");
+});
