@@ -1,4 +1,5 @@
 /** Server-side, opt-in headquarters review: no model or paid API is used. */
+import { loadBusy, reviewJourney } from "./lib/journey";
 import { createHash } from "node:crypto";
 import { and, asc, eq, gt } from "drizzle-orm";
 import { db } from "./db";
@@ -65,13 +66,19 @@ export async function runOperatingCycleForUser(
   userId: string, now = Date.now(), notify: typeof sendPushToUser = sendPushToUser,
 ): Promise<boolean> {
   try {
+    const [check]=await db.select().from(prefs).where(eq(prefs.userId,userId));
+    if(!check?.enabled || (check.lastReviewedAt && now-check.lastReviewedAt.getTime()<REVIEW_INTERVAL-60000)) return false;
+    const external=await loadBusy(userId,now);
     const result = await db.transaction(async tx => {
       const [row] = await tx.select().from(prefs).where(eq(prefs.userId,userId))
         .for("update", {skipLocked:true});
       if (!row?.enabled || !isTimezone(row.timezone)) return null;
       if (row.lastReviewedAt && now - row.lastReviewedAt.getTime() < REVIEW_INTERVAL - 60_000) return null;
       const timing=await timingFor(tx,userId);
-      const review=buildProactiveReview(await readCycle(tx,userId,now),now,row.timezone);
+      const input=await readCycle(tx,userId,now);
+      const journey=await reviewJourney(tx,userId,input,now,external);
+      const review=buildProactiveReview(input,now,row.timezone);
+      if(journey){review.journey=journey;review.hasSavedWork=true;}
       const queued: {id:string;kind:ReviewKind}[]=[];
       for (const kind of dueReviewKinds(review,now,timing,row.attentionEnabled)) {
         const id=noticeId(userId,review.dateKey,kind);
@@ -99,7 +106,7 @@ export async function runOperatingCycleForUser(
         if (current.enabled && current.timezone === result.review.timezone &&
             dueReviewKinds(result.review,now,current.timing,current.attentionEnabled).includes(kind)) {
           const delivery = await notify(userId,{
-            title:"DWAI",body:"You have a new headquarters check-in.",notificationType:"operating_cycle",
+            title:"DWAI",body:kind==="transition"?"Save your place. Your next practice is coming up.":"You have a new headquarters check-in.",notificationType:"operating_cycle",
             url:"/command-center",tag:id,
           });
           pushState = delivery.sent > 0 ? "sent" : "not_delivered";
@@ -118,7 +125,7 @@ export async function runOperatingCycleForUser(
 }
 
 /** Bounded pages; existing push lease sharding plus row locks and ledger prevent duplicates. */
-export async function runOperatingCycleTick(now = Date.now(), notify: typeof sendPushToUser = sendPushToUser) {
+export async function runOperatingCycleTick(now: number | undefined = undefined, notify: typeof sendPushToUser = sendPushToUser) {
   let cursor: string | undefined;
   let reviewed = 0, failed = 0;
   while (true) {
@@ -128,7 +135,7 @@ export async function runOperatingCycleTick(now = Date.now(), notify: typeof sen
     if (!page.length) break;
     for (const row of page) {
       if (!isUserInShard(row.userId)) continue;
-      try { if (await runOperatingCycleForUser(row.userId,now,notify)) reviewed++; }
+      try { if (await runOperatingCycleForUser(row.userId,now ?? Date.now(),notify)) reviewed++; }
       catch { failed++; }
     }
     cursor=page[page.length-1].userId;

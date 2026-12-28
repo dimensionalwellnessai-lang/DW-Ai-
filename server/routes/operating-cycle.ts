@@ -1,3 +1,4 @@
+import { registerJourney } from "../lib/journey";
 import type { Express } from "express";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -11,6 +12,7 @@ import { CycleError, planAction, scheduleRequestSchema } from "../lib/operating-
 import { getOperatingCycleStatus, setOperatingCyclePreferences } from "../operating-cycle-scheduler";
 
 export function registerOperatingCycleRoutes(app: Express) {
+  registerJourney(app);
   app.get("/api/operating-cycle/proactive", requireAuth, async (req, res) => {
     try {
       res.set("Cache-Control","private, no-store").json(await getOperatingCycleStatus(req.session.userId!));

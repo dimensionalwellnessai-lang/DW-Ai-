@@ -1,3 +1,4 @@
+import {JourneyPanel} from "@/components/journey";
 import { ProactiveCheckins } from "./ProactiveCheckins";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -225,6 +226,7 @@ function UserOperatingCycleCard({ userId }: { userId: string }) {
           <RefreshCw className={`h-4 w-4 ${cycle.isFetching ? "animate-spin" : ""}`} />
         </Button>
       </div>
+      <JourneyPanel compact/>
       <ProactiveCheckins userId={userId} timezone={timezone} />
       {cycle.isPending && (
         <p className="text-sm text-muted-foreground">

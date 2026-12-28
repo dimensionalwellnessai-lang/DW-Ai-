@@ -194,4 +194,45 @@ describe.skipIf(!url)("operating cycle — real local PostgreSQL and HTTP", () =
     expect(other.maintenance).toEqual([]);
     expect(other.completedTaskCount).toBe(0);
   }, 30000);
-});
+  it("prepares one task across four days away and advances once after confirmation",async()=>{
+    const {runOperatingCycleForUser,setOperatingCyclePreferences}=await import("../operating-cycle-scheduler")
+    const path="/api/operating-cycle/journey"
+    const read=async()=> (await request(path,otherUser)).json()
+    const action=(body:unknown)=>request(path,otherUser,body)
+    expect((await request(path)).status).toBe(401)
+    const body={action:"start",timezone:"UTC",hour:12,steps:["Draft","Review"].map(title=>({title,instructions:"Practice"}))}
+    expect((await action(body)).status).toBe(204)
+    expect((await action(body)).status).toBe(409)
+    expect((await (await request(path,testUser)).json()).plan).toBeUndefined()
+    await setOperatingCyclePreferences(otherUser,{enabled:true,timezone:"UTC",attentionEnabled:true})
+    const notify=vi.fn<typeof import("../push").sendPushToUser>(async()=>({sent:1,removed:0}))
+    const now=Date.parse(new Date(Date.now()+86400000).toISOString().slice(0,10)+"T11:40:00Z")
+    const run=(at:number)=>runOperatingCycleForUser(otherUser,at,notify)
+    await Promise.all([run(now),run(now)])
+    const first=(await read()).plan
+    expect(first.slot).toBe(new Date(now+1200000).toISOString())
+    expect(notify).toHaveBeenCalledTimes(1)
+    const later=now+3*86400000
+    await database.db.insert(calendarEvents).values({userId:otherUser,title:"Shift",startTime:new Date(later+1200000).toISOString(),endTime:new Date(later+4800000).toISOString()})
+    await run(later)
+    const next=(await read()).plan
+    expect(next.slot).toBe(new Date(later+4800000).toISOString())
+    expect(next.taskId).toBe(first.taskId)
+    expect(next.position).toBe(0)
+    expect((await action({action:"book",slot:first.slot,revision:first.revision})).status).toBe(409)
+    const book={action:"book",slot:next.slot,revision:next.revision}
+    expect((await action(book)).status).toBe(204)
+    expect((await action(book)).status).toBe(409)
+    const events=await database.db.select().from(calendarEvents).where(eq(calendarEvents.linkedId,first.taskId))
+    expect(events.map(e=>e.startTime)).toEqual([next.slot])
+    const complete={action:"complete",revision:(await read()).plan.revision,outcome:"Finished the first exercise"}
+    const results=await Promise.all([action(complete),action(complete)])
+    expect(results.map(r=>r.status).sort()).toEqual([204,409])
+    const advanced=(await read()).plan
+    expect(advanced.position).toBe(1)
+    expect(advanced.taskId).not.toBe(first.taskId)
+    await action({action:"pause",revision:advanced.revision})
+    await run(later+86400000)
+    expect((await read()).plan.slot).toBeUndefined()
+  },30000)
+})

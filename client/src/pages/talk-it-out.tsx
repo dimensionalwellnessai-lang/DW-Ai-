@@ -1,3 +1,4 @@
+import {report as journeyReport} from "@shared/journey";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useLocation } from "wouter";
@@ -762,10 +763,19 @@ export function TalkItOutPage() {
     },
   });
 
+  const [journeyText,setJourneyText]=useState<{owner:string;text:string}>();
   const handleSend = () => {
     if (!input.trim() || isTyping) return;
 
     const userMessage = input.trim();
+    if(user && /^(\/plan|teach me today['’]s lesson|where did i leave off)[?.!]?$/i.test(userMessage)){
+      setInput("");
+      setJourneyText({owner:user.id,text:"Loading your plan…"});
+      void apiRequest("GET","/api/operating-cycle/journey").then(r=>r.json())
+        .then(v=>setJourneyText({owner:user.id,text:journeyReport(v)}))
+        .catch(()=>setJourneyText({owner:user.id,text:"Could not load your plan."}));
+      return;
+    }
 
     // Detect life system pastes — look for 3+ of the life-system keywords and minimum length
     const lsKeywords = ["workout", "breakfast", "lunch", "dinner", "core rules", "meal prep", "grocery", "morning routine", "life system", "wake up", "pushups", "sets", "reps", "weekly schedule", "snack", "wind down", "app work", "clean reset"];
@@ -1395,7 +1405,8 @@ export function TalkItOutPage() {
               </button>
             </div>
           </div>
-          <div className="flex gap-2 items-end">
+          <div className="relative flex gap-2 items-end">
+            {journeyText && journeyText.owner===user?.id && <aside className="absolute bottom-full left-0 right-0 max-h-64 overflow-auto rounded-xl border p-3 bg-background whitespace-pre-line text-sm z-10"><button className="float-right underline" onClick={()=>setJourneyText(undefined)}>Close</button>{journeyText.text}<a className="block underline" href="/my-plan">Record progress</a></aside>}
             <Textarea
               ref={inputRef}
               value={input}

@@ -46,3 +46,15 @@ describe("background headquarters reviews",()=>{
     expect(review.tomorrowAgendaCount).toBe(1);
   });
 });
+
+it("keeps a quiet return path and honors quiet hours for transition cues",()=>{
+ const now=Date.parse("2026-12-27T12:00:00Z")
+ const review=buildProactiveReview(empty(),now,"UTC")
+ review.hasSavedWork=true
+ review.journey={position:0,total:3,away:false,slot:new Date(now+1200000).toISOString()}
+ expect(dueReviewKinds(review,now,{},true)).toEqual(["transition"])
+ expect(dueReviewKinds(review,now,{quietHoursEnabled:true,quietHoursStart:"11:00",quietHoursEnd:"13:00"},true)).toEqual([])
+ review.journey.away=true
+ expect(dueReviewKinds(review,now,{},true)).toEqual(["morning"])
+ expect(dueReviewKinds(review,now+9*3600000,{},true)).toEqual([])
+})

@@ -1,3 +1,4 @@
+import {JourneyPanel} from "@/components/journey";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -216,8 +217,9 @@ export default function MyPlanPage() {
   const [bodyScanOpen, setBodyScanOpen] = useState(false);
   const [bodyScanDone, setBodyScanDone] = useState(hasCompletedBodyScan());
 
+  const [weekly,setWeekly]=useState(false);
   const { data: plan, isLoading, refetch, isFetching } = useQuery<any>({
-    queryKey: ["/api/my-plan"],
+    queryKey: ["/api/my-plan"], enabled:weekly,
     staleTime: 1000 * 60 * 30,
   });
 
@@ -246,7 +248,7 @@ export default function MyPlanPage() {
       <PageHeader
         title="My Plan"
         rightContent={
-          hasPlan ? (
+          weekly && hasPlan ? (
             <Button
               size="sm"
               variant="ghost"
@@ -268,13 +270,14 @@ export default function MyPlanPage() {
 
       <ScrollArea className="flex-1">
         <div className="px-4 pt-4">
+          <JourneyPanel/>
           <DWContextPrompt
             topic="Help me optimize my weekly plan"
             placeholder="Help me optimize my plan or adjust my schedule"
             context="page:my-plan"
           />
         </div>
-        {isLoading ? (
+        {!weekly ? <Button className="m-4" variant="outline" onClick={()=>setWeekly(true)}>Load weekly plan (may use AI)</Button> : isLoading ? (
           <PlanSkeleton />
         ) : plan?.error ? (
           <div className="px-4 py-12 text-center">

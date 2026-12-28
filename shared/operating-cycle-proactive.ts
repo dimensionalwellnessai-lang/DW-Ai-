@@ -1,7 +1,8 @@
 import { agendaFor, buildOperatingCycle, dayBounds, isTaskDone, type CycleInput } from "./operating-cycle";
 
-export type ReviewKind = "morning" | "attention" | "evening";
+export type ReviewKind = "transition" | "morning" | "attention" | "evening";
 export interface ProactiveReview {
+  journey?: {position:number;total:number;away:boolean;slot?:string;problem?:string};
   reviewedAt: string;
   dateKey: string;
   timezone: string;
@@ -88,15 +89,22 @@ export function dueReviewKinds(review:ProactiveReview, now:number, timing:Review
     const start=minuteOf(timing.quietHoursStart,"22:00"),end=minuteOf(timing.quietHoursEnd,"08:00");
     if(start!==end&&(start<end?minute>=start&&minute<end:minute>=start||minute<end)) return [];
   }
+  const plan=review.journey;
+
+  const lead=plan?.slot?Date.parse(plan.slot)-now:0;
+  if(attentionEnabled&&!plan?.away&&lead>0&&lead<=25*60000)return ["transition"];
   const morning=minuteOf(timing.morningBriefingTime,"08:00");
   const evening=minuteOf(timing.eveningSummaryTime,"21:00");
   // Catch up within a bounded same-day window. Never send yesterday's news.
+  if(plan?.away)return timing.morningBriefingEnabled!==false&&minute>=morning&&minute<Math.min(morning+360,evening)?["morning"]:[];
   if(timing.eveningSummaryEnabled!==false&&minute>=evening&&minute<Math.min(1440,evening+240)) return ["evening"];
   if(timing.morningBriefingEnabled!==false&&minute>=morning&&minute<Math.min(morning+360,evening)) return ["morning"];
   if(attentionEnabled&&review.overdueCount>0&&minute>=morning+120&&minute<evening) return ["attention"];
   return [];
 }
 export function reviewMessage(kind:ReviewKind, review:ProactiveReview) {
+  if(kind==="transition")return {title:"Time to wrap up",body:"Save your place. Your 15-minute practice is coming up in My Plan."};
+  if(kind==="morning"&&review.journey)return {title:review.journey.away?"Resume when ready":"Your day is ready",body:review.agendaCount+" agenda items. "+review.journey.position+" of "+review.journey.total+" steps recorded complete. "+(review.journey.problem??"Open My Plan for the next step.")};
   if(kind==="morning") return { title:"Your day is ready", body:`${review.agendaCount} saved agenda items, ${review.openTasks} open tasks, and ${review.dailyHabits} daily habits to maintain.${review.overdueCount?` ${review.overdueCount} tasks have passed their saved time or due date.`:""} Open your life headquarters to choose your next step.` };
   if(kind==="attention") return {title:"A gentle check-in from DW",body:`${review.overdueCount} tasks have passed their saved time or due date without recorded completion. Review, adjust, or leave them for later — no judgment.`};
   return {title:"Your evening review is ready",body:`${review.scheduledTasksCompleted} of ${review.scheduledTasksToday} tasks scheduled today are marked done. ${review.dailyHabitsLoggedToday} of ${review.dailyHabits} daily habits have a log today. ${review.tomorrowAgendaCount} items are on tomorrow's saved schedule. Review what to carry forward.`};

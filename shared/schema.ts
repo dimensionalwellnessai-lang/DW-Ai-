@@ -4974,3 +4974,9 @@ export const pillarCheckinUpdateSchema = createInsertSchema(pillarCheckins)
 
 export type PillarCheckin = typeof pillarCheckins.$inferSelect;
 export type InsertPillarCheckin = z.infer<typeof insertPillarCheckinSchema>;
+
+export const dwJourneys = pgTable("dw_journeys", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, {onDelete:"cascade"}),
+  state: jsonb("state").notNull().$type<import("./journey").Journey>(),
+  credential: text("credential"),
+});
