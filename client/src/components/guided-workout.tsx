@@ -1,3 +1,5 @@
+import { TogetherButton } from "@/components/together";
+import { agendaPlan,practice } from "@shared/together";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -114,6 +116,7 @@ function Practice({ owner }: { owner: string }) {
   return (
     <section className="space-y-4 text-sm">
       <h2 className="text-xl font-semibold">Guided movement · {date}</h2>
+      <TogetherButton label="Work out with DW" kind="workout" plan={custom?.length?practice(custom,sets,reps):sessions.length?agendaPlan(sessions[0]):undefined}/>
       <Link className="underline" href="/my-plan?view=learning">
         Becoming Me lessons
       </Link>{" "}

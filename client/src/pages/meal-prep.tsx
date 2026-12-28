@@ -1,3 +1,4 @@
+import { TogetherButton } from "@/components/together";
 import { useState, useRef, useEffect } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -1526,6 +1527,7 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
   return (
     <div className="flex flex-col h-full bg-background">
       <PageHeader title="Meal Plans" />
+      <TogetherButton kind="cook"/>
 
       {/* DW opening line */}
       <p className="text-sm text-muted-foreground italic px-5 pt-3 pb-1" data-testid="text-dw-line-meal-prep">

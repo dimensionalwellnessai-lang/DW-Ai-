@@ -1,3 +1,4 @@
+import { TogetherHost } from "@/components/together";
 import { useState, useEffect, lazy, Suspense, Component, type ErrorInfo, type ReactNode } from "react";
 import { Switch, Route, useLocation, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
@@ -661,6 +662,7 @@ function AppContent() {
       <TutorialOverlay />
       <SyncTray />
       <FloatingAIWidget />
+      {user && !demoActive && <TogetherHost key={user.id} owner={user.id}/>}
       <ReminderBanner />
       <WhatsNewModal />
       <AccountabilityCheckIn />

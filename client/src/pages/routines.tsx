@@ -1,3 +1,5 @@
+import { cue } from "@shared/together";
+import { TogetherButton } from "@/components/together";
 import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -135,6 +137,13 @@ export default function RoutinesPage() {
                     <p className="text-sm text-muted-foreground line-clamp-1">
                       {routine.description}
                     </p>
+                    <TogetherButton plan={{kind:"custom",title:routine.title,steps:[
+                      cue(routine.description||routine.title),
+                      ...(Array.isArray(routine.data?.steps)?routine.data.steps.flatMap(step=>{
+                        const text=typeof step==="string"?step:step?.instruction??step?.title;
+                        return typeof text==="string"&&text.trim()?[cue(text)]:[];
+                      }):[])
+                    ]}}/>
                     {routine.tags.length > 0 && (
                       <div className="flex flex-wrap gap-1 mt-2">
                         {routine.tags.slice(0, 3).map((tag) => (
@@ -207,6 +216,7 @@ export default function RoutinesPage() {
   return (
     <div className="flex flex-col h-full bg-background">
       <PageHeader title="Routines" />
+      <TogetherButton kind="ready"/>
       
       <div className="flex-1 overflow-auto">
         <div className="p-4 max-w-2xl mx-auto space-y-6 pb-8">
@@ -223,6 +233,7 @@ export default function RoutinesPage() {
                         <Icon className="w-5 h-5 text-primary" />
                         <h3 className="font-medium text-sm">{routine.title}</h3>
                       </div>
+                      <TogetherButton plan={{kind:"ready",title:routine.title,steps:steps.map(s=>cue(s))}}/>
                       <p className="text-xs text-muted-foreground">{routine.description}</p>
                       <div className="space-y-1 pt-2">
                         {steps.slice(0, 3).map((step, idx) => (

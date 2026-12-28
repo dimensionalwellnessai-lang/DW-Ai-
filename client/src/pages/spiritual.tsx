@@ -1,3 +1,4 @@
+import { TogetherButton } from "@/components/together";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -173,6 +174,7 @@ export default function SpiritualPage() {
           </span>
         }
       />
+      <TogetherButton kind="pray"/>
       <p className="text-sm text-muted-foreground mt-1">
         A quiet workspace for meditation, prayer, reflection, and the wider cosmic field.
       </p>

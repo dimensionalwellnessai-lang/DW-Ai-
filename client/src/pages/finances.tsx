@@ -1,3 +1,5 @@
+import { TogetherButton } from "@/components/together";
+import { cue } from "@shared/together";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -211,6 +213,7 @@ export default function FinancesPage() {
         }
       />
 
+      <TogetherButton kind="budget" label="Budget with DW"/>
       {/* DW opening line */}
       <p className="text-sm text-muted-foreground italic -mt-2" data-testid="text-dw-line-finances">
         {financeSummary
@@ -275,6 +278,11 @@ function OverviewTab({ profile, onViewAllGoals }: { profile: FinanceProfile | nu
         <StatCard title="Spend this month" value={fmtMoney(summary.monthSpend)} icon={<ArrowDownRight className="w-4 h-4 text-rose-500" />} testId="stat-spend" />
       </div>
 
+      {summary.budgets.length>0&&<TogetherButton label="Review saved categories with DW" plan={{kind:"budget",title:"My saved budgets",steps:[
+        cue("Check the period and verify the balances. Starting saves the amounts shown in this session."),
+        ...summary.budgets.map(b=>cue(b.category+" · "+fmtMoney(b.spent)+" spent of "+fmtMoney(b.monthlyLimit)+". What is still due in this category?")),
+        cue("Choose one category to revisit. No money has moved.")
+      ]}}/>}
       {overBudgets.length > 0 && (
         <Alert variant="destructive" data-testid="alert-budget-overage">
           <AlertTriangle className="h-4 w-4" />

@@ -1,3 +1,4 @@
+import { TogetherButton } from "@/components/together";
 import { useState, useRef, useEffect } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -608,6 +609,7 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
   return (
     <div className="flex flex-col h-full bg-background">
       <PageHeader title="Workout" />
+      <TogetherButton kind="workout"/>
 
       <ScrollArea className="flex-1 overflow-auto">
         {/* Atmospheric hero */}

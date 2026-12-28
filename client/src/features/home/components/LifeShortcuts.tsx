@@ -1,3 +1,4 @@
+import { TogetherButton } from "@/components/together";
 import { Dumbbell } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -28,7 +29,7 @@ function OwnerShortcuts({userId}:{userId:string}){
     {title:"System health",detail:"Connections & recovery",href:"/my-plan?view=health",Icon:Activity}
   ];
   return <nav aria-label="Life headquarters shortcuts" className="space-y-2">
-    <h2 className="text-sm font-semibold">Your life at a glance</h2>
+    <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">Your life at a glance</h2><TogetherButton/></div>
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{shortcuts.map(({title,detail,href,Icon})=>
       <Link href={href} key={title} className="flex items-start gap-2 rounded-xl border bg-card p-3 hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0">
         <Icon className="h-4 w-4 mt-0.5 text-primary shrink-0" aria-hidden="true"/><span className="min-w-0"><span className="block text-xs font-semibold">{title}</span><span className="block text-[11px] text-muted-foreground">{detail}</span></span>

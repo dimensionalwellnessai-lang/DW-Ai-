@@ -1,3 +1,4 @@
+import { TogetherButton } from "@/components/together";
 import { useState, useEffect, useRef } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -316,6 +317,7 @@ export default function JournalPage() {
   return (
     <div className="flex flex-col h-full bg-background">
       <PageHeader title="Journal" />
+      <TogetherButton kind="reflect"/>
 
       {/* DW opening line */}
       {(() => {

@@ -1,4 +1,5 @@
 import { registerRecoveryRoutes } from "./recovery";
+import { registerTogether } from "./together";
 import { registerGuidedWorkout } from "./guided-workout";
 import { registerKnowledgeRoutes } from "./knowledge";
 import { registerExecutionRoutes } from "./execution";
@@ -18,6 +19,7 @@ import { getOperatingCycleStatus, setOperatingCyclePreferences } from "../operat
 export function registerOperatingCycleRoutes(app: Express) {
   registerJourney(app);
   registerGuidedWorkout(app);
+  registerTogether(app);
   registerExecutionRoutes(app);
   registerKnowledgeRoutes(app);
   registerRecoveryRoutes(app);

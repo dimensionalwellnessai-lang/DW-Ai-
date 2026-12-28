@@ -1,3 +1,5 @@
+import { TogetherButton } from "@/components/together";
+import { cue } from "@shared/together";
 import { useState, useEffect, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -301,6 +303,11 @@ export default function ShoppingListPage() {
   return (
     <div className="h-full flex flex-col">
       <PageHeader title="Shopping Lists" />
+      <TogetherButton label="Shop with DW" plan={{kind:"shop",title:"Review my list",steps:[
+        cue("Set a limit. Check what you already have."),
+        ...Object.values(groupedItems).flat().filter(i=>!i.isChecked).map(i=>cue("Check "+i.ingredient+" "+(i.quantity??"")+" "+(i.unit??"")+". Compare unit prices and decide whether to keep it.")),
+        cue("Check your total. Update your shopping list only for items you actually got.")
+      ]}}/>
       
       <div className="flex-1 overflow-hidden flex">
         <aside className="w-64 border-r p-4 flex flex-col gap-3">

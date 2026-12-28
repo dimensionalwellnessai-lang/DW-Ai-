@@ -1,3 +1,5 @@
+import { TogetherButton } from "@/components/together";
+import { cue } from "@shared/together";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
 import { useMutation } from "@tanstack/react-query";
@@ -735,6 +737,11 @@ export default function CookSessionPage() {
       />
 
       <div className="px-4 pt-1 space-y-4">
+        <TogetherButton label="Cook with DW" plan={{kind:"cook",title:recipe.title,steps:[
+          cue("Check the ingredients and dietary needs. Use one timer per step. "+recipe.ingredients.map(i=>[i.amount,i.unit,i.name].filter(Boolean).join(" ")).join(", ")),
+          ...recipe.steps.slice(currentStep).map(s=>cue(s.instruction,s.timerSeconds??0)),
+          cue("Check the recipe’s doneness guidance and turn off appliances. Return to the recipe to update its own record.")
+        ]}}/>
         {/* Recipe meta */}
         <div className="flex flex-wrap gap-2 items-center">
           <span className="flex items-center gap-1 text-xs text-muted-foreground">

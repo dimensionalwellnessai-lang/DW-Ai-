@@ -1,3 +1,5 @@
+import { interceptTogether } from "@/lib/together";
+import { TogetherButton } from "@/components/together";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useLocation } from "wouter";
@@ -820,6 +822,7 @@ export function TalkItOutPage() {
       return;
     }
 
+    if (isLoggedIn && interceptTogether(userMessage)) { setInput(""); return; }
     setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
     setInput("");
     setLastFailedMessage(null);
@@ -835,11 +838,12 @@ export function TalkItOutPage() {
       setCrisisDialogOpen(true);
       return;
     }
+    if (isLoggedIn && interceptTogether(text)) {  return; }
     setMessages((prev) => [...prev, { role: "user", content: text }]);
     setLastFailedMessage(null);
     setIsTyping(true);
     chatMutation.mutate(text);
-  }, [isTyping, chatMutation]);
+  }, [isTyping, chatMutation, isLoggedIn]);
 
   const handleCrisisResume = (responseMessage?: string, sendToAI?: boolean) => {
     const messageToSend = pendingCrisisMessage;
@@ -872,6 +876,7 @@ export function TalkItOutPage() {
       return;
     }
     
+    if (isLoggedIn && interceptTogether(message)) {  return; }
     setMessages((prev) => [...prev, { role: "user", content: message }]);
     setIsTyping(true);
     chatMutation.mutate(message);
@@ -924,6 +929,7 @@ export function TalkItOutPage() {
         backPath="/"
         rightContent={
           <div className="flex items-center gap-1">
+            <TogetherButton label="With DW"/>
             <button
               type="button"
               onClick={() => setPlansOpen(true)}

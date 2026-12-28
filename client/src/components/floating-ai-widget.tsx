@@ -1,3 +1,4 @@
+import { TogetherButton } from "@/components/together";
 import { DWOrb } from "@/components/dw-orb";
 import { useLocation } from "wouter";
 import { MessageCircle } from "lucide-react";
@@ -14,6 +15,7 @@ export function FloatingAIWidget() {
 
   return (
     <div className="fixed bottom-24 right-4 z-50 flex flex-col items-center gap-1.5" data-testid="floating-dw-orb">
+      <TogetherButton label="With DW"/>
       <div className="relative">
         <DWOrb
           size={56}

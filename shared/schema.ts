@@ -5138,3 +5138,11 @@ export const dwSupportPreferences=pgTable("dw_support_preferences",{
   settings:jsonb("settings").notNull().$type<import("./recovery").SupportPreference>(),
   updatedAt:timestamp("updated_at").notNull().defaultNow()
 });
+
+// A single private, resumable companion session per account.
+export const togetherSessions = pgTable("dw_together_sessions", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, {onDelete:"cascade"}),
+  revision: integer("revision").notNull(),
+  session: jsonb("session").$type<import("./together").Session>(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});

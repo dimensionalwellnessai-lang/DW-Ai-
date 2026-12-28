@@ -1,3 +1,4 @@
+import { TogetherButton } from "@/components/together";
 /**
  * Projects — bounded initiatives with a defined outcome and clearer finish state.
  *
@@ -215,6 +216,7 @@ export default function ProjectsPage() {
   return (
     <div className="pb-28">
       <PageHeader title="Projects" showBack />
+      <TogetherButton kind="create"/>
 
       <div className="px-4 space-y-5">
         {/* Intro */}

@@ -299,4 +299,21 @@ describe.skipIf(!url)("operating cycle — real local PostgreSQL and HTTP", () =
     expect(await (await request(path,otherUser)).json()).toHaveLength(1);
     expect(await (await request(path,testUser)).json()).toHaveLength(0);
   });
+  it("keeps guided sessions private, rejects stale clients and preserves erase revisions", async()=>{
+    const path="/api/life-os/together";
+    const {begin,starter}=await import("@shared/together");
+    const write=(revision:number,session:unknown,uid?:string)=>fetch(origin+path,{method:"PUT",headers:headers(uid),body:JSON.stringify({revision,session})});
+    const session=begin(starter("cook"));
+    expect((await request(path)).status).toBe(401);
+    expect((await write(0,session)).status).toBe(401);
+    expect((await write(0,{...session,index:17},testUser)).status).toBe(400);
+    const writes=await Promise.all([write(0,session,testUser),write(0,session,testUser)]);
+    expect(writes.map(r=>r.status).sort()).toEqual([200,409]);
+    expect(await (await request(path,otherUser)).json()).toEqual({revision:0,session:null});
+    expect(await (await request(path,testUser)).json()).toEqual({revision:1,session});
+    expect((await write(1,null,testUser)).status).toBe(200);
+    expect((await write(0,session,testUser)).status).toBe(409);
+    expect(await (await request(path,testUser)).json()).toEqual({revision:2,session:null});
+  });
+
 })

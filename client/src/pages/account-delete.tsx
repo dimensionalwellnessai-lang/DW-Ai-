@@ -75,6 +75,7 @@ export default function AccountDeletePage() {
         '/api/challenges',
         '/api/transformation',
         '/api/life-os/export',
+        '/api/life-os/together',
         '/api/execution/export',
         '/api/knowledge/export',
         '/api/recovery/export',
@@ -171,6 +172,7 @@ export default function AccountDeletePage() {
               <li>Mood logs and check-ins</li>
               <li>Wellness blueprints and baseline profiles</li>
               <li>Routines, tasks, and projects</li>
+              <li>Do It With DW session, progress and private note</li>
               <li>Calendar events and schedule blocks</li>
               <li>Meal plans and shopping lists</li>
               <li>Workout plans and body scans</li>

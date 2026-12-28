@@ -1,3 +1,5 @@
+import { TogetherButton } from "@/components/together";
+import { cue } from "@shared/together";
 import { useState } from "react";
 import { useQuery,useMutation } from "@tanstack/react-query";
 import { apiRequest,parseApiError,queryClient } from "@/lib/queryClient";
@@ -57,6 +59,7 @@ function DayRecord({profile,journey,navigate}:{profile:LifeOsProfile;journey:Jou
   return <div className="border-t pt-3 space-y-2">
     <label className="text-sm">Review or record a lesson <select className="block w-full border rounded p-2 bg-background" value={day} onChange={e=>changeDay(Number(e.target.value))}>{profile.bundle.lessons.map(l=><option key={l.day} value={l.day}>Day {l.day} — {l.title} ({profile.outcomes[l.day]?.status??"not recorded"})</option>)}</select></label>
     <p className="text-xs text-muted-foreground">{lesson.date} · {old?.status??"No outcome recorded"}</p>
+    <TogetherButton label="Study with DW" plan={{kind:"study",title:lesson.title,steps:[cue(lesson.materials||"Gather your materials."),cue(lesson.concept),cue(lesson.practice),cue("Explain the idea in your own words. Compare with the lesson."),cue(lesson.reflection)]}}/>
     <details><summary className="text-sm">Lesson, practice and resources</summary><div className="text-sm whitespace-pre-wrap space-y-2"><p>{lesson.concept}</p><p>{lesson.practice}</p><p>{lesson.reflection}</p>{lesson.materials&&<p>{lesson.materials}</p>}{lesson.resourceNote&&<p>{lesson.resourceNote}</p>}{lesson.resources.map(url=><a className="block underline break-all" target="_blank" rel="noreferrer" key={url} href={url}>{url}</a>)}</div></details>
     <label className="text-sm">Actual outcome <select className="block bg-background border rounded p-2" value={status} onChange={e=>setStatus(e.target.value as LessonOutcome["status"])}>{(["partial","rest","skipped","completed"] as const).map(s=><option key={s} value={s} disabled={old?.status==="completed"&&s!=="completed"}>{s}</option>)}</select></label>
     <label className="text-sm">Private reflection<textarea className="block border rounded p-2 w-full bg-background" rows={3} maxLength={4000} value={note} onChange={e=>setNote(e.target.value)}/></label>
