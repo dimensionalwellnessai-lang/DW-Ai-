@@ -8,7 +8,7 @@ import type { Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import {
-  users,
+  workoutSessions, users,
   goals,
   tasks,
   calendarEvents,
@@ -79,6 +79,7 @@ describe.skipIf(!url)("operating cycle — real local PostgreSQL and HTTP", () =
     if (!database) return;
     const { db, pool } = database;
     for (const id of [testUser, otherUser]) {
+      await db.delete(workoutSessions).where(eq(workoutSessions.userId,id));
       await db.delete(notificationPreferences).where(eq(notificationPreferences.userId,id));
       await db.delete(calendarEvents).where(eq(calendarEvents.userId, id));
       await db.delete(tasks).where(eq(tasks.userId, id));
@@ -283,4 +284,19 @@ describe.skipIf(!url)("operating cycle — real local PostgreSQL and HTTP", () =
 
   },30000);
 
+  it("books with videos, blocks duplicates, and saves only the owner's reported work",async()=>{
+    const path="/api/operating-cycle/workouts";
+    const start=new Date(Date.now()+86400000*10).toISOString();
+    const session={start,timezone:"UTC",minutes:20,sets:2,reps:8,list:["march","chair","wall"]};
+    expect((await request(path)).status).toBe(401);
+    expect((await request(path+"/schedule",otherUser,session)).status).toBe(201);
+    expect((await request(path+"/schedule",otherUser,session)).status).toBe(409);
+    const events=await database.db.select().from(calendarEvents).where(eq(calendarEvents.userId,otherUser));
+    expect(events.find(e=>e.startTime===start)?.description?.match(/youtube/g)).toHaveLength(3);
+    const log={requestId:randomUUID(),effort:"easy",entries:[{move:"chair",values:[6,7]}]};
+    for(let n=0;n<2;n++)expect((await request(path,otherUser,log)).status).toBe(200);
+    expect((await request(path,otherUser,{...log,effort:"hard"})).status).toBe(409);
+    expect(await (await request(path,otherUser)).json()).toHaveLength(1);
+    expect(await (await request(path,testUser)).json()).toHaveLength(0);
+  });
 })

@@ -13,6 +13,7 @@ describe("direct dashboard shortcut access",()=>{
     expect(await screen.findByText("2 awaiting approval")).toBeTruthy();
     expect(screen.getByRole("link",{name:/Schedule/}).getAttribute("href")).toBe("/my-plan?view=agenda");
     expect(screen.getByRole("link",{name:/Routines/}).getAttribute("href")).toBe("/my-plan?view=routines");
+    expect(screen.getByRole("link",{name:/Workouts/}).getAttribute("href")).toBe("/my-plan?view=movement");
     expect(screen.getByRole("link",{name:/Becoming Me/}).getAttribute("href")).toBe("/my-plan?view=learning");
     expect(screen.getByRole("link",{name:/DW assignments/}).getAttribute("href")).toBe("/my-plan?view=assignments");
     expect(screen.getByRole("link",{name:/Knowledge/}).getAttribute("href")).toBe("/my-plan?view=knowledge");

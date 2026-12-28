@@ -1,9 +1,22 @@
+import { asksForWorkout,workoutReply } from "@shared/guided-workout";
 import { parseKnowledgeCommand,knowledgeSummaryText } from "@shared/knowledge";
 import { parseExecutionCommand,providerNames,type AssignmentSpec,type ExecutionOperation } from "@shared/execution";
 import { executionSummaryText } from "@shared/execution";
 import { localDate } from "@shared/life-os";
 import { createHash } from "node:crypto";
 export async function handleExecutionMessage(message:string,userId?:string){
+  if(asksForWorkout(message)){
+    if(!userId)return {response:"Sign in to check your saved workout.",actionsTaken:[]};
+    try{
+      const {db}=await import("../db"),{readCycle}=await import("./operating-cycle-read"),{executionTimezone}=await import("./execution-store"),{agendaFor,dayBounds}=await import("@shared/operating-cycle");
+      const response=await db.transaction(async tx=>{
+        const zone=await executionTimezone(userId,tx);
+        const agenda=agendaFor(await readCycle(tx,userId),...dayBounds(Date.now(),zone),zone);
+        return workoutReply(agenda.items)+" Time zone: "+zone+(agenda.uncertain.length?". Some schedule information is unverified.":"");
+      },{isolationLevel:"repeatable read",accessMode:"read only"});
+      return {response,actionsTaken:[]};
+    }catch{return {response:"Unable to read your schedule. Check Workouts on the dashboard.",actionsTaken:[]};}
+  }
   const knowledge=parseKnowledgeCommand(message);
   if(knowledge){
     if(!userId)return {response:"Sign in to search your private Life OS records.",actionsTaken:[]};

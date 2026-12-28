@@ -1,3 +1,4 @@
+import { Dumbbell } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { CalendarDays, ListChecks, ClipboardList, BookOpen, FolderKanban, BriefcaseBusiness, CheckSquare, Target, BookOpenCheck, Activity } from "lucide-react";
@@ -17,6 +18,7 @@ function OwnerShortcuts({userId}:{userId:string}){
     {title:"Schedule",detail:"Today & upcoming",href:"/my-plan?view=agenda",Icon:CalendarDays},
     {title:"Routines",detail:"Habits & practice",href:"/my-plan?view=routines",Icon:ListChecks},
     {title:"My plans",detail:"Saved direction",href:"/my-plan",Icon:ClipboardList},
+    {title:"Workouts",detail:"Videos, sets & rest timer",href:"/my-plan?view=movement",Icon:Dumbbell},
     {title:"Becoming Me",detail:"Lessons & progress",href:"/my-plan?view=learning",Icon:BookOpen},
     {title:"Projects",detail:"Active work",href:"/projects",Icon:FolderKanban},
     {title:"DW assignments",detail:work?work.awaitingApproval>0?work.awaitingApproval+" awaiting approval":work.blocked+work.cancelPending>0?work.blocked+work.cancelPending+" need attention":work.verifiedToday+" verified today":summary.isError?"Status unavailable":"Work & results",href:"/my-plan?view=assignments",Icon:BriefcaseBusiness},

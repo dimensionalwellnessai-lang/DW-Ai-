@@ -1,3 +1,4 @@
+import { fromNotes } from "@shared/guided-workout";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -29,6 +30,7 @@ function OwnerAgenda({userId}:{userId:string}){
       {q.data.items.map(item=><article key={item.id} className="border-t pt-3 space-y-1">
         <p className="text-xs text-muted-foreground">{item.allDay?"All day":clock(item.start)+" – "+clock(item.end)} · {item.external?"Approved external record (read-only)":item.kind==="routine"?"Routine":item.taskId?"Task":"Calendar"}</p>
         <p className="text-sm font-medium">{item.title}{item.completed?" · Recorded complete":""}</p>
+        {fromNotes(item.description||"").length>0&&<Link className="text-primary underline" href={"/my-plan?view=movement&date="+date}>Open workout videos & timer</Link>}
         {item.description&&<details><summary className="text-xs cursor-pointer">Instructions / notes</summary><p className="text-sm whitespace-pre-wrap break-words">{item.description}</p></details>}
       </article>)}
     </>}

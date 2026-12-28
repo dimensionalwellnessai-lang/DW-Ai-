@@ -1,3 +1,4 @@
+import { registerGuidedWorkout } from "./guided-workout";
 import { registerKnowledgeRoutes } from "./knowledge";
 import { registerExecutionRoutes } from "./execution";
 import { registerJourney } from "../lib/journey";
@@ -15,6 +16,7 @@ import { getOperatingCycleStatus, setOperatingCyclePreferences } from "../operat
 
 export function registerOperatingCycleRoutes(app: Express) {
   registerJourney(app);
+  registerGuidedWorkout(app);
   registerExecutionRoutes(app);
   registerKnowledgeRoutes(app);
   app.get("/api/operating-cycle/proactive", requireAuth, async (req, res) => {
