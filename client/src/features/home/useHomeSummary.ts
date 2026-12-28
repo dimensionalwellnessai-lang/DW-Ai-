@@ -165,7 +165,7 @@ export function useHomeSummary(): HomeSummary {
     // Guest: use localStorage calendar events
     try {
       // Cast to the generic record shape used by findNextEvent
-      return getCalendarEvents() as Array<Record<string, unknown>>;
+      return getCalendarEvents().map(event => ({ ...event }));
     } catch {
       return [];
     }

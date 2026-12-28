@@ -68,3 +68,17 @@ test("only explicit schedule questions bypass model quota; normal DW chat unchan
   for (const s of ["Help me transition to my next scheduled activity.","what's my next scheduled activity?","what should i do next on my schedule?"]) assert.equal(t.isTransitionHelp(s),true);
   for (const s of ["what should i do next?","please help me with my garden","help me transition to my next scheduled activity and post a video"]) assert.equal(t.isTransitionHelp(s),false);
 });
+
+test("a linked task and calendar mirror share the task reminder identity; saved transition key survives",()=>{
+ const mirror={id:"mirror",title:"Read",startTime:task.scheduledStart,endTime:task.scheduledEnd,linkedType:"task",linkedId:"a",linkedRoute:"/my-plan"};
+ const occurrence=t.collectOccurrences([task],[mirror]).items[0];
+ assert.equal(occurrence.kind,"event");
+ assert.equal(occurrence.reminderTaskId,"a");
+ assert.equal(t.collectOccurrences([{...task,status:"done"}],[mirror]).items.length,0);
+});
+
+test("server and device projections share terminal suppression without exposing notes",()=>{
+ const occurrence=t.collectOccurrences([task],[]).items[0];
+ assert.equal(t.reminderOccurrences([task],[],new Map([[occurrence.key,"rest"]])).length,0);
+ assert.equal(t.reminderOccurrences([task],[],new Map([[occurrence.key,"preparing"]])).length,1);
+});

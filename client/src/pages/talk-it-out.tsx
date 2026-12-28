@@ -1412,7 +1412,7 @@ export function TalkItOutPage() {
               </button>
             </div>
           </div>
-          <div className="flex gap-2 items-end">
+          <div className="relative flex gap-2 items-end">
             <Textarea
               ref={inputRef}
               value={input}

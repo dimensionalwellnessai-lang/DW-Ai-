@@ -41,6 +41,7 @@ import { JournalPromptSheet } from "@/components/mood/journal-prompt-sheet";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { DashboardCommandBlocks } from "./components/DashboardCommandBlocks";
+import { OperatingCycleCard } from "./components/OperatingCycleCard";
 import { buildDashboardAdaptiveState } from "./dashboard-adaptation";
 import { EVENTS, trackEvent } from "@/lib/analytics";
 import type { OnboardingIntent, OnboardingReasonId, PriorityAssignment } from "@shared/onboardingPrioritization";
@@ -182,6 +183,8 @@ export default function HomeCommandCenter() {
     "/api/schedule",
     "/api/calendar",
     "/api/today",
+    "/api/operating-cycle",
+    "/api/operating-cycle/proactive",
     "/api/dw/followups",
     "/api/dw/latestJournal",
     "/api/mood/today",
@@ -770,6 +773,8 @@ export default function HomeCommandCenter() {
             onNavigate={handleDashboardNavigate}
             onRealign={handleRealign}
           />
+
+          <OperatingCycleCard />
 
           <section data-testid="section-priority-card">
             {renderPriorityCard()}

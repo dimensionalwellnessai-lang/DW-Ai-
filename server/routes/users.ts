@@ -1,3 +1,4 @@
+import { getSavedInterests } from "../lib/saved-interests";
 import type { Express } from "express";
 import { and } from "drizzle-orm";
 
@@ -57,10 +58,11 @@ export function registerUsersRoutes(app: Express): void {
       if (userId) {
         try {
           const profile = await storage.getUserProfile(userId);
-          const goals = (await storage.getGoals(userId)).filter((g: any) => g.status === "active");
+          const goals = (await storage.getGoals(userId)).filter(g => g.isActive !== false && (g.progress ?? 0) < (g.targetValue ?? 100));
+          const interests = await getSavedInterests(userId);
           const lp = (profile as any)?.lifestylePreferences;
           profileCtx = [
-            profile?.interests?.length && `Interests: ${(profile.interests as string[]).join(", ")}`,
+            interests.length && `Interests: ${interests.join(", ")}`,
             lp?.identityVision && `Identity: ${lp.identityVision}`,
             goals.length && `Goals: ${goals.map((g: any) => g.title).join(", ")}`,
           ].filter(Boolean).join(". ");

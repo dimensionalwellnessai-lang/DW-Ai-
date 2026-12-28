@@ -671,3 +671,11 @@ export function computeMomentumStatus(
   }
   return { momentumStatus, reasons, suggestedFocus };
 }
+
+export const elevationPlanDraftSchema = z.object({
+    conversationId: z.string().max(200).optional(),
+    reasons: z.string().max(2000).optional(),
+    recentInsights: z.string().max(2000).optional(),
+    userPreferences: z.string().max(1000).optional(),
+    focusDimension: z.string().max(100).optional(),
+  });

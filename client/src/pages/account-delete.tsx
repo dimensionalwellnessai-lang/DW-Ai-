@@ -75,6 +75,8 @@ export default function AccountDeletePage() {
         '/api/challenges',
         '/api/transformation',
         '/api/transitions/export',
+        '/api/operating-cycle/journey',
+        '/api/operating-cycle/proactive',
       ];
 
       const data: Record<string, any> = {};
@@ -83,7 +85,7 @@ export default function AccountDeletePage() {
         try {
           const response = await fetch(endpoint, { credentials: 'include' });
           if (response.ok) {
-            const name = endpoint === '/api/transitions/export' ? 'transitions' : endpoint.split('/').pop() || endpoint;
+            const name = ({ '/api/transitions/export': 'transitions', '/api/operating-cycle/journey': 'customPlan', '/api/operating-cycle/proactive': 'backgroundCheckins' } as Record<string,string>)[endpoint] || endpoint.split('/').pop() || endpoint;
             data[name] = await response.json();
           }
         } catch (e) {

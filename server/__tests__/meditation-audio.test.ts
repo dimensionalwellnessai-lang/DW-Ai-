@@ -15,6 +15,9 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AddressInfo } from "net";
 import type { Server } from "http";
 
@@ -71,8 +74,12 @@ vi.mock("../ephemeris", () => ({
 // ─── Test server ────────────────────────────────────────────────────────────
 let server: Server;
 let baseUrl: string;
+let cacheDir: string;
+const previousCacheDir = process.env.MEDITATION_AUDIO_DIR;
 
 beforeAll(async () => {
+  cacheDir = await mkdtemp(join(tmpdir(), "dwai-meditation-test-"));
+  process.env.MEDITATION_AUDIO_DIR = cacheDir;
   const { registerSpiritualRoutes } = await import("../routes/spiritual");
   const app = express();
   registerSpiritualRoutes(app);
@@ -84,7 +91,10 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+  if (cacheDir) await rm(cacheDir, {recursive:true,force:true});
+  if (previousCacheDir === undefined) delete process.env.MEDITATION_AUDIO_DIR;
+  else process.env.MEDITATION_AUDIO_DIR = previousCacheDir;
 });
 
 beforeEach(() => {

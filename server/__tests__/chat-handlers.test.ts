@@ -82,6 +82,8 @@ const journeyRead = vi.fn();
 const journeyStart = vi.fn();
 const journeyComplete = vi.fn();
 const journeyStatus = vi.fn();
+const customPlanRead = vi.fn();
+vi.mock("../lib/journey", () => ({ readJourneyView: customPlanRead }));
 vi.mock("../lib/transformation-store", () => ({
   transformationStore: { read: journeyRead, start: journeyStart, complete: journeyComplete, setStatus: journeyStatus },
 }));
@@ -259,11 +261,12 @@ beforeEach(() => {
     interests: { deepDives: [], currentObsessions: [], popCulture: [] },
   });
   serializeCompanionContext.mockReturnValue("");
-  getAiConfigStatus.mockReturnValue({ configured: true });
+  getAiConfigStatus.mockReset().mockReturnValue({ configured: true });
   journeyRead.mockReset().mockResolvedValue(null);
   journeyStart.mockReset();
   journeyComplete.mockReset();
   journeyStatus.mockReset();
+  customPlanRead.mockReset();
 });
 
 afterEach(() => {
@@ -501,5 +504,25 @@ describe("90-day journey within the existing DW conversation", () => {
     expect(detectIntentAndRespond.mock.calls[0][3]).toContain("current day 4");
     expect(detectIntentAndRespond.mock.calls[0][3]).toContain("everyday learning partner");
     expect(journeyComplete).not.toHaveBeenCalled();
+  });
+});
+
+describe("reconciled plan / transformation command routing", () => {
+  it("teaches the current guided lesson without reading the custom plan or calling AI", async () => {
+    journeyRead.mockResolvedValue({ status: "active", completedDays: 1 });
+    const response = await fetch(`${baseUrl}/api/chat/smart`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: "Teach me today’s lesson" }) });
+    const data = await response.json();
+    expect(data.journey.lesson.day).toBe(2);
+    expect(customPlanRead).not.toHaveBeenCalled();
+    expect(detectIntentAndRespond).not.toHaveBeenCalled();
+  });
+  it("reads the approved custom plan with /plan; never advances guided progress", async () => {
+    customPlanRead.mockResolvedValue({ connected:false, available:false, day:1, away:false, suggestions:[], plan:{position:0,steps:[{title:"Practice design",instructions:"Sketch"}]} });
+    const response = await fetch(`${baseUrl}/api/chat/smart`, { method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({message:"/plan"}) });
+    const data = await response.json();
+    expect(data.response).toContain("Practice design");
+    expect(customPlanRead).toHaveBeenCalledWith(mockUserId);
+    expect(journeyComplete).not.toHaveBeenCalled();
+    expect(detectIntentAndRespond).not.toHaveBeenCalled();
   });
 });

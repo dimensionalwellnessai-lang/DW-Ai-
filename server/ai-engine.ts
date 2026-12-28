@@ -414,7 +414,7 @@ export async function chatComplete(
       const client = buildOpenAIClient();
       if (!client) throw new Error("OpenAI not configured");
 
-      const createParams: Parameters<typeof client.chat.completions.create>[0] = {
+      const createParams: import("openai/resources/chat/completions").ChatCompletionCreateParamsNonStreaming = {
         model,
         messages,
         max_tokens: maxTokens,

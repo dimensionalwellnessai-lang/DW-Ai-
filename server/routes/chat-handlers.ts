@@ -41,6 +41,7 @@ import {
 import { DW_GUIDE_BEHAVIOR } from "@shared/dw-persona";
 import { CONVERSATIONAL_LEARNING_GUIDANCE } from "@shared/transformation";
 import { handleJourneyMessage, safeJourneyPrompt } from "../lib/transformation-chat";
+import { handleCustomPlanMessage } from "../lib/custom-plan-chat";
 import { handleTransitionMessage } from "../lib/transition-chat";
 import { resolveAdaptiveDWMode } from "../lib/dw-role-picker";
 import { logDwRolePick } from "../lib/dw-role-pick-log";
@@ -94,6 +95,8 @@ export async function chatHandler(req: Request, res: Response) {
     if (transitionResult) return res.json(transitionResult);
     const journeyResult = await handleJourneyMessage(message, userId);
     if (journeyResult) return res.json({ ...journeyResult, ...(triggerSuggestion ? { suggestion: triggerSuggestion } : {}) });
+    const customPlanResult = await handleCustomPlanMessage(message, req.session.userId);
+    if (customPlanResult) return res.json(customPlanResult);
     const journeyContext = await safeJourneyPrompt(userId);
 
     const snapshot = await getUserContextSnapshot(userId);
@@ -312,6 +315,8 @@ export async function smartChatHandler(req: Request, res: Response) {
     if (transitionResult) return res.json(transitionResult);
     const journeyResult = await handleJourneyMessage(message, req.session.userId);
     if (journeyResult) return res.json({ ...journeyResult, ...(triggerSuggestion ? { suggestion: triggerSuggestion } : {}) });
+    const customPlanResult = await handleCustomPlanMessage(message, req.session.userId);
+    if (customPlanResult) return res.json(customPlanResult);
 
     const aiConfig = getAiConfigStatus();
     if (!aiConfig.configured || testOverride === "unconfigured") {

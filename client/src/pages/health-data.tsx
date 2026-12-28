@@ -98,7 +98,7 @@ function loadTrendVisibility(userId: string | null | undefined): TrendVisibility
 }
 
 export default function HealthDataPage() {
-  usePageMeta({ title: "Health Data | DW Wellness AI" });
+  usePageMeta("Health Data | DW Wellness AI");
   const { toast } = useToast();
   const { user } = useAuth();
   const [showForm, setShowForm] = useState(false);

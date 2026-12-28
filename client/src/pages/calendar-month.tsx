@@ -1,3 +1,4 @@
+import {JourneyPanel} from "@/components/journey";
 import { useState, useEffect } from "react";
 import type { ComponentType } from "react";
 import { useLocation } from "wouter";
@@ -445,6 +446,7 @@ export default function CalendarMonthPage() {
         }
       />
 
+        <JourneyPanel compact/>
       {/* ── Subscribe / Sync Sheet ── */}
       <Sheet open={subscribeOpen} onOpenChange={setSubscribeOpen}>
         <SheetContent side="bottom" className="rounded-t-2xl pb-8">

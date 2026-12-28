@@ -15,11 +15,11 @@ import { render, screen } from "@testing-library/react";
 
 // ── Feature flags mock ────────────────────────────────────────────────────────
 
-const flagState: Record<string, boolean> = {
+const flagState = vi.hoisted((): Record<string, boolean> => ({
   exploreCard: false,
   sharedAttention: false,
   actionEngine: false,
-};
+}));
 
 vi.mock("@/config/featureFlags", () => ({
   isFeatureEnabled: (flag: string) => flagState[flag] ?? false,
@@ -35,8 +35,8 @@ vi.mock("wouter", () => ({
 // ── Action engine mock ────────────────────────────────────────────────────────
 
 vi.mock("@/lib/agent-actions", () => ({
-  proposeAction: vi.fn((a: unknown) => ({ ...a, id: "test-id", status: "proposed", createdAt: new Date().toISOString() })),
-  requestConsent: vi.fn((a: unknown) => ({ ...a, status: "executing" })),
+  proposeAction: vi.fn((a: Record<string, unknown>) => ({ ...a, id: "test-id", status: "proposed", createdAt: new Date().toISOString() })),
+  requestConsent: vi.fn((a: Record<string, unknown>) => ({ ...a, status: "executing" })),
   executeAction: vi.fn().mockResolvedValue({ status: "done" }),
 }));
 

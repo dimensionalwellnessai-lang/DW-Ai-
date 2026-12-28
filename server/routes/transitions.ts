@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { z } from "zod";
 import { requireAuth } from "./_shared";
 import { transitionActions, validTimeZone } from "../../shared/transitions";
-import { fetchTransitionView, readTransitionPreferences, setTransitionPreferences, readTransitionRecords, recordTransition, TransitionConflict } from "../lib/transition-store";
+import { fetchTransitionView, readTransitionPreferences, setTransitionPreferences, readTransitionRecords, readTransitionStates, recordTransition, TransitionConflict } from "../lib/transition-store";
 
 const preferenceSchema = z.object({ enabled: z.boolean(), timeZone: z.string().refine(validTimeZone) }).strict();
 const actionSchema = z.object({
@@ -37,6 +37,13 @@ export function registerTransitionRoutes(app: Express): void {
       if (err instanceof TransitionConflict) return res.status(err.code).json({ error: err.message });
       res.status(503).json({ error: "The action was not confirmed. Refresh before retrying." });
     }
+  });
+  app.get("/api/transitions/reminder-state", requireAuth, async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    try {
+      const [preferences, states] = await Promise.all([readTransitionPreferences(req.session.userId!),readTransitionStates(req.session.userId!)]);
+      res.json({preferences,states:Object.fromEntries(states)});
+    } catch { res.status(503).json({error:"Reminder preferences unavailable."}); }
   });
   app.get("/api/transitions/export", requireAuth, async (req,res) => {
     res.set("Cache-Control","private, no-store");

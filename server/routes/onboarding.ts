@@ -1,3 +1,4 @@
+import { insertOnboardingProfileSchema } from "@shared/schema";
 import type { Express } from "express";
 
 import { db } from "../db";
@@ -595,15 +596,15 @@ Return only valid JSON. Do not guess at things not mentioned. Keep suggestions r
           };
           await storage.updateOnboardingProfile(existingOnboarding.id, merged);
         } else {
-          await storage.createOnboardingProfile({
+          await storage.createOnboardingProfile(insertOnboardingProfileSchema.parse({
             userId,
             responsibilities: [],
             priorities: [],
             longTermGoals: "",
             relationshipGoals: "",
-            lifeAreaDetails: {} as OnboardingProfile["lifeAreaDetails"],
+            lifeAreaDetails: {},
             ...profileData,
-          });
+          }));
         }
       } catch (profileErr) {
         console.error("Voice onboarding profile save error (non-fatal):", profileErr);

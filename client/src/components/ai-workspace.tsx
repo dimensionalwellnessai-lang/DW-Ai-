@@ -1906,7 +1906,7 @@ export function AIWorkspace() {
                       .slice(0, 5)
                   : getAllConversations()
                       .filter(c => c.messages.length > 0)
-                      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+                      .sort((a, b) => (b.lastMessageAt ?? b.createdAt ?? 0) - (a.lastMessageAt ?? a.createdAt ?? 0))
                       .slice(0, 5);
 
                 if (recentConvos.length === 0) return null;
@@ -1914,7 +1914,7 @@ export function AIWorkspace() {
                 const formatConvoTime = (convo: GuestConversation | Conversation) => {
                   const ts = isUserAuthenticated
                     ? new Date((convo as Conversation).lastMessageAt ?? (convo as Conversation).createdAt ?? 0).getTime()
-                    : ((convo as GuestConversation).updatedAt ?? 0);
+                    : ((convo as GuestConversation).lastMessageAt ?? (convo as GuestConversation).createdAt ?? 0);
                   const now = Date.now();
                   const diff = now - ts;
                   if (diff < 24 * 60 * 60 * 1000) return "Today";
@@ -2336,7 +2336,7 @@ export function AIWorkspace() {
                             <MessageActions
                               messageIndex={index}
                               messageContent={message.content}
-                              isUserMessage={message.role === "user"}
+                              isUserMessage={false}
                               isOpen={longPressMenuIndex === index}
                               onOpenChange={(open) => {
                                 if (!open) setLongPressMenuIndex(null);

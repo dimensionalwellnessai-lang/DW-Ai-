@@ -142,10 +142,10 @@ function buildBucketTargets(limit: number): Record<FeedStreamBucket, number> {
   return targets;
 }
 
-function rebalanceMix(items: RankedFeedItem[], limit: number): RankedFeedItem[] {
+function rebalanceMix<T extends RankedFeedItem>(items: T[], limit: number): T[] {
   const targets = buildBucketTargets(limit);
 
-  const pools: Record<FeedStreamBucket, RankedFeedItem[]> = {
+  const pools: Record<FeedStreamBucket, T[]> = {
     constructive: [],
     recreational: [],
     social: [],
@@ -153,7 +153,7 @@ function rebalanceMix(items: RankedFeedItem[], limit: number): RankedFeedItem[] 
 
   for (const item of items) pools[item.streamBucket].push(item);
 
-  const picked: RankedFeedItem[] = [];
+  const picked: T[] = [];
   const counts: Record<FeedStreamBucket, number> = {
     constructive: 0,
     recreational: 0,

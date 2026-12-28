@@ -188,7 +188,7 @@ export function parseJourneyCommand(message: string): JourneyCommand | null {
   const normalized = message.trim().toLowerCase().replace(/[’]/g, "'").replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(/^(?:dw,?\s+|please\s+)/, "");
   const asksQuestion = message.trim().endsWith("?");
   if (!asksQuestion && /^(?:start|begin|let's start|i want to start|i'm ready to start) (?:my |the |a )?90[- ]day (?:transformation(?: journey)?|journey)$/.test(normalized)) return { kind: "start" };
-  if (/^(?:how(?:'s| is) my (?:90[- ]day )?(?:transformation|journey)(?: going)?|(?:show|check) my (?:90[- ]day )?(?:journey|transformation) progress|what day am i on(?: in my journey)?)$/.test(normalized)) return { kind: "status" };
+  if (/^(?:how(?:'s| is) my (?:90[- ]day )?(?:transformation|journey)(?: going)?|(?:show|check) my (?:90[- ]day )?(?:journey|transformation) progress|what day am i on(?: in my journey)?|where did i leave off(?: in my (?:90[- ]day )?(?:transformation|journey))?)$/.test(normalized)) return { kind: "status" };
   if (/^(?:what(?:'s| is) (?:my |today's )?lesson(?: today)?|teach me today(?:'s lesson)?|let's do (?:my |today's )?lesson|(?:show me |continue )?(?:my )?90[- ]day lesson|continue my (?:90[- ]day )?journey lesson)$/.test(normalized)) return { kind: "lesson" };
   if (!asksQuestion && /^(?:pause|resume) my (?:90[- ]day )?(?:transformation(?: journey)?|journey)$/.test(normalized)) return { kind: normalized.startsWith("pause") ? "pause" : "resume" };
   const completion = normalized.match(/^(?:i (?:have )?(?:completed|finished)|mark) (?:journey |lesson )?day (\d{1,3})(?: complete)?(?: of my journey)?$/);

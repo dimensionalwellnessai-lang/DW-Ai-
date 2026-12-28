@@ -25,7 +25,7 @@ import {
   LEVEL_META,
   type LifeSystemPillarId,
 } from "@shared/lifeSystemTaxonomy";
-import type { PillarConversationMessage } from "@shared/lifeSystemContent";
+import { pillarContentSchema, type PillarConversationMessage } from "@shared/lifeSystemContent";
 import {
   useLifeSystem,
   adoptStarterTemplate,
@@ -72,6 +72,11 @@ function relativeTime(iso: string): string {
   const mo = Math.floor(d / 30);
   if (mo < 12) return `${mo}mo ago`;
   return `${Math.floor(d / 365)}y ago`;
+}
+
+function getPillarConversation(content: unknown) {
+  const parsed = pillarContentSchema.safeParse(content);
+  return parsed.success ? parsed.data.conversation : undefined;
 }
 
 function ConversationHint({ messages, testId }: { messages?: PillarConversationMessage[]; testId: string }) {
@@ -455,7 +460,7 @@ export default function LifeSystemPage() {
                   <div className="font-medium">{def.label}</div>
                   <div className="text-sm text-muted-foreground">{def.summary}</div>
                   <ConversationHint
-                    messages={row?.content?.conversation}
+                    messages={getPillarConversation(row?.content)}
                     testId={`text-conversation-hint-${def.id}`}
                   />
                   <LastCheckinLine
@@ -493,7 +498,7 @@ export default function LifeSystemPage() {
                 <div className="font-medium">{def.label}</div>
                 <div className="text-sm text-muted-foreground">{def.summary}</div>
                 <ConversationHint
-                  messages={row?.content?.conversation}
+                  messages={getPillarConversation(row?.content)}
                   testId={`text-conversation-hint-${def.id}`}
                 />
                 <LastCheckinLine

@@ -50,7 +50,7 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
  */
 export async function showLocalNotification(
   title: string,
-  options: NotificationOptions
+  options: NotificationOptions & { actions?: { action: string; title: string; icon?: string }[] }
 ): Promise<void> {
   if (!isNotificationSupported() || Notification.permission !== 'granted') {
     return;

@@ -7,7 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { journeyChatUrl, type JourneyView } from "@shared/transformation";
 
 // Not a new destination: all entry points open the existing DW conversation.
-export function TransformationEntry({ source }: { source: "today" | "blueprint" | "current" }) {
+export function TransformationEntry({ source }: { source: "today" | "blueprint" | "current" | "plan" }) {
   const { user } = useAuth();
   const [, navigate] = useLocation();
   const { data, isSuccess, isError, refetch } = useQuery<JourneyView | null>({
@@ -31,7 +31,7 @@ export function TransformationEntry({ source }: { source: "today" | "blueprint" 
     <Card data-testid={`transformation-entry-${source}`}>
       <CardContent className="space-y-2 p-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-semibold text-sm">Your 90-day transformation</h2>
+          <h2 className="font-semibold text-sm">Becoming Me • 90-day transformation</h2>
           {data && <span className="text-xs text-muted-foreground">{data.completedDays}/90</span>}
         </div>
         {data && <progress aria-label="Journey days completed" value={data.completedDays} max={90} className="w-full h-2 accent-primary" />}

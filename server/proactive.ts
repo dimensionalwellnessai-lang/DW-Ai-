@@ -229,7 +229,7 @@ export async function generateProactiveNudges(userId: string): Promise<Proactive
 
     // ── Financial goal → suggest supportive habit ─────────────────────────
     const financialGoals = activeGoals.filter(g => g.wellnessDimension === "financial");
-    const financialHabits = activeHabits.filter(h => h.wellnessDimension === "financial");
+    const financialHabits = activeHabits.filter(h => /\b(financ(?:e|ial)|budget|sav(?:e|ings)|spend(?:ing)?|money|bills?)\b/i.test([h.title, h.description].filter(Boolean).join(" ")));
     if (financialGoals.length > 0 && financialHabits.length === 0 && hour >= 9 && hour < 17) {
       nudges.push({
         type: "cross-domain",

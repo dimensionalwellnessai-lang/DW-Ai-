@@ -1,3 +1,4 @@
+import {JourneyPanel} from "@/components/journey";
 /**
  * The Current — `/feed`
  *
@@ -213,6 +214,7 @@ export default function FeedPage() {
 
       <div className="mx-auto max-w-2xl space-y-3 px-4 pb-28 pt-1">
         <TransformationEntry source="current" />
+        <JourneyPanel compact/>
         <Card className="border-border/50">
           <CardContent className="space-y-4 p-4">
             <div className="relative">

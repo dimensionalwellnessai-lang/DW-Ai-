@@ -1,6 +1,7 @@
 import express, { type Request, Response, NextFunction } from "express";
 import helmet from "helmet";
 import { registerRoutes } from "./routes";
+import { registerOperatingCycleRoutes } from "./routes/operating-cycle";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { runMigrations } from "./migrate";
@@ -94,7 +95,7 @@ app.use((req, res, next) => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse && process.env.NODE_ENV !== "production") {
+      if (!path.startsWith("/api/operating-cycle") && capturedJsonResponse && process.env.NODE_ENV !== "production") {
         logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
       }
 
@@ -118,6 +119,7 @@ app.use((req, res, next) => {
   }
 
   await registerRoutes(httpServer, app);
+  registerOperatingCycleRoutes(app);
 
   // Initialize web push + start the server-side reminder scheduler so
   // pre-task and post-task notifications fire even when the user's tab/PWA
@@ -128,6 +130,14 @@ app.use((req, res, next) => {
     await startReminderScheduler();
   } catch (err) {
     console.error("[push] Failed to start reminder scheduler:", err);
+  }
+
+  // Background headquarters reviews run without a browser session or AI calls.
+  try {
+    const { startOperatingCycleScheduler } = await import("./operating-cycle-scheduler");
+    startOperatingCycleScheduler();
+  } catch (err) {
+    console.error("[operating-cycle] Failed to start scheduler:", err);
   }
 
   // Start the background mood-insights refresh so the Correlations tab is

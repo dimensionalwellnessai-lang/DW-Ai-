@@ -120,7 +120,9 @@ export function useLearningProfile() {
   // Guest: patch
   const guestPatchMutation = useMutation({
     mutationFn: async (patch: LearningProfilePatch): Promise<GuestLearningProfile> => {
-      return updateGuestLearningProfile(patch);
+      const { lastFeedbackAt, ...rest } = patch;
+      const epoch = typeof lastFeedbackAt === "string" ? Date.parse(lastFeedbackAt) : lastFeedbackAt;
+      return updateGuestLearningProfile({ ...rest, ...(lastFeedbackAt !== undefined ? { lastFeedbackAt: typeof epoch === "number" && !Number.isFinite(epoch) ? null : epoch } : {}) });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["guest_learning_profile"] });
@@ -218,7 +220,7 @@ export function useLearningProfile() {
         updateGuestLearningProfile({
           wins: mergedWins,
           frictionPoints: mergedFriction,
-          lastFeedbackAt: new Date().toISOString(),
+          lastFeedbackAt: Date.now(),
         });
         qc.invalidateQueries({ queryKey: ["guest_learning_profile"] });
       }

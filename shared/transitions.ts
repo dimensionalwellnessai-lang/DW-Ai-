@@ -6,11 +6,12 @@ export const transitionActions = ["prepare", "ready", "start", "complete", "part
 export type TransitionAction = typeof transitionActions[number];
 export type SourceKind = "task" | "event";
 export type TimedTask = { id: string; title: string; scheduledStart?: string | null; scheduledEnd?: string | null; isCompleted?: boolean | null; status?: string | null };
-export type TimedEvent = { id: string; title: string; startTime: string; endTime: string; eventType?: string | null; linkedType?: string | null; linkedId?: string | null; isRecurring?: boolean | null };
-export type Occurrence = { key: string; kind: SourceKind; sourceId: string; title: string; start: string; end: string | null; recurring: boolean };
+export type TimedEvent = { id: string; title: string; startTime: string; endTime: string; eventType?: string | null; linkedType?: string | null; linkedId?: string | null; isRecurring?: boolean | null; linkedRoute?: string | null; linkedMeta?: unknown };
+export type Occurrence = { key: string; kind: SourceKind; sourceId: string; title: string; start: string; end: string | null; recurring: boolean; reminderTaskId?: string };
 export type TransitionRecord = { key: string; status: TransitionStatus; note: string | null; revision: number };
 export type TransitionItem = Occurrence & { record: TransitionRecord; conflicts: number };
 export type TransitionPreferences = { enabled: boolean; timeZone: string | null; leadMinutes: number; notificationsEnabled: boolean };
+export type TransitionReminderState = { preferences: TransitionPreferences; states: Record<string, TransitionStatus> };
 export type TransitionView = { preferences: TransitionPreferences; now: TransitionItem | null; next: TransitionItem | null; recent: TransitionItem | null; lastReported: TransitionItem | null; savedNotes: TransitionRecord[]; excluded: number; asOf: string };
 const TERMINAL = new Set<TransitionStatus>(["completed", "partial", "skipped", "rest"]);
 export const isTerminal = (status: TransitionStatus) => TERMINAL.has(status);
@@ -45,21 +46,30 @@ export function collectOccurrences(tasks: TimedTask[], events: TimedEvent[]): { 
     if (!item) { excluded++; continue; }
     if (event.linkedType === "task" && event.linkedId) {
       const task = tasksById.get(event.linkedId);
-      if (task?.isCompleted || task?.status === "completed") continue;
+      if (task?.isCompleted || task?.status === "completed" || task?.status === "done" || task?.status === "cancelled") continue;
       // Only dedupe an explicit linked task at the same instant, not unrelated
       // entries that merely have the same name.
-      if (task && instant(task.scheduledStart) === item.start) linked.add(task.id);
+      if (task && instant(task.scheduledStart) === item.start) {
+        linked.add(task.id);
+        item.reminderTaskId = task.id;
+      }
     }
     items.push(item);
   }
   for (const task of tasks) {
-    if (task.isCompleted || task.status === "completed" || task.status === "cancelled" || linked.has(task.id)) continue;
+    if (task.isCompleted || task.status === "completed" || task.status === "done" || task.status === "cancelled" || linked.has(task.id)) continue;
     if (!task.scheduledStart) continue;
     const item = makeOccurrence("task", task.id, task.title, task.scheduledStart, task.scheduledEnd);
     if (!item) { excluded++; continue; }
     items.push(item);
   }
   return { items: items.sort((a,b) => a.start.localeCompare(b.start) || a.key.localeCompare(b.key)), excluded };
+}
+export function reminderOccurrences(tasks: TimedTask[], events: TimedEvent[], states: ReadonlyMap<string, TransitionStatus>) {
+  return collectOccurrences(tasks, events).items.filter(item => {
+    const status = states.get(item.key);
+    return !status || !isTerminal(status);
+  });
 }
 export function blankRecord(key: string): TransitionRecord {
   return { key, status: "pending", note: null, revision: 0 };

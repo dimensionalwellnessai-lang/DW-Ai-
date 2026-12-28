@@ -1,43 +1,59 @@
 import { db } from "../../db";
-import { conversations, messages } from "@shared/schema";
-import { eq, desc } from "drizzle-orm";
+import { conversations, type Conversation } from "@shared/schema";
+import { and, eq, desc, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+
+const messageSchema = z.object({
+  id: z.string().optional(),
+  role: z.enum(["user", "assistant", "system"]),
+  content: z.string(),
+  timestamp: z.number().optional(),
+});
+type ChatMessage = z.infer<typeof messageSchema>;
 
 export interface IChatStorage {
-  getConversation(id: number): Promise<typeof conversations.$inferSelect | undefined>;
-  getAllConversations(): Promise<(typeof conversations.$inferSelect)[]>;
-  createConversation(title: string): Promise<typeof conversations.$inferSelect>;
-  deleteConversation(id: number): Promise<void>;
-  getMessagesByConversation(conversationId: number): Promise<(typeof messages.$inferSelect)[]>;
-  createMessage(conversationId: number, role: string, content: string): Promise<typeof messages.$inferSelect>;
+  getConversation(userId: string, id: string): Promise<Conversation | undefined>;
+  getAllConversations(userId: string): Promise<Conversation[]>;
+  createConversation(userId: string, title: string): Promise<Conversation>;
+  deleteConversation(userId: string, id: string): Promise<void>;
+  getMessagesByConversation(userId: string, conversationId: string): Promise<ChatMessage[]>;
+  createMessage(userId: string, conversationId: string, role: ChatMessage["role"], content: string): Promise<ChatMessage>;
+}
+
+async function getConversation(userId: string, id: string) {
+  const [row] = await db.select().from(conversations)
+    .where(and(eq(conversations.id, id), eq(conversations.userId, userId)));
+  return row;
 }
 
 export const chatStorage: IChatStorage = {
-  async getConversation(id: number) {
-    const [conversation] = await db.select().from(conversations).where(eq(conversations.id, id));
-    return conversation;
+  getConversation,
+  async getAllConversations(userId) {
+    return db.select().from(conversations).where(eq(conversations.userId, userId)).orderBy(desc(conversations.createdAt));
   },
-
-  async getAllConversations() {
-    return db.select().from(conversations).orderBy(desc(conversations.createdAt));
+  async createConversation(userId, title) {
+    const [row] = await db.insert(conversations).values({ userId, title, messages: [] }).returning();
+    return row;
   },
-
-  async createConversation(title: string) {
-    const [conversation] = await db.insert(conversations).values({ title }).returning();
-    return conversation;
+  async deleteConversation(userId, id) {
+    await db.delete(conversations).where(and(eq(conversations.id, id),eq(conversations.userId,userId)));
   },
-
-  async deleteConversation(id: number) {
-    await db.delete(messages).where(eq(messages.conversationId, id));
-    await db.delete(conversations).where(eq(conversations.id, id));
+  async getMessagesByConversation(userId, id) {
+    const row = await getConversation(userId,id);
+    if (!row) throw new Error("Conversation not found");
+    return (Array.isArray(row.messages) ? row.messages : []).flatMap(value => {
+      const parsed = messageSchema.safeParse(value);
+      return parsed.success ? [parsed.data] : [];
+    });
   },
-
-  async getMessagesByConversation(conversationId: number) {
-    return db.select().from(messages).where(eq(messages.conversationId, conversationId)).orderBy(messages.createdAt);
-  },
-
-  async createMessage(conversationId: number, role: string, content: string) {
-    const [message] = await db.insert(messages).values({ conversationId, role, content }).returning();
+  async createMessage(userId, id, role, content) {
+    const message = { id: randomUUID(), role, content, timestamp: Date.now() };
+    const rows = await db.update(conversations).set({
+      messages: sql`coalesce(${conversations.messages}, '[]'::jsonb) || ${JSON.stringify([message])}::jsonb`,
+      lastMessageAt: new Date()
+    }).where(and(eq(conversations.id,id),eq(conversations.userId,userId))).returning({id:conversations.id});
+    if (!rows.length) throw new Error("Conversation not found");
     return message;
   },
 };
-

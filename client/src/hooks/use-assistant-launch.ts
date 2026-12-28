@@ -119,7 +119,7 @@ export function useAssistantLaunch(): AssistantLaunchContext | null {
       import("@capacitor/app")
         .then(({ App }) => {
           App.getLaunchUrl()
-            .then((result: { url?: string }) => {
+            .then((result) => {
               if (result?.url) {
                 const url = new URL(result.url);
                 const params = url.searchParams;

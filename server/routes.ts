@@ -1,3 +1,5 @@
+import { generateCookSessionRecipe } from "./openai";
+import { getSavedInterests } from "./lib/saved-interests";
 import type { Express, Request, Response, NextFunction } from "express";
 import { parseLifeSystemRuleBased } from "./life-system-parser-rules";
 import { detectTriggerSuggestion } from "./routes/trigger-detection";
@@ -36,6 +38,8 @@ import { registerWearablesRoutes, getMoodCorrelationFactors, safeGetWearablesYes
 import { registerTodayRoutes } from "./routes/today";
 import { registerTransitionRoutes } from "./routes/transitions";
 import { isTransitionHelp } from "@shared/transitions";
+import { parseJourneyCommand } from "@shared/transformation";
+import { isCustomPlanCommand } from "@shared/journey";
 import { registerChatImportRoutes } from "./routes/imports-chat";
 import { registerBillingRoutes } from "./routes/billing";
 import { requirePaidOrQuota, makeIcalToken, verifyIcalToken } from "./routes/_shared";
@@ -1586,20 +1590,20 @@ export async function registerRoutes(
       }
     }
 
-    sendSupportReportEmail(
-      userEmail,
-      userId,
-      description,
-      reportType,
-      includeTechDetails,
-      includeConversation,
-      includeContext,
-      includeTechDetails ? (techDetails ?? null) : null,
-      includeConversation ? (conversationSummary ?? null) : null,
-      includeContext ? (contextSummary ?? null) : null
-    ).catch((err) => {
-      console.error("Failed to send support report email:", err);
-    });
+    try {
+      const sent = await sendSupportReportEmail({
+        category: reportType,
+        description,
+        createdAt: new Date().toISOString(),
+        technicalDetails: includeTechDetails ? { ...(techDetails ?? {}), ...(userId ? { userId, userEmail } : {}) } : undefined,
+        conversationSnippet: includeConversation && conversationSummary ? { lastUserMessage: conversationSummary } : undefined,
+        recentContext: includeContext && contextSummary ? { summary: contextSummary } : undefined,
+      });
+      if (!sent) return res.status(502).json({ error: "Support report could not be delivered." });
+    } catch (error) {
+      console.error("Failed to send support report email:", error);
+      return res.status(502).json({ error: "Support report could not be delivered." });
+    }
 
     res.json({ success: true });
   });
@@ -2304,7 +2308,7 @@ export async function registerRoutes(
   // app for integration tests without dragging in this file's startup
   // side-effects (passport, OAuth, seeders, schedulers).
   const transitionOrChatQuota = (anonymous: boolean) => (req: Request, res: Response, next: NextFunction) => {
-    if (typeof req.body?.message === "string" && isTransitionHelp(req.body.message)) return next();
+    if (typeof req.body?.message === "string" && (isTransitionHelp(req.body.message) || parseJourneyCommand(req.body.message) || isCustomPlanCommand(req.body.message))) return next();
     return requirePaidOrQuota("chat", undefined, { allowAnonymous: anonymous })(req, res, next);
   };
   app.post("/api/chat", chatLimiter, transitionOrChatQuota(false), chatHandler);
@@ -2528,15 +2532,16 @@ export async function registerRoutes(
                 break;
               case 'log_habit_completion':
                 if (args.habitId && args.habitTitle) {
-                  const existingLog = await storage.getTodaysHabitLog(args.habitId);
+                  const ownedHabit = (await storage.getHabits(userId)).find(h => h.id === args.habitId);
+                  if (!ownedHabit) break;
+                  const existingLog = await storage.getTodaysHabitLog(ownedHabit.id);
                   if (!existingLog) {
                     await storage.createHabitLog({
-                      habitId: args.habitId,
-                      userId,
+                      habitId: ownedHabit.id,
                       notes: args.notes,
                     });
                   }
-                  actionsTaken.push(`Marked "${args.habitTitle}" as complete for today`);
+                  actionsTaken.push(`Marked "${ownedHabit.title}" as complete for today`);
                 }
                 break;
               case 'create_reminder':
@@ -3719,8 +3724,8 @@ Keep it to 1–2 sentences. Sound like a person, not a notification. Don't start
   app.post("/api/schedule", requireAuth, async (req, res) => {
     try {
       const block = await storage.createScheduleBlock({
-        userId: req.session.userId!,
         ...req.body,
+        userId: req.session.userId!,
       });
       res.json(block);
     } catch (error) {
@@ -4202,7 +4207,7 @@ Keep it to 1–2 sentences. Sound like a person, not a notification. Don't start
     const { templateId, templateTitle, defaultSteps } = body;
 
     try {
-      if (!aiConfig.configured) {
+      if (!getAiConfigStatus().configured) {
         return res.json({ steps: defaultSteps, aiGenerated: false, reason: "AI not configured" });
       }
 
@@ -4453,7 +4458,7 @@ Return ONLY:
         "night": "light evening snack or sleep-supportive food",
       };
 
-      let userId: number | undefined;
+      let userId: string | undefined;
       let userTopics = "";
       if (req.session?.userId) {
         userId = req.session.userId;
@@ -4641,7 +4646,7 @@ Return ONLY this exact JSON structure, no other text:
       const updated = await storage.updateTaskForUser(req.params.id, userId, updateData);
 
       // Bidirectional sync: propagate completion to a linked elevation plan action
-      if (updateData.isCompleted !== undefined && existing.blueprintActionId) {
+      if (typeof updateData.isCompleted === "boolean" && existing.blueprintActionId) {
         try {
           await storage.updateElevationPlanAction(existing.blueprintActionId, userId, {
             isCompleted: updateData.isCompleted,
@@ -5339,12 +5344,12 @@ Return only valid JSON, no markdown, no extra text.`;
         storage.getOnboardingProfile(userId),
       ]);
 
-      const activeGoals = goals.filter((g: any) => g.status === "active").slice(0, 5);
+      const activeGoals = goals.filter(g => g.isActive !== false && (g.progress ?? 0) < (g.targetValue ?? 100)).slice(0, 5);
       const activeHabits = habits.filter((h: any) => h.isActive !== false).slice(0, 8);
 
       const context = [
-        user?.name && `User: ${user.name}`,
-        profile?.fitnessGoal && `Fitness goal: ${profile.fitnessGoal}`,
+        user?.firstName && `User: ${user.firstName}`,
+        profile?.shortTermGoals && `Near-term goals: ${profile.shortTermGoals}`,
         activeGoals.length && `Active goals: ${activeGoals.map((g: any) => g.title).join(", ")}`,
         activeHabits.length && `Daily habits: ${activeHabits.map((h: any) => h.title).join(", ")}`,
       ].filter(Boolean).join("\n");
@@ -7078,8 +7083,8 @@ Return only valid JSON, no other text.`;
         return res.status(400).json({ error: "Invalid workout session payload", details: parsed.error.flatten() });
       }
       const updateData: {
-        status?: string;
-        voiceCoachEnabled?: boolean;
+        status?: string | null;
+        voiceCoachEnabled?: boolean | null;
         notes?: string | null;
         durationSeconds?: number | null;
         completedAt?: Date | null;
@@ -9082,7 +9087,7 @@ Return ONLY the JSON array, no other text. Return 3-5 relevant results.`
   // Achievements endpoints
   app.get("/api/achievements", requireAuth, async (req, res) => {
     try {
-      const achievements = await storage.getAchievements(req.user!.id);
+      const achievements = await storage.getAchievements(req.session.userId!);
       res.json(achievements);
     } catch (error) {
       console.error("Get achievements error:", error);
@@ -9093,8 +9098,8 @@ Return ONLY the JSON array, no other text. Return 3-5 relevant results.`
   app.post("/api/achievements", requireAuth, async (req, res) => {
     try {
       const achievement = await storage.createAchievement({
-        userId: req.user!.id,
         ...req.body,
+        userId: req.session.userId!,
       });
       res.json(achievement);
     } catch (error) {
@@ -9108,7 +9113,7 @@ Return ONLY the JSON array, no other text. Return 3-5 relevant results.`
     try {
       const { streakType } = req.query;
       const streaks = await storage.getStreaks(
-        req.user!.id,
+        req.session.userId!,
         streakType as string | undefined
       );
       res.json(streaks);
@@ -9121,8 +9126,8 @@ Return ONLY the JSON array, no other text. Return 3-5 relevant results.`
   app.post("/api/streaks", requireAuth, async (req, res) => {
     try {
       const streak = await storage.createStreak({
-        userId: req.user!.id,
         ...req.body,
+        userId: req.session.userId!,
       });
       res.json(streak);
     } catch (error) {
@@ -10175,7 +10180,7 @@ Return ONLY the JSON array, no other text. Return 3-5 relevant results.`
         moodData.logs,
         moodData.hasPriorLogs,
         // Only pass learning profile when personalization is enabled
-        (learningProfile?.learningEnabled !== false) ? (learningProfile ?? undefined) : undefined,
+        learningProfile && learningProfile.learningEnabled !== false ? { preferredActionTypes: learningProfile.preferredActionTypes ?? [], frictionPoints: learningProfile.frictionPoints ?? [], wins: learningProfile.wins ?? [] } : undefined,
       );
 
       const check = await storage.upsertElevationCheck({
@@ -11850,16 +11855,14 @@ Return ONLY this JSON:
       if (userId) {
         try {
           const profile = await storage.getUserProfile(userId);
-          const goals = (await storage.getGoals(userId)).filter((g: any) => g.status === "active");
+          const goals = (await storage.getGoals(userId)).filter(g => g.isActive !== false && (g.progress ?? 0) < (g.targetValue ?? 100));
           firstGoalTitle = goals[0]?.title || "";
           userGoals = goals.map((goal: any) => String(goal.title || "")).filter(Boolean);
-          userInterests = Array.isArray(profile?.interests)
-            ? (profile?.interests as string[]).filter(Boolean)
-            : [];
+          userInterests = await getSavedInterests(userId);
+          const interests = userInterests;
           const lp = (profile as any)?.lifestylePreferences;
           const parts = [
-            profile?.occupation && `Occupation: ${profile.occupation}`,
-            profile?.interests?.length && `Interests: ${(profile.interests as string[]).join(", ")}`,
+                        interests.length && `Interests: ${interests.join(", ")}`,
             lp?.identityVision && `Identity vision: ${lp.identityVision}`,
             lp?.styleLikes && `Style: ${lp.styleLikes}`,
             lp?.watchLikes && `Watches: ${lp.watchLikes}`,
@@ -12229,10 +12232,11 @@ Return ONLY this JSON:
       if (userId) {
         try {
           const profile = await storage.getUserProfile(userId);
-          const goals = (await storage.getGoals(userId)).filter((g: any) => g.status === "active");
+          const goals = (await storage.getGoals(userId)).filter(g => g.isActive !== false && (g.progress ?? 0) < (g.targetValue ?? 100));
+          const interests = await getSavedInterests(userId);
           const lp = (profile as any)?.lifestylePreferences;
           profileCtx = [
-            profile?.interests?.length && `Interests: ${(profile.interests as string[]).join(", ")}`,
+            interests.length && `Interests: ${interests.join(", ")}`,
             lp?.identityVision && `Identity: ${lp.identityVision}`,
             goals.length && `Goals: ${goals.map((g: any) => g.title).join(", ")}`,
           ].filter(Boolean).join(". ");
@@ -12309,7 +12313,7 @@ Return ONLY this JSON:
         existingCalKeys.add(key);
         const enriched = {
           ...eventData,
-          linkedMeta: { ...(eventData.linkedMeta ?? {}), source: "life_system_import" },
+          linkedMeta: { ...(eventData.linkedMeta && typeof eventData.linkedMeta === "object" && !Array.isArray(eventData.linkedMeta) ? eventData.linkedMeta : {}), source: "life_system_import" },
         };
         return storage.createCalendarEvent(enriched);
       };
@@ -12933,7 +12937,7 @@ Return ONLY this JSON:
 
   // ─── Workout Analytics ─────────────────────────────────────────────────────
   app.get("/api/workout-sessions/analytics", requireAuth, async (req: any, res) => {
-    const userId = req.user!.id;
+    const userId = req.session.userId!;
     try {
       const weeklyResult = await db.execute(sql`
         SELECT
@@ -12986,7 +12990,7 @@ Return ONLY this JSON:
 
   // ─── Push Notification Subscriptions ────────────────────────────────────────
   app.post("/api/push/subscribe", requireAuth, async (req: any, res) => {
-    const userId = req.user!.id;
+    const userId = req.session.userId!;
     const parsed = pushSubscribeSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json(zodError(parsed.error));
@@ -13009,7 +13013,7 @@ Return ONLY this JSON:
   });
 
   app.delete("/api/push/subscribe", requireAuth, async (req: any, res) => {
-    const userId = req.user!.id;
+    const userId = req.session.userId!;
     const parsed = pushUnsubscribeSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json(zodError(parsed.error));
@@ -13026,7 +13030,7 @@ Return ONLY this JSON:
   });
 
   app.post("/api/push/test", requireAuth, async (req: any, res) => {
-    const userId = req.user!.id;
+    const userId = req.session.userId!;
     try {
       const { sendPushToUser, getUserSubscriptions } = await import("./push");
       const subs = await getUserSubscriptions(userId);

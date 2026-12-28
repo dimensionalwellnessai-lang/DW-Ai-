@@ -12,6 +12,7 @@
 
 import { queryClient } from "@/lib/queryClient";
 import {
+  showLocalNotification,
   showPreTaskNotification,
   showPostTaskNotification,
   isNotificationSupported,
@@ -25,6 +26,8 @@ import {
   cancelSingleNativeReminder,
 } from "@/lib/capacitor-notifications";
 import { apiRequest } from "@/lib/queryClient";
+import { reminderOccurrences, inQuietHours as transitionQuietHours, type TransitionReminderState } from "@shared/transitions";
+import { isCycleTaskMirror } from "@shared/operating-cycle";
 import type {
   Task,
   CalendarEvent,
@@ -138,6 +141,7 @@ const REPLAN_TRIGGER_KEYS = new Set<string>([
   "/api/tasks",
   "/api/calendar",
   "/api/accountability/preferences",
+  "/api/transitions",
 ]);
 
 function clearAllTimers(): void {
@@ -220,6 +224,7 @@ function tasksToItems(tasks: Task[], daysAhead = 0): ScheduleableItem[] {
 function eventsToItems(events: CalendarEvent[], daysAhead = 0): ScheduleableItem[] {
   const out: ScheduleableItem[] = [];
   for (const ev of events) {
+    if (isCycleTaskMirror(ev)) continue;
     const start = parseDateMaybe(ev.startTime);
     if (!start || !isWithinDays(start, daysAhead)) continue;
     const end = parseDateMaybe(ev.endTime);
@@ -407,25 +412,41 @@ export async function planReminders(): Promise<{
     return { scheduled: 0, skipped: 0 };
   }
 
-  const { tasks, events } = await loadRawTasksAndEvents();
+  const [{tasks,events}, transitionState] = await Promise.all([loadRawTasksAndEvents(),fetchJson<TransitionReminderState>("/api/transitions/reminder-state")]);
+  if (!transitionState) {
+    // Do not disclose names or forget the user's persisted skip decisions
+    // when the local scheduler cannot verify the current reminder policy.
+    plannedReminders.clear();
+    skippedReminders.clear();
+    notifySnapshot();
+    if (isCapacitor()) await rescheduleNativeReminders([], {
+      preTaskEnabled:false,postTaskEnabled:false,preTaskMinutes:15,
+      quietHoursEnabled:false,quietHoursStart:"22:00",quietHoursEnd:"08:00",
+    }).catch(()=>{});
+    return {scheduled:0,skipped:0};
+  }
+  const adaptiveZone = transitionState.preferences.enabled ? transitionState.preferences.timeZone : null;
+  // No private names on the lock screen, and never re-arm a recorded terminal occurrence.
+  // If settings cannot be read, fail closed for local delivery; the server owns its own reminders.
+  const projected = adaptiveZone ? reminderOccurrences(tasks,events,new Map(Object.entries(transitionState.states))).map(item => ({
+    id:item.reminderTaskId ? "task:"+item.reminderTaskId : item.kind+":"+item.sourceId,
+    kind:item.reminderTaskId ? "task" as const : item.kind,
+    name:item.title,start:new Date(item.start),end:item.end?new Date(item.end):null,
+  })) : null;
+  const itemsFor = (days:number):ScheduleableItem[] => projected ? projected.filter(item=>isWithinDays(item.start,days)) : [...tasksToItems(tasks,days),...eventsToItems(events,days)];
+  const quiet = (when:Date) => adaptiveZone ? transitionQuietHours(when,adaptiveZone,!!prefs.quietHoursEnabled,prefs.quietHoursStart,prefs.quietHoursEnd) : isInQuietHours(when,prefs);
 
   // Items eligible for actual delivery (native OS, server push, in-page
   // setTimeout) are always today-only — we never schedule OS notifications
   // for tomorrow ahead of time.
-  const deliveryItems: ScheduleableItem[] = [
-    ...tasksToItems(tasks, 0),
-    ...eventsToItems(events, 0),
-  ];
+  const deliveryItems = itemsFor(0);
 
   // Items shown in the upcoming-reminders snapshot panel. Defaults to today,
   // but the user can extend this horizon up to the next 7 days for a
   // read-only preview of their reminders.
   const previewItems: ScheduleableItem[] =
     previewDaysAhead > 0
-      ? [
-          ...tasksToItems(tasks, previewDaysAhead),
-          ...eventsToItems(events, previewDaysAhead),
-        ]
+      ? itemsFor(previewDaysAhead)
       : deliveryItems;
 
   // Refresh the planned-items snapshot so the cache subscriber can diff
@@ -464,7 +485,7 @@ export async function planReminders(): Promise<{
   // that haven't been individually skipped and aren't already in the past.
   // Skipped-but-still-upcoming reminders are tracked in a parallel snapshot
   // so the UI can offer a Restore action.
-  const minutesBefore = prefs.preTaskMinutes ?? 15;
+  const minutesBefore = adaptiveZone ? Math.min(1440,Math.max(0,prefs.preTaskMinutes??15)) : prefs.preTaskMinutes??15;
   plannedReminders.clear();
   skippedReminders.clear();
   const now = Date.now();
@@ -477,7 +498,7 @@ export async function planReminders(): Promise<{
     // Only surface a Restore option while the reminder would still be in the
     // future and isn't suppressed by quiet hours — otherwise restoring it
     // wouldn't actually re-arm a ping.
-    if (fireAt > now && !isInQuietHours(new Date(fireAt), prefs)) {
+    if (fireAt > now && !quiet(new Date(fireAt))) {
       skippedReminders.set(key, {
         key,
         itemId: item.id,
@@ -499,7 +520,7 @@ export async function planReminders(): Promise<{
       // and not silently suppressed by quiet hours.
       if (isSkipped(key, item.start.getTime())) {
         recordSkipped(key, item, "pre", fireAt);
-      } else if (fireAt > now && !isInQuietHours(new Date(fireAt), prefs)) {
+      } else if (fireAt > now && !quiet(new Date(fireAt))) {
         plannedReminders.set(key, {
           key,
           itemId: item.id,
@@ -517,7 +538,7 @@ export async function planReminders(): Promise<{
       const fireAt = endRef.getTime();
       if (isSkipped(key, item.start.getTime())) {
         recordSkipped(key, item, "post", fireAt);
-      } else if (fireAt > now && !isInQuietHours(new Date(fireAt), prefs)) {
+      } else if (fireAt > now && !quiet(new Date(fireAt))) {
         plannedReminders.set(key, {
           key,
           itemId: item.id,
@@ -551,8 +572,8 @@ export async function planReminders(): Promise<{
         // helper uses both so we preserve them with split clones.
         return {
           base: it,
-          skipPre: isSkipped(preKey, it.start.getTime()),
-          skipPost: isSkipped(postKey, it.start.getTime()),
+          skipPre: isSkipped(preKey, it.start.getTime()) || (!!adaptiveZone && quiet(new Date(it.start.getTime()-minutesBefore*60000))),
+          skipPost: isSkipped(postKey, it.start.getTime()) || (!!adaptiveZone && quiet(it.end??new Date(it.start.getTime()+1800000))),
         };
       });
       // Schedule pre-only and post-only batches independently using the
@@ -561,15 +582,15 @@ export async function planReminders(): Promise<{
       const baseNativePrefs = {
         preTaskEnabled: !!prefs.preTaskEnabled,
         postTaskEnabled: !!prefs.postTaskEnabled,
-        preTaskMinutes: prefs.preTaskMinutes ?? 15,
-        quietHoursEnabled: !!prefs.quietHoursEnabled,
+        preTaskMinutes: minutesBefore,
+        quietHoursEnabled: !adaptiveZone && !!prefs.quietHoursEnabled,
         quietHoursStart: prefs.quietHoursStart ?? "22:00",
         quietHoursEnd: prefs.quietHoursEnd ?? "08:00",
       };
       const native = await rescheduleNativeReminders(
         nativeItems
           .filter((n) => !(n.skipPre && n.skipPost))
-          .map((n) => n.base),
+          .map((n) => ({...n.base,privateTransition:!!adaptiveZone})),
         baseNativePrefs,
       );
       // Cancel any pre/post that the user individually skipped, since the
@@ -601,12 +622,13 @@ export async function planReminders(): Promise<{
       const fireAt = new Date(item.start.getTime() - minutesBefore * 60 * 1000);
       const delay = fireAt.getTime() - now;
       if (delay > 0 && !isSkipped(`pre:${item.id}`, item.start.getTime())) {
-        if (isInQuietHours(fireAt, prefs)) {
+        if (quiet(fireAt)) {
           skipped++;
         } else {
           const { id, name, start } = item;
           safeSetTimeout(() => {
-            void showPreTaskNotification(id, name, start);
+            if(adaptiveZone) void showLocalNotification("DW — Time to prepare", {body:"Save your next thought, prepare, and choose your next action in DW.",tag:"pre-task-"+id,data:{notificationType:"transition",url:"/"}});
+            else void showPreTaskNotification(id, name, start);
           }, delay);
           scheduled++;
         }
@@ -618,12 +640,13 @@ export async function planReminders(): Promise<{
       const endRef = item.end ?? new Date(item.start.getTime() + 30 * 60 * 1000);
       const delay = endRef.getTime() - now;
       if (delay > 0 && !isSkipped(`post:${item.id}`, item.start.getTime())) {
-        if (isInQuietHours(endRef, prefs)) {
+        if (quiet(endRef)) {
           skipped++;
         } else {
           const { id, name } = item;
           safeSetTimeout(() => {
-            void showPostTaskNotification(id, name);
+            if(adaptiveZone) void showLocalNotification("DW — Check in", {body:"Record what actually happened, adjust, or choose rest.",tag:"post-task-"+id,data:{notificationType:"transition",url:"/"}});
+            else void showPostTaskNotification(id, name);
           }, delay);
           scheduled++;
         }

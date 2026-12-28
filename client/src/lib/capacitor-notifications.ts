@@ -15,6 +15,7 @@ import type {
 } from "@capacitor/local-notifications";
 
 interface ScheduleableItem {
+  privateTransition?: boolean;
   id: string;
   name: string;
   start: Date;
@@ -158,10 +159,10 @@ export async function rescheduleNativeReminders(
           newIds.push(id);
           toSchedule.push({
             id,
-            title: `⏰ Coming Up: ${item.name}`,
-            body: `Scheduled for ${formatTime(item.start)}. Will you be doing this?`,
+            title: item.privateTransition ? "DW — Time to prepare" : `⏰ Coming Up: ${item.name}`,
+            body: item.privateTransition ? "Save your next thought, prepare, and choose your next action in DW." : `Scheduled for ${formatTime(item.start)}. Will you be doing this?`,
             schedule: { at: fireAt, allowWhileIdle: true },
-            extra: {
+            extra: item.privateTransition ? {notificationType:"transition",url:"/"} : {
               notificationType: "pre_task",
               taskId: item.id.startsWith("task:") ? item.id.slice(5) : null,
               calendarEventId: item.id.startsWith("event:") ? item.id.slice(6) : null,
@@ -183,10 +184,10 @@ export async function rescheduleNativeReminders(
           newIds.push(id);
           toSchedule.push({
             id,
-            title: `${item.name} - Time's Up!`,
-            body: "Did you complete this task?",
+            title: item.privateTransition ? "DW — Check in" : `${item.name} - Time's Up!`,
+            body: item.privateTransition ? "Record what actually happened, adjust, or choose rest." : "Did you complete this task?",
             schedule: { at: endRef, allowWhileIdle: true },
-            extra: {
+            extra: item.privateTransition ? {notificationType:"transition",url:"/"} : {
               notificationType: "post_task",
               taskId: item.id.startsWith("task:") ? item.id.slice(5) : null,
               calendarEventId: item.id.startsWith("event:") ? item.id.slice(6) : null,

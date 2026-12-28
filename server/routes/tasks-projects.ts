@@ -41,7 +41,7 @@ export function registerTasksProjectsRoutes(app: Express): void {
       const updated = await storage.updateTaskForUser(req.params.id, userId, updateData);
 
       // Bidirectional sync: propagate completion to a linked elevation plan action
-      if (updateData.isCompleted !== undefined && existing.blueprintActionId) {
+      if (typeof updateData.isCompleted === "boolean" && existing.blueprintActionId) {
         try {
           await storage.updateElevationPlanAction(existing.blueprintActionId, userId, {
             isCompleted: updateData.isCompleted,

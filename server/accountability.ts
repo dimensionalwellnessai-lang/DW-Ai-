@@ -208,7 +208,7 @@ async function incrementTasksCommitted(userId: string): Promise<void> {
   await db
     .update(accountabilityStats)
     .set({
-      tasksCommitted: stats.tasksCommitted + 1,
+      tasksCommitted: (stats.tasksCommitted ?? 0) + 1,
       updatedAt: new Date()
     })
     .where(eq(accountabilityStats.userId, userId));
@@ -230,7 +230,7 @@ async function updateStatsForCompletion(
 
   // Update counts based on status
   if (completionStatus === 'completed') {
-    updates.tasksCompleted = stats.tasksCompleted + 1;
+    updates.tasksCompleted = (stats.tasksCompleted ?? 0) + 1;
     updates.lastCompletedDate = new Date();
     
     // Update streak
@@ -247,8 +247,8 @@ async function updateStatsForCompletion(
         updates.currentStreak = stats.currentStreak;
       } else if (daysSince === 1) {
         // Consecutive day, increment streak
-        updates.currentStreak = stats.currentStreak + 1;
-        if (updates.currentStreak > stats.longestStreak) {
+        updates.currentStreak = (stats.currentStreak ?? 0) + 1;
+        if (updates.currentStreak > (stats.longestStreak ?? 0)) {
           updates.longestStreak = updates.currentStreak;
         }
       } else {
@@ -261,21 +261,21 @@ async function updateStatsForCompletion(
       updates.longestStreak = 1;
     }
   } else if (completionStatus === 'partial') {
-    updates.tasksPartial = stats.tasksPartial + 1;
+    updates.tasksPartial = (stats.tasksPartial ?? 0) + 1;
   } else if (completionStatus === 'skipped') {
-    updates.tasksSkipped = stats.tasksSkipped + 1;
+    updates.tasksSkipped = (stats.tasksSkipped ?? 0) + 1;
     // Skipped task resets streak
     updates.currentStreak = 0;
   }
 
   // Calculate follow-through rate
-  const totalTasks = (updates.tasksCompleted || stats.tasksCompleted) + 
-                     (updates.tasksPartial || stats.tasksPartial) + 
-                     (updates.tasksSkipped || stats.tasksSkipped);
+  const totalTasks = (updates.tasksCompleted ?? stats.tasksCompleted ?? 0) +
+                     (updates.tasksPartial ?? stats.tasksPartial ?? 0) +
+                     (updates.tasksSkipped ?? stats.tasksSkipped ?? 0);
   
   if (totalTasks > 0) {
-    const completed = updates.tasksCompleted || stats.tasksCompleted;
-    const partial = updates.tasksPartial || stats.tasksPartial;
+    const completed = updates.tasksCompleted ?? stats.tasksCompleted ?? 0;
+    const partial = updates.tasksPartial ?? stats.tasksPartial ?? 0;
     updates.followThroughRate = ((completed + partial * 0.5) / totalTasks) * 100;
   }
 
@@ -461,7 +461,7 @@ export async function getWeeklySynopsis(
   if (bestDays.length > 0) {
     patterns.push(`Most productive on ${bestDays.join(' and ')}`);
   }
-  if (stats && stats.currentStreak >= 3) {
+  if (stats && (stats.currentStreak ?? 0) >= 3) {
     patterns.push(`Building momentum with ${stats.currentStreak}-day streak`);
   }
 

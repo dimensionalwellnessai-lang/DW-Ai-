@@ -166,7 +166,7 @@ export function AccountabilityCheckIn() {
               </p>
 
               {/* Missed task count pill */}
-              {isMissed && activeStatus?.todayTaskCount > 0 && (
+              {isMissed && activeStatus && activeStatus.todayTaskCount > 0 && (
                 <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-muted/60 text-xs text-muted-foreground">
                   <CalendarCheck className="h-3.5 w-3.5 shrink-0" />
                   <span>{activeStatus.todayTaskCount} things were on your agenda — no judgment, just context.</span>

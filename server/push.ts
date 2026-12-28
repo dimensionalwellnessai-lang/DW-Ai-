@@ -31,7 +31,8 @@ import {
   type MonitoringAlert,
 } from "@shared/schema";
 import { sendOperatorAlertEmail } from "./email";
-import { collectOccurrences, inQuietHours, isTerminal, type TransitionStatus } from "../shared/transitions";
+import { reminderOccurrences, inQuietHours, type TransitionStatus } from "../shared/transitions";
+import { isCycleTaskMirror } from "@shared/operating-cycle";
 
 const VAPID_ROW_ID = "default";
 const SCHEDULER_INTERVAL_MS = 60 * 1000;
@@ -391,7 +392,8 @@ interface ReminderPayload {
     | "relationship_nudge"
     | "guide_checkin"
     | "challenge_reminder"
-    | "plaid_reconnect";
+    | "plaid_reconnect"
+    | "operating_cycle";
   url?: string;
   // Required for pre/post-task reminders so the service worker can post the
   // quick-reply back to the app; optional for other notification types that
@@ -918,12 +920,10 @@ async function buildRemindersForUser(
 
   const items: Item[] = [];
   if (transitionZone) {
-    for (const occurrence of collectOccurrences(userTasks, userEvents).items) {
-      const status = transitionRecords.get(occurrence.key);
-      if (status && isTerminal(status)) continue;
+    for (const occurrence of reminderOccurrences(userTasks, userEvents, transitionRecords)) {
       items.push({
-        id: occurrence.kind + ":" + occurrence.sourceId,
-        kind: occurrence.kind,
+        id: occurrence.reminderTaskId ? "task:" + occurrence.reminderTaskId : occurrence.kind + ":" + occurrence.sourceId,
+        kind: occurrence.reminderTaskId ? "task" : occurrence.kind,
         name: occurrence.title,
         start: new Date(occurrence.start),
         end: occurrence.end ? new Date(occurrence.end) : null,
@@ -944,6 +944,7 @@ async function buildRemindersForUser(
     });
   }
   for (const ev of userEvents) {
+    if (isCycleTaskMirror(ev)) continue; // the task owns reminders, including completion cancellation
     const start = toDate(ev.startTime);
     if (!start) continue;
     if (start < startOfDay || start >= endOfDay) continue;

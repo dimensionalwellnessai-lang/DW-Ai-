@@ -336,7 +336,7 @@ export function buildExploreIntelligenceFeed(input: ExploreIntelligenceBuildInpu
 
   const mostRelevant = pickUnique(strongPool, quotas.strong, used);
   const fromInterests = pickUnique(adjacentPool, quotas.adjacent, used);
-  let worldTalkingPool = pickUnique(timelyPool, quotas.timely, used);
+  let worldTalkingPool: ExploreIntelligenceCard[] = pickUnique(timelyPool, quotas.timely, used);
   if (worldTalkingPool.length === 0) {
     worldTalkingPool = pickUnique([...strongPool, ...adjacentPool], quotas.timely, used);
   }
@@ -346,7 +346,7 @@ export function buildExploreIntelligenceFeed(input: ExploreIntelligenceBuildInpu
   }));
   const somethingNew = pickUnique(discoveryPool, quotas.discovery, used);
 
-  const continueExploring = input.savedContent.slice(0, 4).map((item, index) => ({
+  const continueExploring: ExploreIntelligenceCard[] = input.savedContent.slice(0, 4).map((item, index) => ({
     id: `continue-${item.id || index}`,
     type: item.contentType === "video" ? "video" : "article",
     bucket: "for_you" as const,
@@ -366,7 +366,7 @@ export function buildExploreIntelligenceFeed(input: ExploreIntelligenceBuildInpu
     explainConnection: "Directly based on your prior save action.",
   }));
 
-  const connections = [...mostRelevant.slice(0, 1), ...fromInterests.slice(0, 2)].map((card, index) => ({
+  const connections: ExploreIntelligenceCard[] = [...mostRelevant.slice(0, 1), ...fromInterests.slice(0, 2)].map((card, index) => ({
     ...card,
     id: `${card.id}-connection-${index}`,
     recommendationClass: "adjacent" as const,
@@ -384,7 +384,7 @@ export function buildExploreIntelligenceFeed(input: ExploreIntelligenceBuildInpu
   const happeningNear = createLocalCards(input.interests);
   const browseTopics = createTopicCards(input.goals, input.interests);
 
-  const sections: ExploreSection[] = [
+  const sections = ([
     { key: "continue_exploring", title: "Continue Exploring", cards: continueExploring },
     { key: "most_relevant", title: "Most Relevant to You Now", cards: mostRelevant },
     { key: "from_interests", title: "From Your Interests", cards: fromInterests },
@@ -393,7 +393,7 @@ export function buildExploreIntelligenceFeed(input: ExploreIntelligenceBuildInpu
     { key: "world_talking", title: "What the World Is Talking About", cards: worldTalking },
     { key: "happening_near", title: "Happening Near You", cards: happeningNear },
     { key: "browse_topics", title: "Browse All Topics", cards: browseTopics },
-  ].filter((section) => section.cards.length > 0);
+  ] satisfies ExploreSection[]).filter((section) => section.cards.length > 0);
 
   const cards = sections.flatMap((section) => section.cards);
 

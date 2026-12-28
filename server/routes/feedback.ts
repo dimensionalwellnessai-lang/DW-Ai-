@@ -92,20 +92,20 @@ export function registerFeedbackRoutes(app: Express): void {
       }
     }
 
-    sendSupportReportEmail(
-      userEmail,
-      userId,
-      description,
-      reportType,
-      includeTechDetails,
-      includeConversation,
-      includeContext,
-      includeTechDetails ? (techDetails ?? null) : null,
-      includeConversation ? (conversationSummary ?? null) : null,
-      includeContext ? (contextSummary ?? null) : null
-    ).catch((err) => {
-      console.error("Failed to send support report email:", err);
-    });
+    try {
+      const sent = await sendSupportReportEmail({
+        category: reportType,
+        description,
+        createdAt: new Date().toISOString(),
+        technicalDetails: includeTechDetails ? { ...(techDetails ?? {}), ...(userId ? { userId, userEmail } : {}) } : undefined,
+        conversationSnippet: includeConversation && conversationSummary ? { lastUserMessage: conversationSummary } : undefined,
+        recentContext: includeContext && contextSummary ? { summary: contextSummary } : undefined,
+      });
+      if (!sent) return res.status(502).json({ error: "Support report could not be delivered." });
+    } catch (error) {
+      console.error("Failed to send support report email:", error);
+      return res.status(502).json({ error: "Support report could not be delivered." });
+    }
 
     res.json({ success: true });
   });
