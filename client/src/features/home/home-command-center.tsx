@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { ownerStorageKey } from "@/lib/onboarding";
 import { LifeShortcuts } from "./components/LifeShortcuts";
 import { TransformationEntry } from "@/components/transformation-entry";
 import { AdaptiveTransitionCard } from "@/components/adaptive-transition-card";
@@ -50,17 +52,17 @@ import type { OnboardingIntent, OnboardingReasonId, PriorityAssignment } from "@
 const LS_VOICE_ONBOARDING_COMPLETED = "dw_voice_onboarding_completed";
 const LS_VOICE_ONBOARDING_SKIPPED = "dw_voice_onboarding_skipped";
 
-function isConversationalOnboardingDone(): boolean {
+function isConversationalOnboardingDone(owner?: string): boolean {
   try {
-    return localStorage.getItem(LS_VOICE_ONBOARDING_COMPLETED) === "true";
+    return localStorage.getItem(ownerStorageKey(LS_VOICE_ONBOARDING_COMPLETED,owner)) === "true";
   } catch {
     return false;
   }
 }
 
-function isConversationalOnboardingSkipped(): boolean {
+function isConversationalOnboardingSkipped(owner?: string): boolean {
   try {
-    return localStorage.getItem(LS_VOICE_ONBOARDING_SKIPPED) === "true";
+    return localStorage.getItem(ownerStorageKey(LS_VOICE_ONBOARDING_SKIPPED,owner)) === "true";
   } catch {
     return false;
   }
@@ -79,17 +81,17 @@ function todayDateKey(): string {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
-function isFinishSetupDismissedToday(): boolean {
+function isFinishSetupDismissedToday(owner?: string): boolean {
   try {
-    return localStorage.getItem(LS_FINISH_SETUP_DISMISSED_PREFIX + todayDateKey()) === "1";
+    return localStorage.getItem(ownerStorageKey(LS_FINISH_SETUP_DISMISSED_PREFIX + todayDateKey(),owner)) === "1";
   } catch {
     return false;
   }
 }
 
-function isLifeRefreshSnoozed(): boolean {
+function isLifeRefreshSnoozed(owner?: string): boolean {
   try {
-    const raw = localStorage.getItem(LS_LIFE_REFRESH_DISMISSED_AT);
+    const raw = localStorage.getItem(ownerStorageKey(LS_LIFE_REFRESH_DISMISSED_AT,owner));
     if (!raw) return false;
     const ts = Number(raw);
     if (!Number.isFinite(ts)) return false;
@@ -162,6 +164,9 @@ function truncateDirection(value: string | null | undefined): string | null {
 }
 
 export default function HomeCommandCenter() {
+  const { user } = useAuth();
+  const done = !!user?.onboardingCompleted || isConversationalOnboardingDone(user?.id);
+  const skipped = isConversationalOnboardingSkipped(user?.id);
   usePageMeta("Dashboard", "Your command center with adaptive guidance from DW.");
   const summary = useHomeSummary();
   const [, navigate] = useLocation();
@@ -219,10 +224,10 @@ export default function HomeCommandCenter() {
   });
   const weekStats = triggersQ.data?.week;
 
-  const showOnboardingCard = !isConversationalOnboardingDone() && !isConversationalOnboardingSkipped() && !isE2ETestMode();
+  const showOnboardingCard = !done && !skipped && !isE2ETestMode();
 
-  const [finishSetupDismissed, setFinishSetupDismissed] = useState(() => isFinishSetupDismissedToday());
-  const [lifeRefreshDismissed, setLifeRefreshDismissed] = useState(() => isLifeRefreshSnoozed());
+  const [finishSetupDismissed, setFinishSetupDismissed] = useState(() => isFinishSetupDismissedToday(user?.id));
+  const [lifeRefreshDismissed, setLifeRefreshDismissed] = useState(() => isLifeRefreshSnoozed(user?.id));
 
   const onboardingProfileQ = useQuery<{
     profile: {
@@ -276,8 +281,8 @@ export default function HomeCommandCenter() {
 
   const showFinishSetupCard =
     !isE2ETestMode() &&
-    isConversationalOnboardingSkipped() &&
-    !isConversationalOnboardingDone() &&
+    skipped &&
+    !done &&
     !finishSetupDismissed;
 
   const profileIsStale = (() => {
@@ -292,7 +297,7 @@ export default function HomeCommandCenter() {
 
   const handleDismissFinishSetup = () => {
     try {
-      localStorage.setItem(LS_FINISH_SETUP_DISMISSED_PREFIX + todayDateKey(), "1");
+      localStorage.setItem(ownerStorageKey(LS_FINISH_SETUP_DISMISSED_PREFIX + todayDateKey(),user?.id), "1");
     } catch {
       // Ignore storage errors
     }
@@ -301,7 +306,7 @@ export default function HomeCommandCenter() {
 
   const handleDismissLifeRefresh = () => {
     try {
-      localStorage.setItem(LS_LIFE_REFRESH_DISMISSED_AT, String(Date.now()));
+      localStorage.setItem(ownerStorageKey(LS_LIFE_REFRESH_DISMISSED_AT,user?.id), String(Date.now()));
     } catch {
       // Ignore storage errors
     }
@@ -312,7 +317,7 @@ export default function HomeCommandCenter() {
   const [dismissedPromptId, setDismissedPromptId] = useState<string | null>(null);
   const progressivePromptQ = useQuery<{ prompt: ProgressivePrompt | null }>({
     queryKey: ["/api/onboarding/next-prompt"],
-    enabled: isConversationalOnboardingDone() && !isE2ETestMode(),
+    enabled: done && !isE2ETestMode(),
     staleTime: 5 * 60 * 1000,
   });
   const fetchedPrompt = progressivePromptQ.data?.prompt ?? null;

@@ -4,6 +4,7 @@ import { saveEnhancedOnboarding, isEnhancedOnboardingComplete } from "@/lib/gues
 import { trackEvent, EVENTS, markActivated } from "@/lib/analytics";
 import { useState, useLayoutEffect } from "react";
 import { apiRequest } from "@/lib/queryClient";
+import { markOnboardingComplete } from "@/lib/onboarding";
 import { useAuth } from "@/hooks/use-auth";
 import { loadBirthDataFor } from "@/lib/birth-data-storage";
 import { persistBirthData } from "@/lib/birth-data-sync";
@@ -200,14 +201,14 @@ export default function EnhancedOnboardingPage() {
     });
 
     localStorage.setItem("dw:isReturning", "1");
-    localStorage.setItem("dw_onboarding_completed", "1");
+    markOnboardingComplete(user?.id);
     setLocation("/");
   };
 
   const handleSkip = () => {
     saveEnhancedOnboarding({ completedAt: Date.now() });
     localStorage.setItem("dw:onboarding_skipped", "true");
-    localStorage.setItem("dw_onboarding_completed", "1");
+    markOnboardingComplete(user?.id);
     setLocation("/");
   };
 

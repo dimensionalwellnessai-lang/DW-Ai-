@@ -21,7 +21,11 @@ vi.mock("wouter", () => ({
   useLocation: () => ["/voice-onboarding", hoisted.setLocation],
 }));
 
-vi.mock("@/lib/onboarding", () => ({
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ user: { id: "test-owner" } }),
+}));
+vi.mock("@/lib/onboarding", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/onboarding")>()),
   markOnboardingComplete: hoisted.markOnboardingComplete,
 }));
 
@@ -154,7 +158,7 @@ describe("voice onboarding flow updates", () => {
     fireEvent.click(screen.getByTestId("button-accept-suggestions"));
 
     await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/command-center"));
-    expect(hoisted.markOnboardingComplete).toHaveBeenCalled();
+    expect(hoisted.markOnboardingComplete).toHaveBeenCalledWith("test-owner");
   });
 
   it("lands on Today when suggestions are deferred", async () => {
@@ -197,7 +201,7 @@ describe("voice onboarding flow updates", () => {
     fireEvent.click(screen.getByTestId("button-defer-all"));
 
     await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/command-center"));
-    expect(hoisted.markOnboardingComplete).toHaveBeenCalled();
+    expect(hoisted.markOnboardingComplete).toHaveBeenCalledWith("test-owner");
   });
 
   it("renders recommendation explanations in the v2 prioritization summary", async () => {

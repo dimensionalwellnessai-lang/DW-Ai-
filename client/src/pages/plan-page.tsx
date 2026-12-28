@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { isOnboardingComplete } from "@/lib/onboarding";
 import { useState, useEffect } from "react";
 import { useLocation, Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -80,6 +82,7 @@ function generatePlanFromLibrary(switchId: SwitchId, timeBand: TimeBand): PlanIt
 }
 
 export default function PlanPage() {
+  const { user } = useAuth();
   usePageMeta("Weekly Plan", "View and manage your weekly wellness plan.");
   const [, navigate] = useLocation();
   const [plan, setPlan] = useState<PlanItem[]>(getWeeklyPlan);
@@ -88,9 +91,9 @@ export default function PlanPage() {
 
   useEffect(() => {
     const intakeComplete = localStorage.getItem("dw_intake_complete");
-    const onboardingComplete = localStorage.getItem("dw_onboarding_completed");
+    const onboardingComplete = user?.onboardingCompleted || isOnboardingComplete(user?.id);
     setHasIntake(!!intakeComplete || !!onboardingComplete);
-  }, []);
+  }, [user?.id,user?.onboardingCompleted]);
 
   const recommendation = deriveRecommendedSwitch(signals);
   const mode = deriveMode(signals);

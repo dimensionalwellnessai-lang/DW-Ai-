@@ -138,7 +138,7 @@ test.describe("Pillar DW conversation panel", () => {
       try {
         await applyAuth(context, user);
         const page = await context.newPage();
-        await setOnboardingCompleted(page);
+        await setOnboardingCompleted(page, user.userId);
 
         await page.goto(`/life-system/pillar/${PILLAR_ID}`, {
           waitUntil: "domcontentloaded",
@@ -289,7 +289,7 @@ test.describe("Pillar DW conversation panel", () => {
       try {
         await applyAuth(context, user);
         const page = await context.newPage();
-        await setOnboardingCompleted(page);
+        await setOnboardingCompleted(page, user.userId);
 
         // The AccountabilityCheckIn dialog auto-opens 1.8s after mount
         // when the server reports needsCheckIn=true. Its overlay would

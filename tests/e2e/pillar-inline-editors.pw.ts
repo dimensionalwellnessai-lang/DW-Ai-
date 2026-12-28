@@ -42,7 +42,7 @@ test.describe("Pillar inline editors", () => {
       try {
         await applyAuth(context, user);
         const page = await context.newPage();
-        await setOnboardingCompleted(page);
+        await setOnboardingCompleted(page, user.userId);
 
         await page.goto(`/life-system/pillar/${PILLAR_ID}`, {
           waitUntil: "domcontentloaded",
@@ -164,7 +164,7 @@ test.describe("Pillar inline editors", () => {
       try {
         await applyAuth(context, user);
         const page = await context.newPage();
-        await setOnboardingCompleted(page);
+        await setOnboardingCompleted(page, user.userId);
 
         await page.goto(`/life-system/pillar/${PILLAR_ID}`, {
           waitUntil: "domcontentloaded",

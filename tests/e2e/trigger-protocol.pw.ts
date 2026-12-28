@@ -43,7 +43,7 @@ test.describe("Trigger Protocol", () => {
       try {
         await applyAuth(context, user);
         const page = await context.newPage();
-        await setOnboardingCompleted(page);
+        await setOnboardingCompleted(page, user.userId);
 
         // The AccountabilityCheckIn dialog auto-opens 1.8s after mount when
         // the server reports needsCheckIn=true (e.g. "missed_morning" if the

@@ -1,6 +1,6 @@
 import { TogetherHost } from "@/components/together";
 import { useState, useEffect, lazy, Suspense, Component, type ErrorInfo, type ReactNode } from "react";
-import { Switch, Route, useLocation, Redirect } from "wouter";
+import { Switch, Route, useLocation, useSearch, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -25,6 +25,8 @@ import {
   getOnboardingRoute,
   getOnboardingRouteVersion,
   getHomeDestination,
+  lastRouteStorageKey,
+  isSetupSurface,
 } from "@/lib/onboarding";
 import { computeLifecycleState } from "@/lib/lifecycle";
 import { InteractiveTourProvider, useInteractiveTour } from "@/components/interactive-tour-context";
@@ -246,7 +248,7 @@ function wasSetupSkipped(): boolean {
 function FirstRunGuard({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const { user, isLoading } = useAuth();
-  const setupComplete = !!user?.onboardingCompleted || isOnboardingComplete();
+  const setupComplete = !!user?.onboardingCompleted || isOnboardingComplete(user?.id);
 
   // Explicit auth routes must be reachable on a fresh device, before setup.
   if (["/login", "/reset-password", "/privacy-terms", "/support/report"].includes(location)) {
@@ -302,14 +304,13 @@ function FirstRunGuard({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-const LAST_ROUTE_KEY = "dw:lastRoute";
 
 // Routes that should never be restored as the startup destination
 const EXCLUDED_RESTORE_ROUTES = ["/cosmic", "/astrology"];
 
-function getLastRoute(): string | null {
+function getLastRoute(owner?: string): string | null {
   try {
-    const v = localStorage.getItem(LAST_ROUTE_KEY);
+    const v = localStorage.getItem(lastRouteStorageKey(owner));
     if (!v || v === "/") return null;
     const path = v.split(/[?#]/, 1)[0];
     if (AUTH_ONBOARDING_PAGES.some((p) => path === p || path.startsWith(p + "/"))) return null;
@@ -324,7 +325,7 @@ function HomeRedirect() {
   const { user, isLoading } = useAuth();
   if (isLoading) return <PageLoadingFallback />;
 
-  if (!user?.onboardingCompleted && !isOnboardingComplete()) {
+  if (!user?.onboardingCompleted && !isOnboardingComplete(user?.id)) {
     const selectedVersion = getOnboardingRouteVersion(
       user?.onboardingVersion ?? null,
       isFeatureEnabled("onboarding_v2_enabled"),
@@ -352,7 +353,7 @@ function HomeRedirect() {
     }
   }
 
-  const last = getLastRoute();
+  const last = getLastRoute(user?.id);
   return <Redirect to={getHomeDestination(last, !!user)} />;
 }
 
@@ -563,9 +564,12 @@ function DemoModeBanner({ onExit }: { onExit: () => void }) {
 function AppContent() {
   const [location, setLocation] = useLocation();
   const [demoActive, setDemoActive] = useState(() => isDemoMode());
-  const showBottomNav = !AUTH_ONBOARDING_PAGES.some(path => location.startsWith(path));
+  const search = useSearch();
+  const isSetupPage = isSetupSurface(location);
   const { isOpen, completeTour, skipTour, startTourIfPending } = useInteractiveTour();
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
+  const mainExperience = !authLoading && !isSetupPage && (!!user?.onboardingCompleted || isOnboardingComplete(user?.id));
+  const showBottomNav = mainExperience;
   const [usernameModalOpen, setUsernameModalOpen] = useState(false);
 
   // Initialize deep link service and connect it to wouter navigation
@@ -586,18 +590,18 @@ function AppContent() {
 
   // Trigger DW daily affirmation once per session
   useEffect(() => {
-    if (!user) return;
-    const key = "dw_daily_affirmation_" + new Date().toISOString().split("T")[0];
+    if (!user || !mainExperience) return;
+    const key = "dw_daily_affirmation_" + user.id + "_" + new Date().toISOString().split("T")[0];
     if (sessionStorage.getItem(key)) return;
     sessionStorage.setItem(key, "1");
     apiRequest("POST", "/api/notifications/dw-daily").catch(() => {});
-  }, [user]);
+  }, [user, mainExperience]);
 
   // Start the accountability reminder scheduler for signed-in users.
   // Plans pre-task and post-task local notifications for today's tasks and
   // calendar events, respecting the user's quiet hours and preferences.
   useEffect(() => {
-    if (!user) return;
+    if (!user || !mainExperience) return;
     let cancelled = false;
     let stop: (() => void) | undefined;
     void import("@/lib/accountability-scheduler").then((m) => {
@@ -608,7 +612,7 @@ function AppContent() {
       cancelled = true;
       if (stop) stop();
     };
-  }, [user]);
+  }, [user, mainExperience]);
 
   // Prompt username setup for logged-in users without a username
   // Show when they navigate to social-facing pages
@@ -644,10 +648,10 @@ function AppContent() {
     // auth-gated) access for core features, so isOnboardingComplete() is the
     // correct gate here — both authenticated and guest users who finished
     // onboarding should benefit from route restoration.
-    if (!isAuthPage && location !== "/" && (user?.onboardingCompleted || isOnboardingComplete())) {
-      try { localStorage.setItem(LAST_ROUTE_KEY, location); } catch { /* ignore */ }
+    if (!isAuthPage && location !== "/" && !authLoading && (user?.onboardingCompleted || isOnboardingComplete(user?.id))) {
+      try { localStorage.setItem(lastRouteStorageKey(user?.id), location + (search ? "?" + search : "")); } catch { /* ignore */ }
     }
-  }, [location, user?.onboardingCompleted]);
+  }, [location, search, user?.id, user?.onboardingCompleted, authLoading]);
 
   // Start interactive tour only when the user first arrives at home after onboarding
   useEffect(() => {
@@ -669,11 +673,11 @@ function AppContent() {
       <Toaster />
       <TutorialOverlay />
       <SyncTray />
-      <FloatingAIWidget />
-      {user && !demoActive && <TogetherHost key={user.id} owner={user.id}/>}
-      <ReminderBanner />
-      <WhatsNewModal />
-      <AccountabilityCheckIn />
+      {mainExperience && <FloatingAIWidget />}
+      {mainExperience && user && !demoActive && <TogetherHost key={user.id} owner={user.id}/>}
+      {mainExperience && <ReminderBanner />}
+      {mainExperience && (user?.onboardingCompleted || !user) && <WhatsNewModal />}
+      {mainExperience && user && !demoActive && <AccountabilityCheckIn key={user.id} />}
       <UsernameSetupModal
         open={usernameModalOpen}
         onClose={() => setUsernameModalOpen(false)}
@@ -702,20 +706,12 @@ function AppContent() {
 }
 
 function App() {
-  const { showSplash, wasInactivityTimeout, handleSplashComplete } = useSplashScreen();
+  const { showSplash, handleSplashComplete } = useSplashScreen();
   const [termsAccepted, setTermsAccepted] = useState(hasAcceptedTerms);
 
   useEffect(() => {
     trackNewDayOpen();
   }, []);
-
-  const onSplashComplete = () => {
-    if (wasInactivityTimeout) {
-      try { localStorage.removeItem(LAST_ROUTE_KEY); } catch {}
-      window.history.replaceState(null, "", "/");
-    }
-    handleSplashComplete();
-  };
 
   const needsTerms = !showSplash && !termsAccepted;
   const showApp = !showSplash && termsAccepted;
@@ -726,7 +722,7 @@ function App() {
         <TooltipProvider>
           <InteractiveTourProvider>
             <TutorialProvider>
-              {showSplash && <SplashScreen onComplete={onSplashComplete} />}
+              {showSplash && <SplashScreen onComplete={handleSplashComplete} />}
               {needsTerms && (
                 <FirstTimeAgreement onAccept={() => setTermsAccepted(true)} />
               )}

@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { onboardingStorageKey, ownerStorageKey } from "@/lib/onboarding";
 import { useState } from "react";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -113,6 +115,7 @@ const LABS_FLAGS: LabsFlagConfig[] = [
 ];
 
 export function SettingsPage() {
+  const { user } = useAuth();
   usePageMeta("Settings", "Customize your DW.ai preferences and account settings.");
   useTutorialStart("settings", 1000);
   const { resetAllTutorials } = useTutorial();
@@ -169,9 +172,9 @@ export function SettingsPage() {
       setShowRedoOnboardingDialog(false);
       // Clear local onboarding flags so the onboarding flow runs again.
       try {
-        localStorage.removeItem("dw_onboarding_completed");
-        localStorage.removeItem("dw_voice_onboarding_completed");
-        localStorage.removeItem("dw_voice_onboarding_skipped");
+        localStorage.removeItem(onboardingStorageKey(user?.id));
+        localStorage.removeItem(ownerStorageKey("dw_voice_onboarding_completed", user?.id));
+        localStorage.removeItem(ownerStorageKey("dw_voice_onboarding_skipped", user?.id));
         const guestData = localStorage.getItem("dw_guest_data");
         if (guestData) {
           const parsed = JSON.parse(guestData);

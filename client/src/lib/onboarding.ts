@@ -25,9 +25,18 @@ function isProfileSetupComplete(): boolean {
  * or the guest quick-setup flow).  This is the single source of truth used by
  * routing guards, the avatar overlay, and last-route persistence.
  */
-export function isOnboardingComplete(): boolean {
-  if (localStorage.getItem("dw_onboarding_completed") === "1") return true;
-  return isProfileSetupComplete();
+export const ownerStorageKey = (key: string, ownerId?: string | null) => ownerId ? `${key}:${ownerId}` : key;
+export const onboardingStorageKey = (ownerId?: string | null) =>
+  ownerId ? `dw_onboarding_completed:${ownerId}` : "dw_onboarding_completed";
+export const lastRouteStorageKey = (ownerId?: string | null) =>
+  ownerId ? `dw:lastRoute:${ownerId}` : "dw:lastRoute";
+
+export function isOnboardingComplete(ownerId?: string | null): boolean {
+  try {
+    if (localStorage.getItem(onboardingStorageKey(ownerId)) === "1") return true;
+  } catch {}
+  // A guest's quick setup is not evidence of another account's setup.
+  return !ownerId && isProfileSetupComplete();
 }
 
 /**
@@ -36,9 +45,9 @@ export function isOnboardingComplete(): boolean {
  * of an onboarding screen (skip, finish, accept/defer suggestions) before
  * navigating into the app, otherwise the user is bounced straight back.
  */
-export function markOnboardingComplete(): void {
+export function markOnboardingComplete(ownerId?: string | null): void {
   try {
-    localStorage.setItem("dw_onboarding_completed", "1");
+    localStorage.setItem(onboardingStorageKey(ownerId), "1");
   } catch {
     // Ignore storage errors to avoid blocking navigation
   }
@@ -94,3 +103,7 @@ export const AUTH_ONBOARDING_PAGES: readonly string[] = [
   "/upgrade",
   "/404",
 ];
+
+export function isSetupSurface(location: string): boolean {
+  return AUTH_ONBOARDING_PAGES.some(path => location === path || location.startsWith(path + "/") || location.startsWith(path + "?"));
+}

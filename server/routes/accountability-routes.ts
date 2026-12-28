@@ -518,7 +518,12 @@ export function registerAccountabilityRoutes(app: Express): void {
       // Determine scenario
       // "needsCheckIn" = should show the modal now
       // "missedCheckIn" = they had a chance yesterday and didn't do it
-      const missedYesterday = !yesterdayCheckIn;
+      // A new account cannot have missed a reflection before it existed.
+      // Without trustworthy account history, do not infer a missed day.
+      const account = await storage.getUser(userId);
+      const firstDay = account?.onboardingCompletedAt ?? account?.createdAt;
+      const firstDate = firstDay ? new Date(firstDay).toISOString().split("T")[0] : null;
+      const missedYesterday = !!firstDate && firstDate <= yesterday && !yesterdayCheckIn;
 
       let needsCheckIn = false;
       let timeContext = "none";
@@ -550,9 +555,7 @@ export function registerAccountabilityRoutes(app: Express): void {
           needsCheckIn = true;
           timeContext = "missed_morning";
           contextTitle = "Yesterday slipped by";
-          contextBody = todayTaskCount > 0
-            ? `You had ${todayTaskCount} things on the agenda — before today starts, want to close out yesterday?`
-            : "Before today begins, want to close out yesterday with DW?";
+          contextBody = "Before today begins, want to reflect on yesterday with DW?";
           showMissedCount = true;
         } else if (isMorning && missedYesterday) {
           // Morning, missed yesterday

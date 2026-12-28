@@ -24,7 +24,7 @@ node --input-type=commonjs -e '
  const {Client}=require("pg"),fs=require("fs");const c=new Client({connectionString:process.env.DATABASE_URL});(async()=>{await c.connect();for(let pass=0;pass<2;pass++)for(const f of fs.readdirSync("migrations").sort().filter(f=>/^0049_|^0050_|^0051_|^0052_|^0053_/.test(f)))await c.query(fs.readFileSync("migrations/"+f,"utf8"));await c.end()})().catch(e=>{console.error(e.message);process.exit(1)})
 '
 npm run check
-node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1
+node_modules/.bin/vitest run --maxWorkers="${DWAI_TEST_WORKERS:-1}" --minWorkers=1
 node --test scripts/test-adaptive-transitions.cjs scripts/test-transformation.cjs
 node --import tsx script/build.ts
 # Exercise the compiled server, not an Express test-auth stub. A sterile
@@ -55,6 +55,11 @@ for _ in $(seq 1 60); do
 done
 test "$ready" = 1 || { echo "Compiled server did not become ready."; exit 1; }
 DWAI_HTTP_ORIGIN="$HTTP_ORIGIN" node scripts/verify-dwai-http.mjs
+if [[ "${DWAI_BROWSER_ACCEPTANCE:-0}" = "1" ]]; then
+  DWAI_HTTP_ORIGIN="http://localhost:$HTTP_PORT" node scripts/verify-dwai-browser.mjs
+else
+  echo "Browser UAT not requested. Set DWAI_BROWSER_ACCEPTANCE=1 with a locally provisioned Chromium."
+fi
 cleanup_http
 trap - EXIT
 echo "LOCAL RELEASE GATES PASSED. No production, live vendor, device or deployment verification is implied."

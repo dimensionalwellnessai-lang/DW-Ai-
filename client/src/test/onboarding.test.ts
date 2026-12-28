@@ -5,6 +5,9 @@ import {
   getOnboardingRouteVersion,
   isOnboardingComplete,
   markOnboardingComplete,
+  lastRouteStorageKey,
+  ownerStorageKey,
+  isSetupSurface,
 } from "../lib/onboarding";
 
 describe("onboarding completion helpers", () => {
@@ -32,6 +35,25 @@ describe("onboarding completion helpers", () => {
       JSON.stringify({ profileSetup: { completedAt: Date.now() } }),
     );
     expect(isOnboardingComplete()).toBe(true);
+  });
+
+  it("isolates completion and saved routes between authenticated owners and guests", () => {
+    markOnboardingComplete();
+    localStorage.setItem("dw_guest_data", JSON.stringify({ profileSetup: { completedAt: 1 } }));
+    expect(isOnboardingComplete("owner-a")).toBe(false);
+    markOnboardingComplete("owner-a");
+    expect(isOnboardingComplete("owner-a")).toBe(true);
+    expect(isOnboardingComplete("owner-b")).toBe(false);
+    expect(lastRouteStorageKey("owner-a")).not.toBe(lastRouteStorageKey("owner-b"));
+    expect(lastRouteStorageKey("owner-a")).not.toBe(lastRouteStorageKey());
+    expect(ownerStorageKey("dismiss", "owner-a")).not.toBe(ownerStorageKey("dismiss", "owner-b"));
+  });
+
+  it("recognizes setup pages and does not match unrelated routes", () => {
+    expect(isSetupSurface("/voice-onboarding?v=2")).toBe(true);
+    expect(isSetupSurface("/account/delete")).toBe(true);
+    expect(isSetupSurface("/command-center")).toBe(false);
+    expect(isSetupSurface("/login-history")).toBe(false);
   });
 
   it("opens the life headquarters for a new signed-in user, preserving returning and guest routes", () => {

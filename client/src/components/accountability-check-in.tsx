@@ -63,7 +63,7 @@ export function AccountabilityCheckIn() {
   const [activeStatus, setActiveStatus] = useState<CheckInStatus | null>(null);
 
   const { data: status } = useQuery<CheckInStatus>({
-    queryKey: ["/api/accountability/check-in-status"],
+    queryKey: ["/api/accountability/check-in-status", user?.id],
     enabled: !!user,
     refetchInterval: 300000, // recheck every 5 min
   });
@@ -74,7 +74,7 @@ export function AccountabilityCheckIn() {
 
     // Check dismiss suppression: keyed by timeContext so different contexts
     // can re-prompt even if same day
-    const dismissKey = DISMISSED_KEY_PREFIX + status.timeContext;
+    const dismissKey = DISMISSED_KEY_PREFIX + user.id + ":" + status.timeContext;
     const dismissedUntil = localStorage.getItem(dismissKey);
     if (dismissedUntil && Date.now() < parseInt(dismissedUntil, 10)) return;
 
@@ -84,13 +84,13 @@ export function AccountabilityCheckIn() {
   }, [status, user]);
 
   const submitMutation = useMutation({
-    mutationFn: () =>
-      apiRequest("POST", "/api/accountability/evening-check-in", {
+    mutationFn: async () =>
+      (await apiRequest("POST", "/api/accountability/evening-check-in", {
         userNotes: notes,
         energyScore: energy,
         timeContext: activeStatus?.timeContext,
         missedTaskCount: activeStatus?.todayTaskCount,
-      }),
+      })).json(),
     onSuccess: async (data: any) => {
       setDwResponse(data?.dwAnalysis || "Thanks for checking in. Every day you show up counts.");
       setSubmitted(true);
@@ -106,7 +106,7 @@ export function AccountabilityCheckIn() {
     if (!activeStatus) return;
     const hours = getDismissDurationHours(activeStatus.timeContext);
     const until = Date.now() + hours * 60 * 60 * 1000;
-    localStorage.setItem(DISMISSED_KEY_PREFIX + activeStatus.timeContext, String(until));
+    localStorage.setItem(DISMISSED_KEY_PREFIX + user?.id + ":" + activeStatus.timeContext, String(until));
     setOpen(false);
   }
 

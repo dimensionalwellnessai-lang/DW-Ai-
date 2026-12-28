@@ -25,7 +25,8 @@ import { VOICE_SCRIPTS } from "@/config/voiceScripts";
 import { OnboardingValuePreview } from "@/components/onboarding-value-preview";
 import { isFeatureEnabled } from "@/config/featureFlags";
 import { usePageMeta } from "@/hooks/use-page-meta";
-import { markOnboardingComplete } from "@/lib/onboarding";
+import { useAuth } from "@/hooks/use-auth";
+import { markOnboardingComplete, ownerStorageKey } from "@/lib/onboarding";
 import { EVENTS, trackEvent } from "@/lib/analytics";
 import {
   ONBOARDING_INTENTS,
@@ -1057,6 +1058,7 @@ function PrioritizationPanel({ draft, onChange, disabled }: PrioritizationPanelP
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function VoiceOnboardingPage() {
+  const { user } = useAuth();
   usePageMeta("Voice Onboarding", "Set up your voice-guided onboarding.");
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -1460,11 +1462,11 @@ export default function VoiceOnboardingPage() {
   // ── Skip to app (persist skip flag so entry point isn't shown repeatedly) ──
   const handleSkip = () => {
     try {
-      localStorage.setItem(LS_VOICE_ONBOARDING_SKIPPED, "true");
+      localStorage.setItem(ownerStorageKey(LS_VOICE_ONBOARDING_SKIPPED, user?.id), "true");
     } catch {
       // Ignore storage errors to avoid blocking navigation
     }
-    markOnboardingComplete();
+    markOnboardingComplete(user?.id);
     setLocation("/");
   };
 
@@ -1474,12 +1476,12 @@ export default function VoiceOnboardingPage() {
   // skipper has actually finished the flow (resume mode) or completed a refresh.
   const markConversationalComplete = useCallback(() => {
     try {
-      localStorage.setItem(LS_VOICE_ONBOARDING_COMPLETED, "true");
-      localStorage.removeItem(LS_VOICE_ONBOARDING_SKIPPED);
+      localStorage.setItem(ownerStorageKey(LS_VOICE_ONBOARDING_COMPLETED, user?.id), "true");
+      localStorage.removeItem(ownerStorageKey(LS_VOICE_ONBOARDING_SKIPPED, user?.id));
     } catch {
       // Ignore storage errors
     }
-  }, []);
+  }, [user?.id]);
 
   // ── Done: extract profile from conversation, then show summary ──
   const handleDone = useCallback(async () => {
@@ -1504,12 +1506,12 @@ export default function VoiceOnboardingPage() {
         setPhase("summary");
       } else {
         setIsReplying(false);
-        markOnboardingComplete();
+        markOnboardingComplete(user?.id);
         setLocation("/");
       }
     } catch {
       // Non-fatal — navigate home even if save fails
-      markOnboardingComplete();
+      markOnboardingComplete(user?.id);
       setIsReplying(false);
       setLocation("/");
     }
@@ -1520,6 +1522,7 @@ export default function VoiceOnboardingPage() {
     currentOnboardingVersion,
     entryMode,
     prioritizationEnabled,
+    user?.id,
   ]);
 
   const persistFoundationSnapshot = useCallback(async () => {
@@ -1661,9 +1664,9 @@ export default function VoiceOnboardingPage() {
     queryClient.invalidateQueries({ queryKey: ["/api/schedule"] });
     queryClient.invalidateQueries({ queryKey: ["/api/routines"] });
     setIsSubmittingSuggestions(false);
-    markOnboardingComplete();
+    markOnboardingComplete(user?.id);
     setLocation("/command-center");
-  }, [persistFoundationSnapshot, persistPrioritization, suggestions, setLocation]);
+  }, [persistFoundationSnapshot, persistPrioritization, suggestions, setLocation, user?.id]);
 
   // ── Update a single suggestion status ──
   const updateSuggestion = useCallback((id: string, patch: Partial<OnboardingSuggestion>) => {
@@ -1706,9 +1709,9 @@ export default function VoiceOnboardingPage() {
     queryClient.invalidateQueries({ queryKey: ["/api/schedule"] });
     queryClient.invalidateQueries({ queryKey: ["/api/routines"] });
     setIsSubmittingSuggestions(false);
-    markOnboardingComplete();
+    markOnboardingComplete(user?.id);
     setLocation("/command-center");
-  }, [persistFoundationSnapshot, persistPrioritization, suggestions, setLocation]);
+  }, [persistFoundationSnapshot, persistPrioritization, suggestions, setLocation, user?.id]);
 
   // ─────────────────────────────────────────────────────────────────────────
   // Render: Summary phase — "What I'm hearing" + editable AI suggestions
@@ -1734,7 +1737,7 @@ export default function VoiceOnboardingPage() {
                 .then(() => persistPrioritization(false))
                 .then((saved) => {
                   if (saved === false) return;
-                  markOnboardingComplete();
+                  markOnboardingComplete(user?.id);
                   setLocation("/command-center");
                 });
             }}

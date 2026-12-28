@@ -36,7 +36,11 @@ vi.mock("wouter", () => ({
   useLocation: () => ["/voice-onboarding", hoisted.setLocation],
 }));
 
-vi.mock("@/lib/onboarding", () => ({
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ user: { id: "test-owner" } }),
+}));
+vi.mock("@/lib/onboarding", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/onboarding")>()),
   markOnboardingComplete: hoisted.markOnboardingComplete,
 }));
 
@@ -73,8 +77,8 @@ import VoiceOnboardingPage from "./voice-onboarding";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-const LS_SKIPPED = "dw_voice_onboarding_skipped";
-const LS_COMPLETED = "dw_voice_onboarding_completed";
+const LS_SKIPPED = "dw_voice_onboarding_skipped:test-owner";
+const LS_COMPLETED = "dw_voice_onboarding_completed:test-owner";
 
 function jsonResponse(payload: unknown) {
   return { json: async () => payload };
@@ -143,7 +147,7 @@ describe("voice-onboarding resume=1 completion", () => {
     // The point of the test: finishing clears the skip flag and sets completed.
     expect(localStorage.getItem(LS_SKIPPED)).toBeNull();
     expect(localStorage.getItem(LS_COMPLETED)).toBe("true");
-    expect(hoisted.markOnboardingComplete).toHaveBeenCalled();
+    expect(hoisted.markOnboardingComplete).toHaveBeenCalledWith("test-owner");
 
     // Resume mode must NOT ask the server for the refresh merge path.
     const completeCall = hoisted.apiRequest.mock.calls.find(

@@ -253,13 +253,13 @@ export function buildDashboardAdaptiveState(summary: HomeSummary, context: Dashb
       id: "habit-execute",
       title: hasActiveHabits ? "Complete one habit" : "Create one habit",
       description: hasActiveHabits
-        ? "Small execution keeps momentum alive."
-        : "Start one repeatable action so today's momentum has somewhere to land.",
+        ? "Choose one existing action you can realistically complete."
+        : "Choose one repeatable action that fits your day.",
       path: "/habits",
       lane: "execute",
       tags: ["physical", "identity"],
     },
-    { id: "workout-execute", title: "Start your workout block", description: "Use the next 20–40 minutes for body momentum.", path: "/workout", lane: "execute", tags: ["physical"] },
+    { id: "workout-execute", title: "Start your workout block", description: "Choose a suitable movement session when your schedule and energy allow.", path: "/workout", lane: "execute", tags: ["physical"] },
   ];
 
   const rankedCards = stableSortCards(candidateCards.map((card) => {
@@ -303,9 +303,9 @@ export function buildDashboardAdaptiveState(summary: HomeSummary, context: Dashb
       ? "Your signals say simplify and recover first."
       : mode === "assistant"
         ? "Your schedule is driving decisions, so logistics comes first."
-        : "You have momentum — keep progressing with focused execution.";
+        : momentumGreen ? "Your recorded momentum supports focused execution." : "There is not enough momentum evidence yet. Choose one manageable action or check in with DW.";
   const whereIStand = {
-    title: mode === "reset" ? "Reset Mode" : mode === "assistant" ? "Assistant-Led Mode" : "Momentum Mode",
+    title: mode === "reset" ? "Reset Mode" : mode === "assistant" ? "Assistant-Led Mode" : momentumGreen ? "Momentum Mode" : "Getting oriented",
     body: modeLine,
     pulse: mode === "reset" ? "recover" : mode === "assistant" ? "watch" : "steady",
   } as const;

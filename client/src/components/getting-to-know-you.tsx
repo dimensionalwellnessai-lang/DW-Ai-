@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { markOnboardingComplete } from "@/lib/onboarding";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -8,7 +10,6 @@ import {
   saveGettingToKnowYou,
   shouldShowOnboardingDialog,
   dismissOnboardingDialog,
-  markOnboardingComplete,
   type GettingToKnowYou 
 } from "@/lib/guest-storage";
 
@@ -49,6 +50,7 @@ const CURRENT_NEEDS = [
 ];
 
 export function GettingToKnowYouDialog({ open, onClose, onComplete }: GettingToKnowYouProps) {
+  const { user } = useAuth();
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<GettingToKnowYou>({
     supportStyle: null,
@@ -70,7 +72,7 @@ export function GettingToKnowYouDialog({ open, onClose, onComplete }: GettingToK
   const handleComplete = () => {
     const completed = { ...answers, completedAt: Date.now() };
     saveGettingToKnowYou(completed);
-    markOnboardingComplete();
+    markOnboardingComplete(user?.id);
     onComplete();
   };
 

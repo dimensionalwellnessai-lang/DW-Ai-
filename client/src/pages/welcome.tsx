@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { markOnboardingComplete } from "@/lib/onboarding";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,6 +21,7 @@ const INTENT_OPTIONS: { id: FirstIntent; label: string; emoji: string }[] = [
 ];
 
 export default function Welcome() {
+  const { user } = useAuth();
   usePageMeta("Welcome", "Welcome to DW.ai – your wellness journey begins here.");
   const [, setLocation] = useLocation();
   const [step, setStep] = useState(1);
@@ -27,7 +30,7 @@ export default function Welcome() {
 
   const handleSkipAll = () => {
     saveProfileSetup({ skipped: true });
-    localStorage.setItem("dw_onboarding_completed", "1");
+    markOnboardingComplete(user?.id);
     localStorage.setItem("dw_voice_vibe", "direct");
     localStorage.setItem("dw:tour_pending_start", "true");
     setLocation("/command-center");
@@ -45,7 +48,7 @@ export default function Welcome() {
   const handleComplete = () => {
     if (!intent) return;
     saveProfileSetup({ completedAt: Date.now() });
-    localStorage.setItem("dw_onboarding_completed", "1");
+    markOnboardingComplete(user?.id);
     if (name.trim()) localStorage.setItem("dw_user_name", name.trim());
     // Vibe is inferred from interaction — default to direct for now
     localStorage.setItem("dw_voice_vibe", "direct");

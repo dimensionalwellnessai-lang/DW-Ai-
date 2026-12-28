@@ -12154,7 +12154,7 @@ Return ONLY this JSON:
       const today = new Date().toISOString().split("T")[0];
       // Check if we already sent one today
       const existing = await storage.getUserNotifications(userId);
-      const alreadySent = existing.some((n: any) => n.type === "dw_affirmation" && n.created_at?.toISOString?.()?.startsWith(today));
+      const alreadySent = existing.some((n: any) => n.type === "dw_affirmation" && (n.createdAt ?? n.created_at)?.toISOString?.()?.startsWith(today));
       if (alreadySent) return res.json({ sent: false });
 
       const user = await storage.getUser(userId);
@@ -12164,8 +12164,10 @@ Return ONLY this JSON:
 
       let affirmation = `Good ${timeOfDay}, ${name}. Today is a fresh opportunity to move toward who you're becoming. You don't have to do it all — just one step.`;
       try {
-        const { generateAffirmation } = await import("./openai");
-        affirmation = await generateAffirmation(name, timeOfDay);
+        if (process.env.DWAI_DAILY_AFFIRMATION_AI === "1") {
+          const { generateAffirmation } = await import("./openai");
+          affirmation = await generateAffirmation(name, timeOfDay);
+        }
       } catch (_) {}
 
       const notif = await storage.createNotification({

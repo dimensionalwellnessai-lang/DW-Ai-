@@ -34,6 +34,15 @@ function makeSummary(overrides: Partial<HomeSummary> = {}): HomeSummary {
 }
 
 describe("dashboard adaptation", () => {
+  it("does not claim positive momentum before recorded evidence exists", () => {
+    const state = buildDashboardAdaptiveState(makeSummary({
+      momentumData: { status: null, reasons: [], suggestedFocus: null, isLoading: false, checkNow: () => {} },
+      energyLevel: null, moodLevel: null,
+    }), {});
+    expect(state.whereIStand.title).toBe("Getting oriented");
+    expect(state.whereIStand.body).toMatch(/not enough momentum evidence/i);
+  });
+
   it("triggers reset mode for overwhelmed signals", () => {
     const summary = makeSummary({
       energyLevel: 3,

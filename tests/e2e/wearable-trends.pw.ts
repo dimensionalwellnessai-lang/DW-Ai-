@@ -28,7 +28,7 @@ test.describe("Body dashboard wearable trends", () => {
       try {
         await applyAuth(context, user);
         const page = await context.newPage();
-        await setOnboardingCompleted(page);
+        await setOnboardingCompleted(page, user.userId);
 
         await page.goto("/health-data", { waitUntil: "domcontentloaded" });
 
@@ -67,7 +67,7 @@ test.describe("Body dashboard wearable trends", () => {
       try {
         await applyAuth(context, user);
         const page = await context.newPage();
-        await setOnboardingCompleted(page);
+        await setOnboardingCompleted(page, user.userId);
 
         await page.goto("/health-data", { waitUntil: "domcontentloaded" });
 
@@ -140,7 +140,7 @@ test.describe("Body dashboard wearable trends", () => {
       try {
         await applyAuth(context, user);
         const page = await context.newPage();
-        await setOnboardingCompleted(page);
+        await setOnboardingCompleted(page, user.userId);
 
         await page.goto("/health-data", { waitUntil: "domcontentloaded" });
 
