@@ -18,6 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { collectAccountExport } from "@/lib/account-export";
 import { usePageMeta } from "@/hooks/use-page-meta";
 
 
@@ -63,39 +64,9 @@ export default function AccountDeletePage() {
 
   const handleExportData = async () => {
     try {
-      // Fetch user data for export
-      const endpoints = [
-        '/api/goals',
-        '/api/habits',
-        '/api/mood-logs',
-        '/api/conversations',
-        '/api/routines',
-        '/api/tasks',
-        '/api/projects',
-        '/api/challenges',
-        '/api/transformation',
-        '/api/life-os/export',
-        '/api/life-os/together',
-        '/api/execution/export',
-        '/api/knowledge/export',
-        '/api/recovery/export',
-        '/api/transitions/export',
-        '/api/operating-cycle/journey',
-        '/api/operating-cycle/proactive',
-      ];
-
-      const data: Record<string, any> = {};
-
-      for (const endpoint of endpoints) {
-        try {
-          const response = await fetch(endpoint, { credentials: 'include' });
-          if (response.ok) {
-            const name = ({ '/api/life-os/export': 'privateLifeOs', '/api/execution/export': 'dwExecution', '/api/knowledge/export': 'dwKnowledge', '/api/recovery/export':'dwRecovery', '/api/transitions/export': 'transitions', '/api/operating-cycle/journey': 'customPlan', '/api/operating-cycle/proactive': 'backgroundCheckins' } as Record<string,string>)[endpoint] || endpoint.split('/').pop() || endpoint;
-            data[name] = await response.json();
-          }
-        } catch (e) {
-          console.error(`Failed to fetch ${endpoint}:`, e);
-        }
+      const data = await collectAccountExport(fetch);
+      if (!data.exportStatus.availableSections.length) {
+        throw new Error("No export sections are available");
       }
 
       // Create downloadable JSON file
@@ -111,8 +82,11 @@ export default function AccountDeletePage() {
       URL.revokeObjectURL(url);
 
       toast({
-        title: "Data exported",
-        description: "Your data has been downloaded as a JSON file.",
+        title: data.exportStatus.complete ? "Data exported" : "Partial data exported",
+        description: data.exportStatus.complete
+          ? "All requested sections are included in your JSON file."
+          : `Your file includes the available sections. ${data.exportStatus.unavailableSections.length} could not be retrieved; see exportStatus and retry before deleting your account.`,
+        ...(data.exportStatus.complete ? {} : { variant: "destructive" as const }),
       });
     } catch (error) {
       toast({
@@ -172,7 +146,6 @@ export default function AccountDeletePage() {
               <li>Mood logs and check-ins</li>
               <li>Wellness blueprints and baseline profiles</li>
               <li>Routines, tasks, and projects</li>
-              <li>Do It With DW session, progress and private note</li>
               <li>Calendar events and schedule blocks</li>
               <li>Meal plans and shopping lists</li>
               <li>Workout plans and body scans</li>

@@ -92,3 +92,12 @@ Copilot/Workspace worker delivery without a configured authorized gateway,
 iCloud/finance/social platform connectors, broad account indexing, universal
 semantic recall, confirmation of device delivery, or production performance
 guarantees. Existing provider adapters and manual snapshot workflows remain.
+
+## Full-stack walkthrough checkpoint
+
+- Signed-in first-run users enter the life headquarters after setup. Guests retain chat, returning users retain their previous route, and server-confirmed onboarding is honored on a new device. Explicit login/reset routes must remain reachable before onboarding.
+- Account exports preserve the guided-session register and expose `exportStatus` (available/unavailable sections). A partial download is not proof of a complete backup; failed sections should be retried before deletion.
+- Background meditation audio generation is disabled unless the operator sets `MEDITATION_AUDIO_PREWARM=1`; user-requested playback remains available. Loopback migration configuration accepts actual loopback hostnames/IPs without accidentally disabling the existing TLS behavior of remote hosts.
+- The release script now includes an authenticated HTTP walkthrough. To rerun it independently, start the compiled production server against the same disposable loopback database with a sterile environment, no live provider credentials and local-only dummy AI endpoints. Set `DWAI_HTTP_ORIGIN`, `DATABASE_URL`, `DWAI_DISPOSABLE_DB=YES` and optionally `DWAI_PRIVATE_FIXTURE` (private outside-repository path), then run `node scripts/verify-dwai-http.mjs`. It verifies real CSRF and session auth, routes, newcomer and owner separation, knowledge, genuine local receipts, guided-session revision protection, and optional private import and schedule. Destroy the test database afterward. It never prints fixture material.
+- An HTTP app-shell check is **not** an interactive browser test. Run actual Chromium/mobile walkthroughs and real device/media/provider checks separately under the relevant cost and connection approvals before considering those gates verified.
+- The compiled server includes the PostgreSQL session-store SQL asset so a new account can establish its authenticated session even on a fresh database.

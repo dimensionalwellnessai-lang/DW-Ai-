@@ -1,6 +1,10 @@
 import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
-import { rm, readFile } from "fs/promises";
+import { rm, readFile, copyFile } from "fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+
+const require = createRequire(import.meta.url);
 
 // server deps to bundle to reduce openat(2) syscalls
 // which helps cold start times
@@ -59,6 +63,10 @@ async function buildAll() {
     external: externals,
     logLevel: "info",
   });
+  // connect-pg-simple resolves table.sql relative to its runtime __dirname.
+  // Bundling moves that directory to dist; preserve the package's SQL asset
+  // so the first authenticated session can create its table in a fresh DB.
+  await copyFile(join(dirname(require.resolve("connect-pg-simple")), "table.sql"), "dist/table.sql");
 }
 
 buildAll().catch((err) => {

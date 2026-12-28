@@ -24,6 +24,7 @@ import {
   AUTH_ONBOARDING_PAGES,
   getOnboardingRoute,
   getOnboardingRouteVersion,
+  getHomeDestination,
 } from "@/lib/onboarding";
 import { computeLifecycleState } from "@/lib/lifecycle";
 import { InteractiveTourProvider, useInteractiveTour } from "@/components/interactive-tour-context";
@@ -244,8 +245,14 @@ function wasSetupSkipped(): boolean {
 
 function FirstRunGuard({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
-  const { user } = useAuth();
-  const setupComplete = isOnboardingComplete();
+  const { user, isLoading } = useAuth();
+  const setupComplete = !!user?.onboardingCompleted || isOnboardingComplete();
+
+  // Explicit auth routes must be reachable on a fresh device, before setup.
+  if (["/login", "/reset-password", "/privacy-terms", "/support/report"].includes(location)) {
+    return <>{children}</>;
+  }
+  if (isLoading) return <PageLoadingFallback />;
   
   // /paywall is accessible after onboarding redirect — don't gate it (allow query params too)
   if (location.startsWith("/paywall") || location.startsWith("/upgrade")) {
@@ -314,9 +321,10 @@ function getLastRoute(): string | null {
 }
 
 function HomeRedirect() {
-  const { user } = useAuth();
+  const { user, isLoading } = useAuth();
+  if (isLoading) return <PageLoadingFallback />;
 
-  if (!isOnboardingComplete()) {
+  if (!user?.onboardingCompleted && !isOnboardingComplete()) {
     const selectedVersion = getOnboardingRouteVersion(
       user?.onboardingVersion ?? null,
       isFeatureEnabled("onboarding_v2_enabled"),
@@ -345,7 +353,7 @@ function HomeRedirect() {
   }
 
   const last = getLastRoute();
-  return <Redirect to={last ?? "/talk"} />;
+  return <Redirect to={getHomeDestination(last, !!user)} />;
 }
 
 function Router() {
@@ -511,7 +519,7 @@ function Router() {
 }
 
 function InitialRouteHandler({ children }: { children: React.ReactNode }) {
-  // App now always launches to DW chat at "/" - no special routing needed
+  // The root route handles setup, lifecycle and saved-route restoration.
   return <>{children}</>;
 }
 
@@ -636,10 +644,10 @@ function AppContent() {
     // auth-gated) access for core features, so isOnboardingComplete() is the
     // correct gate here — both authenticated and guest users who finished
     // onboarding should benefit from route restoration.
-    if (!isAuthPage && location !== "/" && isOnboardingComplete()) {
+    if (!isAuthPage && location !== "/" && (user?.onboardingCompleted || isOnboardingComplete())) {
       try { localStorage.setItem(LAST_ROUTE_KEY, location); } catch { /* ignore */ }
     }
-  }, [location]);
+  }, [location, user?.onboardingCompleted]);
 
   // Start interactive tour only when the user first arrives at home after onboarding
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   getOnboardingRoute,
+  getHomeDestination,
   getOnboardingRouteVersion,
   isOnboardingComplete,
   markOnboardingComplete,
@@ -31,6 +32,12 @@ describe("onboarding completion helpers", () => {
       JSON.stringify({ profileSetup: { completedAt: Date.now() } }),
     );
     expect(isOnboardingComplete()).toBe(true);
+  });
+
+  it("opens the life headquarters for a new signed-in user, preserving returning and guest routes", () => {
+    expect(getHomeDestination(null, true)).toBe("/command-center");
+    expect(getHomeDestination("/my-plan?view=agenda", true)).toBe("/my-plan?view=agenda");
+    expect(getHomeDestination(null, false)).toBe("/talk");
   });
 
   it("routes new users to onboarding v2 entry when flag is enabled", () => {

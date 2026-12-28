@@ -650,8 +650,9 @@ export async function registerRoutes(
   // Once the seed finishes, kick off a throttled pre-warm of the TTS audio
   // cache so the first user request after a deploy serves from memory
   // (sub-second) instead of paying the OpenAI TTS round-trip.
+  // Generating missing audio can spend provider credits; require explicit operator opt-in.
   void seedMeditationLibrary().then(() => {
-    if (process.env.MEDITATION_AUDIO_PREWARM === "0") return;
+    if (process.env.MEDITATION_AUDIO_PREWARM !== "1") return;
     void preWarmMeditationAudio();
   });
 

@@ -27,4 +27,27 @@ npm run check
 node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1
 node --test scripts/test-adaptive-transitions.cjs scripts/test-transformation.cjs
 node --import tsx script/build.ts
+# Exercise the compiled server, not an Express test-auth stub. A sterile
+# environment prevents provider credentials or background TTS spend.
+HTTP_PORT=55440
+HTTP_ORIGIN="http://127.0.0.1:$HTTP_PORT"
+SERVER_LOG="$(mktemp)"
+env -i HOME="$HOME" PATH="$PATH" LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" DATABASE_URL="$DATABASE_URL" SESSION_SECRET=disposable-release-local-only NODE_ENV=production PORT="$HTTP_PORT" OPENAI_API_KEY=local-test-placeholder OPENAI_BASE_URL=http://127.0.0.1:1/v1 AI_INTEGRATIONS_OPENAI_API_KEY=local-test-placeholder AI_INTEGRATIONS_OPENAI_BASE_URL=http://127.0.0.1:1/v1 MEDITATION_AUDIO_PREWARM=0 node dist/index.cjs >"$SERVER_LOG" 2>&1 &
+SERVER_PID=$!
+cleanup_http() {
+  kill "$SERVER_PID" 2>/dev/null || true
+  wait "$SERVER_PID" 2>/dev/null || true
+  rm -f "$SERVER_LOG"
+}
+trap cleanup_http EXIT
+ready=0
+for _ in $(seq 1 60); do
+  kill -0 "$SERVER_PID" 2>/dev/null || { echo "Compiled server exited during startup; inspect local configuration."; exit 1; }
+  if curl -fsS "$HTTP_ORIGIN/api/csrf-token" >/dev/null 2>&1; then ready=1; break; fi
+  sleep 1
+done
+test "$ready" = 1 || { echo "Compiled server did not become ready."; exit 1; }
+DWAI_HTTP_ORIGIN="$HTTP_ORIGIN" node scripts/verify-dwai-http.mjs
+cleanup_http
+trap - EXIT
 echo "LOCAL RELEASE GATES PASSED. No production, live vendor, device or deployment verification is implied."

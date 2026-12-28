@@ -97,6 +97,14 @@ function splitStatements(sql: string): string[] {
     .filter((s) => s.length > 0);
 }
 
+/** Match only actual loopback hosts, never credentials or query strings. */
+export function migrationSslConfig(databaseUrl: string): false | { rejectUnauthorized: false } {
+  const host = new URL(databaseUrl).hostname.toLowerCase();
+  return ["localhost", "127.0.0.1", "[::1]", "::1"].includes(host)
+    ? false
+    : { rejectUnauthorized: false };
+}
+
 export async function runMigrations(): Promise<MigrationRunResult> {
   if (!process.env.DATABASE_URL) {
     throw new Error("DATABASE_URL must be set to run migrations");
@@ -104,9 +112,7 @@ export async function runMigrations(): Promise<MigrationRunResult> {
 
   const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
-    ssl: process.env.DATABASE_URL.includes("localhost")
-      ? false
-      : { rejectUnauthorized: false },
+    ssl: migrationSslConfig(process.env.DATABASE_URL),
   });
 
   // Serialize runners across instances. Multi-instance deploys (or two dev

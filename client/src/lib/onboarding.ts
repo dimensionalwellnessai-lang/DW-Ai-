@@ -44,6 +44,12 @@ export function markOnboardingComplete(): void {
   }
 }
 
+/** After first-run setup, account owners get their life headquarters.
+ * Returning users retain their previous route; the guest chat stays available. */
+export function getHomeDestination(lastRoute: string | null, signedIn: boolean): string {
+  return lastRoute ?? (signedIn ? "/command-center" : "/talk");
+}
+
 export type OnboardingRouteVersion = "v1" | "v2";
 
 export function getOnboardingRouteVersion(
