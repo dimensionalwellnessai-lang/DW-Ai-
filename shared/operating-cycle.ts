@@ -26,6 +26,7 @@ export type CycleTask = {
   scheduledEnd?: string | null;
 };
 export type CycleEvent = {
+  external?: boolean;
   id: string;
   title: string;
   startTime: string;
@@ -53,6 +54,7 @@ export type CycleAgendaItem = {
   start: string;
   end: string;
   kind: "event" | "task" | "routine";
+  external?: boolean;
   taskId?: string;
   completed?: boolean;
 };
@@ -99,6 +101,7 @@ export type CycleInput = {
   tasks: CycleTask[];
   events: CycleEvent[];
   blocks: CycleBlock[];
+  externalCalendar?: {capturedAt:string;coverageStart:string;coverageEnd:string;stale:boolean;sources:string[];eventCount:number;assistantOnly:number};
 };
 export type ScheduleRequest = SourceRef & {
   requestId: string;
@@ -296,13 +299,15 @@ export function occurrences(
   return { ranges, uncertain: false };
 }
 export function agendaFor(
-  input: Pick<CycleInput, "events" | "tasks" | "blocks">,
+  input: Pick<CycleInput, "events" | "tasks" | "blocks" | "externalCalendar">,
   start: number,
   end: number,
   zone: string
 ) {
   const items: CycleAgendaItem[] = [];
   const uncertain: string[] = [];
+  const source=input.externalCalendar;
+  if(source&&(source.stale||start<Date.parse(source.coverageStart)||end>Date.parse(source.coverageEnd)))uncertain.push("External calendar snapshot needs refresh; free time is not verified.");
   const tasksById = new Map(input.tasks.map((t) => [t.id, t]));
   const linked = new Set<string>();
   for (const event of input.events) {
@@ -317,6 +322,7 @@ export function agendaFor(
       items.push(
         toItem(`${event.id}:${a}`, event.title, a, b, "event", {
           description: event.description,
+          ...(event.external?{external:true}:{}),
           ...(task ? { taskId: task.id, completed: isTaskDone(task) } : {}),
         })
       );
@@ -494,6 +500,7 @@ export function buildOperatingCycle(input: CycleInput, now: number, timezone: st
         ),
       })),
     scheduleWarnings: agenda.uncertain,
+    externalCalendar:input.externalCalendar,
     sources,
     next,
     followup: followup ? { id: followup.id, prompt: followup.prompt } : null,

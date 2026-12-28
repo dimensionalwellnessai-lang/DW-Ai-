@@ -635,6 +635,23 @@ export function TalkItOutPage() {
   // NOTE: `input` is intentionally NOT in deps. We read it synchronously at
   // mount time only; adding it would cause infinite re-runs.
 
+  // Fetch owner-approved draft material via authenticated API, never place
+  // private draft text in URL history or automatically send it to a model.
+  useEffect(() => {
+    if (!user?.id) return;
+    const params=new URLSearchParams(window.location.search);
+    const day=params.get("draftDay");
+    if(params.get("src")!=="life-os-content" || !day || !/^\d{1,2}$/.test(day)) return;
+    let active=true;
+    void apiRequest("GET","/api/life-os/content/"+day).then(r=>r.json()).then(result=>{
+      if(!active||typeof result.prompt!=="string")return;
+      setInput(old=>old.trim()?old:result.prompt);
+      const url=new URL(window.location.href);url.searchParams.delete("draftDay");url.searchParams.delete("src");
+      navigate(url.pathname+url.search,{replace:true});
+    }).catch(()=>{if(active)toast({title:"Approved draft unavailable",description:"Return to My Plan to review your public-material approval."});});
+    return ()=>{active=false;};
+  }, [user?.id]);
+
   // Jump-to-moment: handle ?jumpToMessageIndex on first render
   useEffect(() => {
     if (typeof window === "undefined") return;

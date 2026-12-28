@@ -69,8 +69,11 @@ export async function calendarBusy(
   credential: string,
   start: number,
   end: number,
-  send = fetch
+  send = fetch,
+  calendarIds: string[] = ["primary"]
 ) {
+  const ids=[...new Set(calendarIds)];
+  if(!ids.length||ids.length>30||ids.some(id=>!id||id.length>300))throw Error("Invalid calendar selection");
   const [iv, body, final, tag] = credential.split(".").map((b) => Buffer.from(b, "base64"));
   const cipher = createDecipheriv("aes-256-gcm", config()!.key, iv);
   cipher.setAAD(Buffer.from(owner));
@@ -89,27 +92,18 @@ export async function calendarBusy(
     body: JSON.stringify({
       timeMin: new Date(start),
       timeMax: new Date(end),
-      items: [{ id: "primary" }],
+      items: ids.map(id=>({id})),
     }),
   });
   if (!r.ok) throw Error();
   const stamp = z.string().datetime({ offset: true });
-  return z
-    .object({
-      calendars: z.object({
-        primary: z.object({
-          errors: z.array(z.unknown()).max(0).optional(),
-          busy: z
-            .array(
-              z
-                .object({ start: stamp, end: stamp })
-                .refine((x) => Date.parse(x.end) > Date.parse(x.start))
-            )
-            .max(1000),
-        }),
-      }),
-    })
-    .parse(await r.json()).calendars.primary.busy;
+  const result=z.object({calendars:z.record(z.object({
+    errors:z.array(z.unknown()).max(0).optional(),
+    busy:z.array(z.object({start:stamp,end:stamp}).refine(x=>Date.parse(x.end)>Date.parse(x.start))).max(1000)
+  }))}).parse(await r.json());
+  if(ids.some(id=>!result.calendars[id]))throw Error("Calendar availability incomplete");
+  return ids.flatMap(id=>result.calendars[id].busy);
+
 }
 export function registerCalendar(app: Express) {
   app.post(path, requireAuth, async (req, res) => {

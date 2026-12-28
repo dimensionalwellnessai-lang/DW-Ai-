@@ -12,6 +12,8 @@ import { attachTransformation, buildProactiveReview, dueReviewKinds, reviewMessa
 import type { TransitionStatus } from "@shared/transitions";
 import { isTimezone } from "@shared/operating-cycle";
 import { lockLifeSettings, synchronizeLifeTimezone } from "./lib/life-timezone";
+import { readLifeOs } from "./lib/life-os-store";
+import { personalizedJourney } from "@shared/life-os";
 import { readCycle } from "./lib/operating-cycle-read";
 import { isUserInShard, sendPushToUser } from "./push";
 
@@ -89,7 +91,7 @@ export async function runOperatingCycleForUser(
       review.away = journey ? journey.away : lastActive != null && now-lastActive >= 2*86400000;
       if(journey){review.journey=journey;review.hasSavedWork=true;}
       const [guided] = await tx.select().from(transformationJourneys).where(eq(transformationJourneys.userId,userId));
-      if(guided?.curriculumVersion===JOURNEY_VERSION) attachTransformation(review,guided);
+      if(guided?.curriculumVersion===JOURNEY_VERSION){const personal=await readLifeOs(userId,tx);attachTransformation(review,{...guided,...(personal?{view:personalizedJourney(personal,guided.status,now)}:{})});}
       const queued: {id:string;kind:ReviewKind}[]=[];
       for (const kind of dueReviewKinds(review,now,timing,row.attentionEnabled)) {
         const id=noticeId(userId,review.dateKey,kind);

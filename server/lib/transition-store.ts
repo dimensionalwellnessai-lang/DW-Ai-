@@ -1,6 +1,8 @@
 import { pool, db } from "../db";
 import { adaptiveTransitionPreferences } from "@shared/schema";
 import { lockLifeSettings, synchronizeLifeTimezone } from "./life-timezone";
+import { readLifeOs } from "./life-os-store";
+import { externalEvents,snapshotInfo,type LifeOsProfile } from "@shared/life-os";
 import { storage } from "../storage";
 import {
   applyTransition, blankRecord, buildTransitionView, collectOccurrences, transitionWindow,
@@ -41,10 +43,10 @@ export async function readTransitionRecords(userId: string): Promise<TransitionR
   return result.rows.map(fromRow);
 }
 export async function fetchTransitionView(userId: string, now = new Date()): Promise<TransitionView> {
-  const [tasks, events, records, preferences, blocks] = await Promise.all([
-    storage.getTasks(userId), storage.getCalendarEvents(userId), readTransitionRecords(userId), readTransitionPreferences(userId), storage.getScheduleBlocks(userId),
+  const [tasks, events, records, preferences, blocks, personal] = await Promise.all([
+    storage.getTasks(userId), storage.getCalendarEvents(userId), readTransitionRecords(userId), readTransitionPreferences(userId), storage.getScheduleBlocks(userId), readLifeOs(userId),
   ]);
-  return buildTransitionView(tasks, events, records, preferences, now, blocks);
+  return buildTransitionView(tasks,[...events,...(snapshotInfo(personal,now.getTime())?.stale?[]:externalEvents(personal,events,tasks))],records,preferences,now,blocks);
 }
 
 export class TransitionConflict extends Error {
@@ -54,11 +56,11 @@ export class TransitionConflict extends Error {
 export async function recordTransition(userId: string, key: string, revision: number, action: TransitionAction, note?: string): Promise<TransitionRecord> {
   // Validate against authoritative, user-scoped current sources. The key
   // includes the exact scheduled start/end, invalidating stale notifications.
-  const [tasks, events, preferences, blocks] = await Promise.all([storage.getTasks(userId), storage.getCalendarEvents(userId), readTransitionPreferences(userId), storage.getScheduleBlocks(userId)]);
+  const [tasks, events, preferences, blocks,personal] = await Promise.all([storage.getTasks(userId), storage.getCalendarEvents(userId), readTransitionPreferences(userId), storage.getScheduleBlocks(userId),readLifeOs(userId)]);
   let start = NaN;
   try { start = Date.parse(JSON.parse(key)[2]); } catch { /* invalid key */ }
   const window = preferences.timeZone && Number.isFinite(start) ? transitionWindow(start, preferences.timeZone, blocks) : undefined;
-  const item = collectOccurrences(tasks, events, window).items.find(i => i.key === key);
+  const item = collectOccurrences(tasks,[...events,...(snapshotInfo(personal)?.stale?[]:externalEvents(personal,events,tasks))],window).items.find(i => i.key === key);
   if (!item && action !== "clear_note" && action !== "save_note") throw new TransitionConflict("This activity has changed or is unavailable. Refresh your plan.", 404);
   const client = await pool.connect();
   try {
@@ -71,7 +73,10 @@ export async function recordTransition(userId: string, key: string, revision: nu
         client.query<import("../../shared/operating-cycle").CycleBlock>('SELECT id,title,day_of_week AS "dayOfWeek",start_time AS "startTime",end_time AS "endTime" FROM schedule_blocks WHERE user_id=$1 FOR SHARE',[userId]),
       ]);
       const lockedWindow = window ? { ...window, blocks: lockedBlocks.rows } : undefined;
-      if (!collectOccurrences(lockedTasks.rows, lockedEvents.rows, lockedWindow).items.some(i => i.key === key)) {
+      const lockedProfile=await client.query<LifeOsProfile>("SELECT revision,bundle,outcomes FROM life_os_profiles WHERE user_id=$1 FOR SHARE",[userId]);
+      const p=lockedProfile.rows[0];
+      const combined=[...lockedEvents.rows,...(snapshotInfo(p)?.stale?[]:externalEvents(p,lockedEvents.rows,lockedTasks.rows))];
+      if (!collectOccurrences(lockedTasks.rows,combined,lockedWindow).items.some(i => i.key === key)) {
         throw new TransitionConflict("This activity changed. Refresh your plan.");
       }
     }

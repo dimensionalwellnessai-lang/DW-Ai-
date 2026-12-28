@@ -247,7 +247,7 @@ function Panel({ userId, compact }: { userId: string; compact: boolean }) {
           <p>
             Availability uses DWAI commitments
             {v.connected
-              ? " and primary Google Calendar busy times. Last successful sync: " +
+              ? " and selected Google Calendar busy times (primary by default). Last successful sync: " +
                 (p.synced ? new Date(p.synced).toLocaleString() : "pending")
               : " only."}
           </p>

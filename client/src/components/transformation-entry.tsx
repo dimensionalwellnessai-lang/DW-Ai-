@@ -34,12 +34,13 @@ export function TransformationEntry({ source }: { source: "today" | "blueprint" 
           <h2 className="font-semibold text-sm">Becoming Me • 90-day transformation</h2>
           {data && <span className="text-xs text-muted-foreground">{data.completedDays}/90</span>}
         </div>
+        {data?.personalized&&<p className="text-xs text-muted-foreground">Your approved curriculum · dates are not completion</p>}
         {data && <progress aria-label="Journey days completed" value={data.completedDays} max={90} className="w-full h-2 accent-primary" />}
         <p className="text-sm text-muted-foreground">
           {!data ? "Learn, apply and reflect with DW at your own pace." :
             data.status === "paused" ? "Paused — your progress is saved." :
             data.status === "completed" ? "Journey complete. Keep what works and continue learning." :
-            `Day ${data.lesson?.day}: ${data.lesson?.title}`}
+            `Day ${data.lesson?.day}: ${data.lesson?.title}${data.personalized?.currentOutcome?" — "+data.personalized.currentOutcome:""}`}
         </p>
         <Button size="sm" variant="outline" className="w-full" onClick={() => navigate(journeyChatUrl(message, source))}>
           {!data ? "Start with DW" : data.status === "paused" ? "Resume with DW" : data.status === "completed" ? "Maintain with DW" : "Learn with DW"}

@@ -22,6 +22,7 @@ import {
   type Busy,
 } from "@shared/journey";
 import { lockLifeSettings, synchronizeLifeTimezone } from "./life-timezone";
+import { readLifeOs } from "./life-os-store";
 import { readCycle } from "./operating-cycle-read";
 import { available, calendarBusy, registerCalendar } from "./journey-calendar";
 import { requireAuth } from "../routes/_shared";
@@ -61,9 +62,10 @@ export async function loadBusy(userId: string, now: number, send = fetch) {
   if (!row?.credential || row.state.paused || !row.state.taskId) return;
   const [start, end] = dayBounds(now, row.state.timezone);
   try {
+    const personal=await readLifeOs(userId);
     return {
-      revision: row.state.revision,
-      busy: await calendarBusy(userId, row.credential, start, end, send),
+      revision: row.state.revision,profileRevision:personal?.revision,
+      busy: await calendarBusy(userId,row.credential,start,end,send,personal?.bundle.calendar?.blockingCalendarIds??["primary"]),
     };
   } catch {
     return;
@@ -74,7 +76,7 @@ export async function reviewJourney(
   userId: string,
   input: CycleInput,
   now: number,
-  external?: { revision: number; busy: Busy[] },
+  external?: { revision: number; profileRevision?:number; busy: Busy[] },
   lastActive?: number
 ) {
   const [row] = await tx.select().from(journeys).where(eq(journeys.userId, userId)).for("update");
@@ -87,7 +89,7 @@ export async function reviewJourney(
   await advance(tx, userId, p, input, now);
   const date = localDay(now, p.timezone);
   if (row.credential && p.taskId) {
-    if (external?.revision !== revision)
+    if (external?.revision !== revision || external?.profileRevision!==(await readLifeOs(userId,tx))?.revision)
       p.problem = "Could not verify Google Calendar availability.";
     else p.synced = now;
   }
@@ -265,7 +267,7 @@ export function registerJourney(app: Express) {
             p.paused ||
             p.slot !== cmd.slot ||
             Date.parse(cmd.slot) <= Date.now() ||
-            (row.credential && checked?.revision !== p.revision)
+            (row.credential && (checked?.revision !== p.revision||checked?.profileRevision!==(await readLifeOs(userId,tx))?.revision))
           )
             return false;
           if (

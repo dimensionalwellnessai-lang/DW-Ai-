@@ -1,5 +1,5 @@
 import { collectOccurrences, isTerminal, type TransitionStatus } from "./transitions";
-import { journeyView, type JourneyStatus } from "./transformation";
+import { journeyView, type JourneyStatus, type JourneyView } from "./transformation";
 import { agendaFor, buildOperatingCycle, dayBounds, isTaskClosed, type CycleInput } from "./operating-cycle";
 
 export type ReviewKind = "transition" | "morning" | "attention" | "evening";
@@ -93,8 +93,8 @@ export function buildProactiveReview(input:CycleInput, now:number, timezone:stri
   };
 }
 /** Guided progress is read-only here; time and task completion never advance it. */
-export function attachTransformation(review: ProactiveReview, record: {status:JourneyStatus;completedDays:number}) {
-  const view = journeyView(record.status, record.completedDays);
+export function attachTransformation(review: ProactiveReview, record: {status:JourneyStatus;completedDays:number;view?:JourneyView}) {
+  const view = record.view??journeyView(record.status, record.completedDays);
   review.transformation = {status:view.status,completedDays:view.completedDays,nextDay:view.lesson?.day??null,title:view.lesson?.title??null};
   if (view.status === "active") review.hasSavedWork = true;
 }

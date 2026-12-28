@@ -33,7 +33,7 @@ function TransitionControls({ item, zone, queryKey, onPlan }: { item: Transition
   return (
     <div className="space-y-3 rounded-xl border border-border p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="font-medium text-sm break-words">{item.title}</p>
+        <p className="font-medium text-sm break-words">{item.title}{item.external&&<span className="block text-xs text-muted-foreground">Imported calendar commitment · source manages reminders</span>}</p>
         <span className="text-xs text-muted-foreground">{scheduledTime(item,zone)}</span>
       </div>
       {item.conflicts > 0 && <p className="text-xs text-muted-foreground" role="status">Overlapping activities detected. Check your plan before starting.</p>}

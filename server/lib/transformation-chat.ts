@@ -5,7 +5,7 @@ import { executeJourneyCommand } from "./transformation-service";
 export async function fetchJourneyView(userId: string): Promise<JourneyView | null> {
   const { transformationStore } = await import("./transformation-store");
   const record = await transformationStore.read(userId);
-  return record ? journeyView(record.status, record.completedDays) : null;
+  return record ? record.view??journeyView(record.status, record.completedDays) : null;
 }
 export async function safeJourneyPrompt(userId?: string): Promise<string> {
   if (!userId) return "";

@@ -1,4 +1,6 @@
 import { and, desc, eq, gte } from "drizzle-orm";
+import { readLifeOs } from "./life-os-store";
+import { externalEvents,snapshotInfo } from "@shared/life-os";
 import { db } from "../db";
 import type { CycleInput } from "@shared/operating-cycle";
 import {
@@ -67,6 +69,7 @@ export async function readCycle(tx: Tx, userId: string, now = Date.now()): Promi
         )
       ),
   ]);
+  const personal=await readLifeOs(userId,tx);
   return {
     profile,
     pillars,
@@ -76,7 +79,8 @@ export async function readCycle(tx: Tx, userId: string, now = Date.now()): Promi
     insights,
     followups,
     tasks: userTasks,
-    events,
+    events:[...events,...externalEvents(personal,events,userTasks)],
+    externalCalendar:snapshotInfo(personal,now),
     blocks,
     habits: userHabits,
     habitLogs: logs,

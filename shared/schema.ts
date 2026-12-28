@@ -4990,6 +4990,15 @@ export const transformationJourneys = pgTable("transformation_journeys", {
   check("transformation_journey_completion", sql`(${table.status} = 'completed') = (${table.completedDays} = 90)`),
 ]);
 
+// Owner-approved private import; existing generic curriculum remains the default.
+export const lifeOsProfiles = pgTable("life_os_profiles", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, {onDelete:"cascade"}),
+  revision: integer("revision").notNull().default(1),
+  bundle: jsonb("bundle").notNull().$type<import("./life-os").LifeOsBundle>(),
+  outcomes: jsonb("outcomes").notNull().$type<import("./life-os").LessonOutcomes>().default({}),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
 // Adaptive transitions reference existing dated tasks/events; they do not
 // create a parallel schedule or silently change a task's actual completion.
 export const adaptiveTransitionPreferences = pgTable("adaptive_transition_preferences", {

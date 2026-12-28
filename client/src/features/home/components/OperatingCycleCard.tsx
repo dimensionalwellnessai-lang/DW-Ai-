@@ -303,7 +303,7 @@ function UserOperatingCycleCard({ userId }: { userId: string }) {
                   </p>
                   <p className="text-xs text-muted-foreground">
                     Until {time(item.end)} ·{" "}
-                    {item.kind === "routine" ? "Routine" : item.taskId ? "Task" : "Calendar"}
+                    {item.external ? "External calendar (read-only)" : item.kind === "routine" ? "Routine" : item.taskId ? "Task" : "Calendar"}
                   </p>
                 </div>
                 {item.completed ? (
@@ -326,6 +326,7 @@ function UserOperatingCycleCard({ userId }: { userId: string }) {
                 {parseApiError(complete.error)}
               </p>
             )}
+            {data.externalCalendar&&<p className="text-xs text-muted-foreground">External calendar snapshot: {new Date(data.externalCalendar.capturedAt).toLocaleString()}. {data.externalCalendar.stale?"Refresh before scheduling.":"Read-only; live changes are not verified."} {data.externalCalendar.assistantOnly} assistant-only operations kept out of your agenda.</p>}
             {data.scheduleWarnings.length > 0 && (
               <p className="text-xs text-muted-foreground">
                 Some schedule entries need review before DW can check a new time.

@@ -6,6 +6,7 @@ import {
 export interface JourneyRecord {
   status: JourneyStatus;
   completedDays: number;
+  view?: JourneyView;
 }
 export interface JourneyStore {
   read(userId: string): Promise<JourneyRecord | null>;
@@ -13,6 +14,8 @@ export interface JourneyStore {
   setStatus(userId: string, from: JourneyStatus, to: JourneyStatus): Promise<void>;
   complete(userId: string, day: number): Promise<void>;
 }
+
+const viewOf=(record:JourneyRecord)=>record.view??journeyView(record.status,record.completedDays);
 
 export async function executeJourneyCommand(
   store: JourneyStore, userId: string, command: JourneyCommand,
@@ -30,7 +33,7 @@ export async function executeJourneyCommand(
     record = await store.read(userId);
     if (!record) throw new Error("Journey could not be verified after starting");
     if (!before) actionsTaken.push("Started your 90-day transformation");
-    response = !before ? "Your journey is ready.\n\n" + lessonText(journeyView(record.status, record.completedDays))
+    response = !before ? "Your journey is ready.\n\n" + lessonText(viewOf(record))
       : "You already have a journey. Your progress is safe.";
   } else if (command.kind === "pause" || command.kind === "resume") {
     const target = command.kind === "pause" ? "paused" : "active";
@@ -48,32 +51,32 @@ export async function executeJourneyCommand(
     const day = command.day;
     if (!Number.isInteger(day) || day < 1 || day > JOURNEY_LENGTH) {
       response = "Choose a valid journey day from 1 to 90.";
-    } else if (day <= record!.completedDays) {
+    } else if (record!.view?.personalized ? record!.view.personalized.reported[day]==="completed" : day <= record!.completedDays) {
       response = `Day ${day} is already recorded as complete. Nothing was duplicated.`;
     } else if (record!.status !== "active") {
       response = "Your journey is not active. Resume it before recording another day.";
-    } else if (day !== record!.completedDays + 1) {
+    } else if (!record!.view?.personalized && day !== record!.completedDays + 1) {
       response = `Your next lesson is day ${record!.completedDays + 1}. I won't skip days or mark them complete for you.`;
     } else {
       await store.complete(userId, day);
       record = await store.read(userId);
       if (!record) throw new Error("Journey could not be verified after completion");
-      if (record.completedDays >= day) {
+      if (record.view?.personalized ? record.view.personalized.reported[day]==="completed" : record.completedDays >= day) {
         actionsTaken.push(`Recorded day ${day} as complete`);
-        response = record.status === "completed" ? "You completed day 90. We'll carry what works into everyday maintenance, without needing a new streak."
-          : `Day ${day} is recorded. Take a breath; day ${record.completedDays + 1} is ready whenever you are.`;
+        response = record.status === "completed" ? "All 90 lessons are recorded complete. We'll carry what works into everyday maintenance, without needing a new streak."
+          : record.view?.personalized ? `Day ${day} is recorded. ${record.completedDays} of 90 explicitly complete; follow your personalized schedule without catch-up pressure.` : `Day ${day} is recorded. Take a breath; day ${record.completedDays + 1} is ready whenever you are.`;
       } else {
         response = "I couldn't verify that completion. Your progress has not been reported as changed.";
       }
     }
   } else if (command.kind === "complete-unspecified") {
     response = record!.status === "completed" ? "Your 90 days are already complete."
-      : `To record the right lesson, please say "I completed day ${record!.completedDays + 1}" if you've done the practice. This avoids marking another day by accident.`;
+      : `To record the right lesson, please say "I completed day ${record!.view?.lesson?.day??record!.completedDays + 1}" if you've done the practice. This avoids marking another day by accident.`;
   } else if (command.kind === "lesson") {
     response = record!.status === "paused" ? 'Your journey is paused. Say "Resume my journey" when you\'re ready. We can still learn about anything now.'
-      : lessonText(journeyView(record!.status, record!.completedDays));
+      : lessonText(viewOf(record!));
   } else {
     response = `You've completed ${record!.completedDays} of 90 days. Your journey is ${record!.status}.`;
   }
-  return { response, journey: journeyView(record!.status, record!.completedDays), actionsTaken };
+  return { response, journey: viewOf(record!), actionsTaken };
 }

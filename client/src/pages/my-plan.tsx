@@ -1,4 +1,5 @@
 import {JourneyPanel} from "@/components/journey";
+import { PrivateLifeOs } from "@/components/private-life-os";
 import { TransformationEntry } from "@/components/transformation-entry";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -272,6 +273,7 @@ export default function MyPlanPage() {
       <ScrollArea className="flex-1">
         <div className="px-4 pt-4">
           <TransformationEntry source="plan" />
+          <PrivateLifeOs/>
           <JourneyPanel/>
           <DWContextPrompt
             topic="Help me optimize my weekly plan"

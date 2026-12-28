@@ -7,8 +7,8 @@ export const transitionActions = ["prepare", "ready", "start", "complete", "part
 export type TransitionAction = typeof transitionActions[number];
 export type SourceKind = "task" | "event" | "routine";
 export type TimedTask = { id: string; title: string; scheduledStart?: string | null; scheduledEnd?: string | null; isCompleted?: boolean | null; status?: string | null };
-export type TimedEvent = { id: string; title: string; startTime: string; endTime: string; eventType?: string | null; linkedType?: string | null; linkedId?: string | null; isRecurring?: boolean | null; recurrenceRule?: string | null; recurrenceEndDate?: string | null; linkedRoute?: string | null; linkedMeta?: unknown };
-export type Occurrence = { key: string; kind: SourceKind; sourceId: string; title: string; start: string; end: string | null; recurring: boolean; reminderTaskId?: string };
+export type TimedEvent = { external?: boolean; id: string; title: string; startTime: string; endTime: string; eventType?: string | null; linkedType?: string | null; linkedId?: string | null; isRecurring?: boolean | null; recurrenceRule?: string | null; recurrenceEndDate?: string | null; linkedRoute?: string | null; linkedMeta?: unknown };
+export type Occurrence = { key: string; kind: SourceKind; sourceId: string; title: string; start: string; end: string | null; recurring: boolean; external?: boolean; reminderTaskId?: string };
 export type TransitionRecord = { key: string; status: TransitionStatus; note: string | null; revision: number };
 export type TransitionItem = Occurrence & { record: TransitionRecord; conflicts: number };
 export type TransitionPreferences = { enabled: boolean; timeZone: string | null; leadMinutes: number; notificationsEnabled: boolean };
@@ -55,6 +55,7 @@ export function collectOccurrences(tasks: TimedTask[], events: TimedEvent[], win
     if (expanded?.uncertain) excluded++;
     const candidates = expanded ? expanded.ranges.map(([a,b]) => makeOccurrence("event", event.id, event.title, new Date(a).toISOString(), new Date(b).toISOString(), true)!) : [base];
     for (const item of candidates) {
+      if(event.external)item.external=true;
       if (event.linkedType === "task" && event.linkedId) {
         const task = tasksById.get(event.linkedId);
         if (task?.isCompleted || task?.status === "completed" || task?.status === "done" || task?.status === "cancelled") continue;
@@ -97,6 +98,7 @@ export function reminderIdentity(item: Occurrence): { id: string; kind: "task" |
 }
 export function reminderOccurrences(tasks: TimedTask[], events: TimedEvent[], states: ReadonlyMap<string, TransitionStatus>, window?: OccurrenceWindow) {
   return collectOccurrences(tasks, events, window).items.filter(item => {
+    if(item.external)return false; // external calendar owns its reminders
     const status = states.get(item.key);
     return !status || !isTerminal(status);
   });

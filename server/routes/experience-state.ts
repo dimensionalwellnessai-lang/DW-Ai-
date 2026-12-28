@@ -6,6 +6,7 @@ import { requireAuth } from "./_shared";
 import { DISCOVER_STATIC_LIBRARY } from "../discover-static";
 import { buildCompanionContext } from "../lib/companion-context";
 import { rankFeedItems } from "../feed-engine";
+import { registerLifeOsRoutes } from "./life-os";
 import { fetchJourneyView } from "../lib/transformation-chat";
 
 const STATIC_FEED_CREATED_AT = "2026-08-31T00:00:00.000Z";
@@ -20,6 +21,7 @@ function inferRoute(type: string, category?: string | null): string | null {
 }
 
 export function registerExperienceStateRoutes(app: Express): void {
+  registerLifeOsRoutes(app);
   // One read-only view, reused by Today, Life Blueprint and The Current.
   app.get("/api/transformation", requireAuth, async (req, res) => {
     try {
