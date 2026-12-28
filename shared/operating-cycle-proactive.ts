@@ -1,4 +1,5 @@
 import { knowledgeSummaryText,type KnowledgeSummary } from "./knowledge";
+import { supportCues,type SupportPreference } from "./recovery";
 import { executionSummaryText,type ExecutionSummary } from "./execution";
 import { collectOccurrences, isTerminal, type TransitionStatus } from "./transitions";
 import { journeyView, type JourneyStatus, type JourneyView } from "./transformation";
@@ -10,6 +11,8 @@ export interface ProactiveReview {
   away?: boolean;
   execution?: ExecutionSummary;
   knowledge?: KnowledgeSummary;
+  support?:Pick<SupportPreference,"cue"|"briefing">;
+  recoveryAttention?:boolean;
   journey?: {position:number;total:number;away:boolean;slot?:string;problem?:string;booked?:boolean};
   transformation?: {status:JourneyStatus;completedDays:number;nextDay:number|null;title:string|null};
   calendarSource?: {capturedAt:string;verified:boolean;live:boolean};
@@ -129,15 +132,18 @@ export function dueReviewKinds(review:ProactiveReview, now:number, timing:Review
   return [];
 }
 export function reviewMessage(kind:ReviewKind, review:ProactiveReview) {
+  const recovery=review.recoveryAttention?" Some saved evidence needs attention; open System health.":"";
+  const cue=review.support?supportCues[review.support.cue]:"Save your place and prepare before it starts.";
   const knowledge=review.knowledge?" "+knowledgeSummaryText(review.knowledge):"";
   const execution=review.execution?" "+executionSummaryText(review.execution):"";
-  const prep=review.nextActivity?" Next saved activity: "+review.nextActivity.title+" at "+new Intl.DateTimeFormat("en-US",{timeZone:review.timezone,hour:"numeric",minute:"2-digit"}).format(new Date(review.nextActivity.start))+". Save your place and prepare before it starts.":"";
+  const prep=review.nextActivity?" Next saved activity: "+review.nextActivity.title+" at "+new Intl.DateTimeFormat("en-US",{timeZone:review.timezone,hour:"numeric",minute:"2-digit"}).format(new Date(review.nextActivity.start))+". "+cue:"";
   const calendar=review.calendarSource&&!review.calendarSource.verified?" Calendar needs refresh; the saved schedule is not verified.":"";
   const guided = review.transformation?.status === "active" ? " Becoming Me: Day "+review.transformation.nextDay+" is ready in Talk to DW; progress advances only when you record completion." : "";
-  if(kind==="transition")return {title:"Time to wrap up",body:"Save your place. Your 15-minute practice is coming up in My Plan."};
-  if(kind==="morning"&&(review.away||review.journey?.away)) return {title:"Resume when ready",body:"Whenever you are ready, open your life headquarters to review what is saved. No personal activity has been marked complete merely because time passed."+calendar+guided+execution+knowledge};
-  if(kind==="morning"&&review.journey)return {title:review.journey.away?"Resume when ready":"Your day is ready",body:review.agendaCount+" agenda items. "+review.journey.position+" of "+review.journey.total+" steps recorded complete. "+(review.journey.problem??"Open My Plan for the next custom practice.")+prep+calendar+guided+execution+knowledge};
-  if(kind==="morning") return { title:"Your day is ready", body:`${review.agendaCount} saved agenda items, ${review.openTasks} open tasks, and ${review.dailyHabits} daily habits to maintain.${review.overdueCount?` ${review.overdueCount} tasks have passed their saved time or due date.`:""} Open your life headquarters to choose your next step.${prep}${calendar}${guided}${execution}${knowledge}` };
+  if(kind==="transition")return {title:"Time to wrap up",body:review.support?cue+" Your 15-minute practice is coming up in My Plan.":"Save your place. Your 15-minute practice is coming up in My Plan."};
+  if(kind==="morning"&&(review.away||review.journey?.away)) return {title:"Resume when ready",body:"Whenever you are ready, open your life headquarters to review what is saved. No personal activity has been marked complete merely because time passed."+calendar+guided+execution+knowledge+recovery};
+  if(kind==="morning"&&review.support?.briefing==="compact")return {title:"Your day is ready",body:(review.nextActivity?prep.trim():review.suggestedNext??"Choose one useful next action.")+calendar+guided+execution+knowledge+recovery};
+  if(kind==="morning"&&review.journey)return {title:review.journey.away?"Resume when ready":"Your day is ready",body:review.agendaCount+" agenda items. "+review.journey.position+" of "+review.journey.total+" steps recorded complete. "+(review.journey.problem??"Open My Plan for the next custom practice.")+prep+calendar+guided+execution+knowledge+recovery};
+  if(kind==="morning") return { title:"Your day is ready", body:`${review.agendaCount} saved agenda items, ${review.openTasks} open tasks, and ${review.dailyHabits} daily habits to maintain.${review.overdueCount?` ${review.overdueCount} tasks have passed their saved time or due date.`:""} Open your life headquarters to choose your next step.${prep}${calendar}${guided}${execution}${knowledge}${recovery}` };
   if(kind==="attention") return {title:"A gentle check-in from DW",body:`${review.overdueCount} tasks have passed their saved time or due date without recorded completion. Review, adjust, or leave them for later — no judgment.`};
-  return {title:"Your evening review is ready",body:`${review.scheduledTasksCompleted} of ${review.scheduledTasksToday} tasks scheduled today are marked done. ${review.dailyHabitsLoggedToday} of ${review.dailyHabits} daily habits have a log today. ${review.tomorrowAgendaCount} items are on tomorrow's saved schedule. Review what to carry forward.${calendar}${execution}${knowledge}`};
+  return {title:"Your evening review is ready",body:`${review.scheduledTasksCompleted} of ${review.scheduledTasksToday} tasks scheduled today are marked done. ${review.dailyHabitsLoggedToday} of ${review.dailyHabits} daily habits have a log today. ${review.tomorrowAgendaCount} items are on tomorrow's saved schedule. Review what to carry forward.${calendar}${execution}${knowledge}${recovery}`};
 }

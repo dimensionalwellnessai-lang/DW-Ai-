@@ -1,3 +1,4 @@
+import { registerRecoveryRoutes } from "./recovery";
 import { registerGuidedWorkout } from "./guided-workout";
 import { registerKnowledgeRoutes } from "./knowledge";
 import { registerExecutionRoutes } from "./execution";
@@ -19,6 +20,7 @@ export function registerOperatingCycleRoutes(app: Express) {
   registerGuidedWorkout(app);
   registerExecutionRoutes(app);
   registerKnowledgeRoutes(app);
+  registerRecoveryRoutes(app);
   app.get("/api/operating-cycle/proactive", requireAuth, async (req, res) => {
     try {
       res.set("Cache-Control","private, no-store").json(await getOperatingCycleStatus(req.session.userId!));

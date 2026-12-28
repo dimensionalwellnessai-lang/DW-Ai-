@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation,useQuery } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link,useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/use-auth";
@@ -9,11 +9,11 @@ import { assignmentSpecSchema,executionProviders,providerNames,operationNames,re
 type Register={items:ExecutionItem[];total:number;preferences:ExecutionPreferences;summary:ExecutionSummary;backgroundReviewEnabled:boolean;gatewayProviders:ExecutionProvider[]};
 type Source={kind:"task"|"goal"|"project"|"life_project"|"insight";id:string;title:string};
 const path="/api/execution";
-const refresh=()=>Promise.all([path,"/api/operating-cycle","/api/operating-cycle/proactive","/api/tasks","/api/calendar","/api/today"].map(key=>queryClient.invalidateQueries({queryKey:[key]})));
+const refresh=()=>Promise.all(["/api/recovery",path,"/api/operating-cycle","/api/operating-cycle/proactive","/api/tasks","/api/calendar","/api/today"].map(key=>queryClient.invalidateQueries({queryKey:[key]})));
 const request=async(method:string,url:string,body?:unknown)=>(await apiRequest(method,url,body)).json();
 const inputClass="w-full rounded-md border border-input bg-background p-2 text-sm";
-function Job({job,userId}:{job:ExecutionItem;userId:string}){
-  const [share,setShare]=useState(false),[note,setNote]=useState(""),[open,setOpen]=useState(false);
+function Job({job,userId,initialOpen=false}:{job:ExecutionItem;userId:string;initialOpen?:boolean}){
+  const [share,setShare]=useState(false),[note,setNote]=useState(""),[open,setOpen]=useState(initialOpen);
   const detail=useQuery<{item:ExecutionItem;history:ExecutionAudit[]}>({queryKey:[path,userId,job.id],queryFn:()=>request("GET",path+"/jobs/"+job.id),enabled:open});
   const current=detail.data?.item&&detail.data.item.revision>job.revision?detail.data.item:job;
   const act=useMutation({mutationFn:(body:Record<string,unknown>)=>body.action==="run"?request("POST",path+"/jobs/"+job.id+"/run"):request("POST",path+"/jobs/"+job.id+"/command",{...body,revision:current.revision}),onSettled:refresh});
@@ -58,6 +58,8 @@ function Job({job,userId}:{job:ExecutionItem;userId:string}){
   </article>;
 }
 function RegisterView({userId}:{userId:string}){
+  const selected=new URLSearchParams(useSearch()).get("job");
+  const selectedJob=useQuery<{item:ExecutionItem;history:ExecutionAudit[]}>({queryKey:[path,userId,selected],queryFn:()=>request("GET",path+"/jobs/"+selected),enabled:!!selected,retry:false});
   const [offset,setOffset]=useState(0),[provider,setProvider]=useState<ExecutionProvider>("dw_local"),[operation,setOperation]=useState<ExecutionOperation>("portfolio_review"),[title,setTitle]=useState(""),[brief,setBrief]=useState(""),[source,setSource]=useState(""),[day,setDay]=useState(""),[priority,setPriority]=useState<AssignmentSpec["priority"]>("normal"),[due,setDue]=useState(""),[dependency,setDependency]=useState(""),[requestId,setRequestId]=useState(()=>crypto.randomUUID()),[error,setError]=useState("");
   const q=useQuery<Register>({queryKey:[path,userId,offset],queryFn:()=>request("GET",path+"?offset="+offset),refetchInterval:30000,retry:false});
   const sources=useQuery<Source[]>({queryKey:[path,userId,"sources"],queryFn:()=>request("GET",path+"/sources"),enabled:operation==="source_brief"});
@@ -68,6 +70,7 @@ function RegisterView({userId}:{userId:string}){
   return <section id="dw-assignments" aria-label="DW assignments" className="rounded-xl border bg-card p-4 space-y-4">
     <div><h2 className="font-semibold">DW assignments</h2><p className="text-xs text-muted-foreground">A single private register for DW’s own work, approvals, receipts and blockers. Your personal tasks stay separate.</p></div>
     {q.isPending&&<p className="text-sm">Loading assignments…</p>}{q.isError&&<p role="alert">Could not verify assignments. <Button size="sm" onClick={()=>void q.refetch()}>Retry</Button></p>}
+    {selected&&<div className="space-y-2"><Link href="/my-plan?view=assignments" className="text-xs underline">Back to all assignments</Link>{selectedJob.isError?<p role="alert" className="text-sm">Selected assignment unavailable.</p>:selectedJob.data?<Job key={selectedJob.data.item.id} job={selectedJob.data.item} userId={userId} initialOpen/>:<p role="status" className="text-xs">Loading selected assignment…</p>}</div>}
     {data&&p&&<>
       <p className="text-sm">{executionSummaryText(data.summary)}</p>
       <div className="rounded-md bg-muted/40 p-3 space-y-2 text-sm">
@@ -100,7 +103,7 @@ function RegisterView({userId}:{userId:string}){
           {(error||create.isError)&&<p role="alert" className="text-xs text-destructive">{error||parseApiError(create.error)}</p>}
         </form>
       </details>
-      {!data.items.length?<p className="text-sm text-muted-foreground">No saved assignments yet. Start with a daily review or a lesson pack.</p>:data.items.map(job=><Job key={job.id} job={job} userId={userId}/>)}
+      {!data.items.length?<p className="text-sm text-muted-foreground">No saved assignments yet. Start with a daily review or a lesson pack.</p>:data.items.filter(job=>job.id!==selected).map(job=><Job key={job.id} job={job} userId={userId}/>)}
       {data.total>20&&<div className="flex gap-2 items-center"><Button size="sm" variant="outline" disabled={offset===0} onClick={()=>setOffset(x=>Math.max(0,x-20))}>Previous</Button><span className="text-xs">{offset+1}–{Math.min(offset+20,data.total)} of {data.total}</span><Button size="sm" variant="outline" disabled={offset+20>=data.total} onClick={()=>setOffset(x=>x+20)}>Next</Button></div>}
     </>}
   </section>;

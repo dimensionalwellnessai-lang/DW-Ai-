@@ -1,9 +1,10 @@
+import { serverCalendarInfo } from "./life-calendar-sync";
 import { searchKnowledgeIn } from "./knowledge-search";
 import { knowledgeSummary } from "./knowledge-store";
 import { knowledgeSummaryText } from "@shared/knowledge";
 import { eq,and,desc,isNotNull } from "drizzle-orm";
 import { activeSources,buildOperatingCycle,isTaskClosed,isTaskDone } from "@shared/operating-cycle";
-import { contentPrompt,personalizedJourney,snapshotInfo,localDate } from "@shared/life-os";
+import { contentPrompt,personalizedJourney,localDate } from "@shared/life-os";
 import { journeyView,lessonForDay } from "@shared/transformation";
 import { calendarEvents,tasks,transformationJourneys,dwExecutionAssignments } from "@shared/schema";
 import { type ExecutionReceipt } from "@shared/execution";
@@ -80,7 +81,7 @@ export async function executeLocal(tx:Tx,row:ExecutionRow,now:number):Promise<Ex
   }
   if(s.operation==="schedule_action"){
     const req=scheduleRequestSchema.safeParse(s.schedule);if(!req.success)throw new LocalExecutionBlocked("The saved schedule specification is invalid.");
-    const sync=personal?.calendarSync,calendar=snapshotInfo(personal,now);
+    const sync=personal?.calendarSync,calendar=serverCalendarInfo(personal,now);
     if(calendar?.stale||sync?.mapping.length&&(!sync.lastSuccessAt||now-Date.parse(sync.lastSuccessAt)>120000))throw new LocalExecutionBlocked("Calendar is not freshly verified. Refresh and retry; no booking was created.");
     try{
       const plan=planAction(input,userId,req.data,now);

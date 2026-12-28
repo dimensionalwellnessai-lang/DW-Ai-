@@ -1,3 +1,4 @@
+import { RecoveryCenter } from "./recovery-center";
 import { useState } from "react";
 import { Link } from "wouter";
 import { useQuery,useMutation } from "@tanstack/react-query";
@@ -13,6 +14,7 @@ function OwnerHealth({userId}:{userId:string}){
   const check=useMutation({mutationFn:async()=>(await apiRequest("POST","/api/knowledge/workers/check",{provider,operation,confirmConnectionCheck:true})).json() as Promise<WorkerCheck>,onSettled:()=>queryClient.invalidateQueries({queryKey:["/api/knowledge","health",userId]})});
   const d=q.data;
   return <section className="space-y-3" aria-label="System health">
+    <RecoveryCenter userId={userId}/>
     <div className="rounded-xl border p-3">
       <h2 className="font-semibold">Life OS system health</h2><p className="text-xs text-muted-foreground">Real saved evidence, not a promise that every service is working.</p><Button variant="outline" size="sm" onClick={()=>q.refetch()} disabled={q.isFetching}>Refresh status</Button>
     </div>

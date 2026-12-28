@@ -1,4 +1,5 @@
 import { agendaFor, occurrences, type CycleBlock } from "./operating-cycle";
+import type { SupportPreference } from "./recovery";
 // Deterministic, provider-free transition policy. The schedule is not evidence
 // that the user is doing any activity. Only explicit actions record outcomes.
 export const transitionStatuses = ["pending", "preparing", "ready", "started", "completed", "partial", "skipped", "rest"] as const;
@@ -13,7 +14,7 @@ export type TransitionRecord = { key: string; status: TransitionStatus; note: st
 export type TransitionItem = Occurrence & { record: TransitionRecord; conflicts: number };
 export type TransitionPreferences = { enabled: boolean; timeZone: string | null; leadMinutes: number; notificationsEnabled: boolean };
 export type TransitionReminderState = { preferences: TransitionPreferences; states: Record<string, TransitionStatus> };
-export type TransitionView = { preferences: TransitionPreferences; now: TransitionItem | null; next: TransitionItem | null; recent: TransitionItem | null; lastReported: TransitionItem | null; savedNotes: TransitionRecord[]; excluded: number; asOf: string };
+export type TransitionView = { preferences: TransitionPreferences; now: TransitionItem | null; next: TransitionItem | null; recent: TransitionItem | null; lastReported: TransitionItem | null; savedNotes: TransitionRecord[]; excluded: number; asOf: string; support?:Pick<SupportPreference,"cue"|"feedback"> };
 const TERMINAL = new Set<TransitionStatus>(["completed", "partial", "skipped", "rest"]);
 export const isTerminal = (status: TransitionStatus) => TERMINAL.has(status);
 

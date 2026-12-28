@@ -1,9 +1,10 @@
+import { serverCalendarInfo } from "../lib/life-calendar-sync";
 import type { Express } from "express";
 import { registerLifeCalendar } from "./life-calendar";
 import { z } from "zod";
 import { requireAuth } from "./_shared";
 import { bundleDigest,installLifeOs,LifeOsConflict,readLifeOs,recordPersonalOutcome } from "../lib/life-os-store";
-import { contentPrompt,lifeOsBundleSchema,snapshotInfo } from "@shared/life-os";
+import { contentPrompt,lifeOsBundleSchema } from "@shared/life-os";
 import { transformationStore } from "../lib/transformation-store";
 const revision=z.number().int().nonnegative();
 const command=z.object({bundle:lifeOsBundleSchema,expectedRevision:revision,digest:z.string().length(64),carryExisting:z.boolean()}).strict();
@@ -13,7 +14,7 @@ export function registerLifeOsRoutes(app:Express){
   registerLifeCalendar(app);
   app.get(path,requireAuth,async(req,res)=>{
     try{const p=await readLifeOs(req.session.userId!),journey=await transformationStore.read(req.session.userId!);
-      res.set("Cache-Control","private, no-store").json({profile:p??null,journey:journey?.view??null,calendar:snapshotInfo(p),existingCompleted:journey?.completedDays??0});
+      res.set("Cache-Control","private, no-store").json({profile:p??null,journey:journey?.view??null,calendar:serverCalendarInfo(p),existingCompleted:journey?.completedDays??0});
     }catch{res.status(503).json({error:"Private Life OS unavailable."});}
   });
   app.get(path+"/export",requireAuth,async(req,res)=>{
@@ -22,7 +23,7 @@ export function registerLifeOsRoutes(app:Express){
   app.post(path+"/preview",requireAuth,async(req,res)=>{
     const result=lifeOsBundleSchema.safeParse(req.body);if(!result.success)return res.status(400).json({error:"Invalid Life OS bundle.",issues:result.error.issues.map(i=>({path:i.path.join("."),message:i.message}))});
     try{const p=await readLifeOs(req.session.userId!),journey=await transformationStore.read(req.session.userId!);
-      const b=result.data;res.set("Cache-Control","private, no-store").json({digest:bundleDigest(b),expectedRevision:p?.revision??0,existingCompleted:journey?.completedDays??0,needsCarry:!p&&!!journey?.completedDays,lessons:b.lessons.map(l=>({day:l.day,date:l.date,title:l.title})),initialReported:b.initialReported,calendar:snapshotInfo({revision:0,bundle:b,outcomes:{}})});
+      const b=result.data;res.set("Cache-Control","private, no-store").json({digest:bundleDigest(b),expectedRevision:p?.revision??0,existingCompleted:journey?.completedDays??0,needsCarry:!p&&!!journey?.completedDays,lessons:b.lessons.map(l=>({day:l.day,date:l.date,title:l.title})),initialReported:b.initialReported,calendar:serverCalendarInfo({revision:0,bundle:b,outcomes:{}})});
     }catch{res.sendStatus(503);}
   });
   app.post(path+"/import",requireAuth,async(req,res)=>{

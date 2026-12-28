@@ -1,18 +1,19 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { Link,useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest, parseApiError } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { transitionChatUrl, type TransitionView, type TransitionItem, type TransitionAction, type TransitionRecord } from "@shared/transitions";
+import { supportCues } from "@shared/recovery";
 
 function scheduledTime(item: TransitionItem, zone?: string | null) {
   return new Intl.DateTimeFormat(undefined, { timeZone: zone || undefined, weekday: "short", hour: "numeric", minute: "2-digit" }).format(new Date(item.start));
 }
 
-function TransitionControls({ item, zone, queryKey, onPlan }: { item: TransitionItem; zone?: string | null; queryKey: string[]; onPlan: () => void }) {
+function TransitionControls({ item, zone, queryKey, onPlan,support }: { item: TransitionItem; zone?: string | null; queryKey: string[]; onPlan: () => void;support?:TransitionView["support"] }) {
   const qc = useQueryClient();
   const [note, setNote] = useState(item.record.note || "");
   const [message, setMessage] = useState("");
@@ -37,7 +38,8 @@ function TransitionControls({ item, zone, queryKey, onPlan }: { item: Transition
         <span className="text-xs text-muted-foreground">{scheduledTime(item,zone)}</span>
       </div>
       {item.conflicts > 0 && <p className="text-xs text-muted-foreground" role="status">Overlapping activities detected. Check your plan before starting.</p>}
-      <p className="text-sm text-muted-foreground">Save where you are, prepare what you need, then begin with one manageable action. You can choose rest or adjust your schedule.</p>
+      <p className="text-sm text-muted-foreground">{support?supportCues[support.cue]+" You can choose rest or adjust your schedule.":"Save where you are, prepare what you need, then begin with one manageable action. You can choose rest or adjust your schedule."}</p>
+      {support?.feedback==="not_helpful"&&<p className="text-xs">You reported this cue wasn't helpful. <Link href="/my-plan?view=health" className="underline">Choose another cue</Link>; DW won't switch it without you.</p>}
       <label className="block text-xs font-medium" htmlFor="transition-continuation">Private continuation note</label>
       <Textarea id="transition-continuation" value={note} maxLength={500} onChange={e=>setNote(e.target.value)} placeholder="What did I finish? What is my next step when I return?" rows={2}/>
       <div className="flex flex-wrap gap-2">
@@ -107,7 +109,7 @@ export function AdaptiveTransitionCard() {
             <span className="shrink-0 text-xs text-muted-foreground">{scheduledTime(item,view.preferences.timeZone)}</span>
           </button> : null;
         })}
-        {focus && <TransitionControls key={user.id+focus.key} item={focus} zone={view.preferences.timeZone} queryKey={queryKey} onPlan={()=>navigate("/calendar")}/>}
+        {focus && <TransitionControls key={user.id+focus.key} item={focus} zone={view.preferences.timeZone} queryKey={queryKey} support={view.support} onPlan={()=>navigate("/calendar")}/>}
         {view.lastReported && <p className="text-xs text-muted-foreground" role="status">Latest reported scheduled outcome: {view.lastReported.title} — {view.lastReported.record.status}.</p>}
         {!focus && <p className="text-sm text-muted-foreground">No unresolved timed task or calendar event. You can rest or review your existing plan.</p>}
         {view.excluded > 0 && <p className="text-xs text-muted-foreground">Some records need an explicit time zone or valid start/end before they can support transitions.</p>}

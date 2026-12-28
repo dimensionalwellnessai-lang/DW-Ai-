@@ -2340,7 +2340,7 @@ export async function registerRoutes(
       }
 
       const execution=await handleExecutionMessage(message,req.session?.userId);
-      if(execution)return res.json({response:execution.response,action:req.session?.userId?{type:"navigate",path:parseKnowledgeCommand(message)?"/my-plan?view=knowledge":"/my-plan?view=assignments"}:null});
+      if(execution)return res.json({response:execution.response,action:req.session?.userId?{type:"navigate",path:parseKnowledgeCommand(message)?.kind==="status"?"/my-plan?view=health":parseKnowledgeCommand(message)?"/my-plan?view=knowledge":"/my-plan?view=assignments"}:null});
       // Detect Cosmic navigation intent before calling the full AI
       type CosmicTab = "calendar" | "insights" | "astrology" | "numerology";
       const lower = message.toLowerCase();

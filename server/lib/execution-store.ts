@@ -6,6 +6,7 @@ import { assignmentSpecSchema,terminalExecution,type AssignmentSpec,type Executi
 import { localDate } from "@shared/life-os";
 import { activeSources,isTimezone } from "@shared/operating-cycle";
 import { lockLifeSettings } from "./life-timezone";
+import { recoveryActive } from "./recovery-cycle";
 import { readLifeOs } from "./life-os-store";
 import { readCycle } from "./operating-cycle-read";
 import { scheduleRequestSchema } from "./operating-cycle-action";
@@ -68,12 +69,12 @@ async function createInside(tx:Tx,userId:string,requestId:string,raw:AssignmentS
 export async function createAssignment(userId:string,requestId:string,spec:AssignmentSpec,now=Date.now()){
   return db.transaction(async tx=>{await lockLifeSettings(tx,userId);return publicJob(await createInside(tx,userId,requestId,spec,now));});
 }
-export async function prepareDailyReview(userId:string,timezone:string,now:number){
+export async function prepareDailyReview(userId:string,timezone:string,now:number,recoveryToken?:string){
   if(!isTimezone(timezone))return;
   return db.transaction(async tx=>{
     await lockLifeSettings(tx,userId);const p=await readExecutionPreferences(userId,tx);
     const [cycle]=await tx.select({enabled:operatingCyclePreferences.enabled}).from(operatingCyclePreferences).where(eq(operatingCyclePreferences.userId,userId));
-    if(p.paused||!p.backgroundEnabled||!p.dailyReview||!cycle?.enabled)return;
+    if(p.paused||!p.backgroundEnabled||!p.dailyReview||!cycle?.enabled||recoveryToken&&!await recoveryActive(userId,recoveryToken,tx))return;
     const date=localDate(now,timezone);
     const spec:AssignmentSpec={provider:"dw_local",operation:"portfolio_review",title:"Daily portfolio review — "+date,brief:"Review the saved agenda, open responsibilities, active projects, lesson and assignment receipts. Identify what is verified, what is pending, and one realistic next step. Do not infer personal completion.",priority:"normal",dependsOn:[]};
     try{return publicJob(await createInside(tx,userId,"daily:"+date,spec,now,true));}
@@ -147,12 +148,12 @@ export async function executionTimezone(userId:string,conn:Tx|typeof db=db){
 }
 export const leaseDuration=90000;
 const eligible:ExecutionStatus[]=["queued","running","waiting_external","cancel_requested"];
-export async function reserveExecution(userId:string,now:number,background:boolean,id?:string){
+export async function reserveExecution(userId:string,now:number,background:boolean,id?:string,recoveryToken?:string){
   return db.transaction(async tx=>{
     await lockLifeSettings(tx,userId);
     const p=await readExecutionPreferences(userId,tx);
     const [cycle]=await tx.select({enabled:operatingCyclePreferences.enabled}).from(operatingCyclePreferences).where(eq(operatingCyclePreferences.userId,userId));
-    if(background&&(!p.backgroundEnabled||!cycle?.enabled))return null;
+    if(background&&(!p.backgroundEnabled||!cycle?.enabled||recoveryToken&&!await recoveryActive(userId,recoveryToken,tx)))return null;
     const candidates=await tx.select().from(jobs).where(and(eq(jobs.userId,userId),inArray(jobs.status,eligible),id?eq(jobs.id,id):undefined,
       or(isNull(jobs.nextAttemptAt),lte(jobs.nextAttemptAt,new Date(now))),or(isNull(jobs.leaseUntil),lte(jobs.leaseUntil,new Date(now)))))
       .orderBy(sql`CASE WHEN ${jobs.cancelRequested} THEN 0 WHEN ${jobs.spec}->>'priority'='high' THEN 1 WHEN ${jobs.spec}->>'priority'='normal' THEN 2 ELSE 3 END`,sql`coalesce(${jobs.spec}->>'dueAt','9999')`,asc(jobs.createdAt)).limit(40).for("update");
@@ -177,8 +178,8 @@ export async function reserveExecution(userId:string,now:number,background:boole
 export async function releaseExecution(tx:Tx,row:ExecutionRow,patch:Partial<typeof jobs.$inferInsert>,now:number,event:string,detail?:string){
   const [out]=await tx.update(jobs).set({...patch,leaseToken:null,leaseUntil:null,revision:row.revision+1,updatedAt:new Date(now)}).where(whereJob(row.userId,row.id)).returning();await audit(tx,out,event,now,detail);return out;
 }
-export async function canProceed(tx:Tx,row:ExecutionRow,claim:ExecutionRow,background:boolean){
-  if(row.leaseToken!==claim.leaseToken||!row.leaseToken)return false;
+export async function canProceed(tx:Tx,row:ExecutionRow,claim:ExecutionRow,background:boolean,recoveryToken?:string){
+  if(row.leaseToken!==claim.leaseToken||!row.leaseToken||recoveryToken&&!await recoveryActive(row.userId,recoveryToken,tx))return false;
   const p=await readExecutionPreferences(row.userId,tx);
   if(row.cancelRequested)return true;
   if(p.paused)return false;

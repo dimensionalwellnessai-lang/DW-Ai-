@@ -5122,3 +5122,19 @@ export const dwWorkerChecks=pgTable("dw_worker_checks",{
   check:jsonb("check").notNull().$type<import("./knowledge").WorkerCheck>(),
   updatedAt:timestamp("updated_at").notNull().defaultNow(),
 },t=>[primaryKey({columns:[t.userId,t.provider,t.operation]})]);
+
+// One owner-scoped orchestration lease around the existing HQ review. Only
+// sanitized operational evidence is retained; no provider data or credentials.
+export const dwRecoveryCycles=pgTable("dw_recovery_cycles",{
+  userId:varchar("user_id").primaryKey().references(()=>users.id,{onDelete:"cascade"}),
+  leaseToken:varchar("lease_token"),
+  leaseUntil:timestamp("lease_until"),
+  currentRun:jsonb("current_run").$type<import("./recovery").RecoveryRun>(),
+  history:jsonb("history").notNull().$type<import("./recovery").RecoveryRun[]>().default([]),
+  updatedAt:timestamp("updated_at").notNull().defaultNow()
+});
+export const dwSupportPreferences=pgTable("dw_support_preferences",{
+  userId:varchar("user_id").primaryKey().references(()=>users.id,{onDelete:"cascade"}),
+  settings:jsonb("settings").notNull().$type<import("./recovery").SupportPreference>(),
+  updatedAt:timestamp("updated_at").notNull().defaultNow()
+});

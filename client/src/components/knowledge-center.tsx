@@ -13,7 +13,7 @@ type Register={sources:KnowledgeSource[];connections:Connection[];headquartersEn
 type Detail={source:KnowledgeSource;text:string|null;versions:(Snapshot&{id:string})[];links:KnowledgeLink[]};
 type Target=LinkTarget&{title:string};
 const req=async(method:string,path:string,body?:unknown)=>(await apiRequest(method,path,body)).json();
-const refresh=()=>Promise.all([root,"/api/operating-cycle/proactive","/api/execution"].map(key=>queryClient.invalidateQueries({queryKey:[key]})));
+const refresh=()=>Promise.all([root,"/api/recovery","/api/operating-cycle/proactive","/api/execution"].map(key=>queryClient.invalidateQueries({queryKey:[key]})));
 function Connect({connections,userId}:{connections:Connection[];userId:string}){
   const [token,setToken]=useState(""),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
   const [consent,setConsent]=useState(false);

@@ -7,32 +7,33 @@ import { executeLocal,LocalExecutionBlocked,makeReceipt } from "./execution-loca
 import { makeExecutionGateway,sha256,type ExecutionGateway,type GatewayState,type ExternalJob } from "./execution-gateway";
 import { refreshLifeCalendar } from "./life-calendar-sync";
 const MIN=60000;
+type Claim=ExecutionRow&{recoveryToken?:string};
 const exact=(r:ExecutionRow,c:ExecutionRow)=>r.leaseToken===c.leaseToken&&!!r.leaseToken;
-async function change(claim:ExecutionRow,now:number,background:boolean,apply:(tx:Parameters<Parameters<typeof db.transaction>[0]>[0],r:ExecutionRow)=>Promise<unknown>){
+async function change(claim:Claim,now:number,background:boolean,apply:(tx:Parameters<Parameters<typeof db.transaction>[0]>[0],r:ExecutionRow)=>Promise<unknown>){
   return db.transaction(async tx=>{
     await lockLifeSettings(tx,claim.userId);const r=await lockedJob(tx,claim.userId,claim.id);if(!r||!exact(r,claim))return false;
     // Never let an in-flight result silently overwrite a later cancel.
-    if(!await canProceed(tx,r,claim,background)){
+    if(!await canProceed(tx,r,claim,background,claim.recoveryToken)){
       await releaseExecution(tx,r,{status:r.cancelRequested?"cancel_requested":"queued",nextAttemptAt:new Date(now+MIN),problem:"Execution paused or background permission disabled."},now,"paused");return false;
     }
     return apply(tx,r);
   });
 }
-async function block(claim:ExecutionRow,now:number,background:boolean,message:string){
+async function block(claim:Claim,now:number,background:boolean,message:string){
   return change(claim,now,background,async(tx,r)=>releaseExecution(tx,r,{status:"blocked",problem:message,nextAttemptAt:null},now,"blocked",message));
 }
-async function transient(claim:ExecutionRow,now:number,background:boolean){
+async function transient(claim:Claim,now:number,background:boolean){
   return change(claim,now,background,async(tx,r)=>{
     const attempts=r.attempts+1;
     return releaseExecution(tx,r,{status:attempts>=3?"blocked":r.cancelRequested?"cancel_requested":"queued",
       attempts,problem:attempts>=3?"Could not verify execution after bounded retries. Review before retrying.":"Execution interrupted; retrying the same identity.",nextAttemptAt:attempts>=3?null:new Date(now+Math.min(60,2**attempts)*MIN)},now,"retryable_failure");
   });
 }
-async function preflight(claim:ExecutionRow,now:number,background:boolean,dispatch=false){
+async function preflight(claim:Claim,now:number,background:boolean,dispatch=false){
   return db.transaction(async tx=>{
     await lockLifeSettings(tx,claim.userId);const r=await lockedJob(tx,claim.userId,claim.id);
     if(!r||!exact(r,claim))return null;
-    if(!await canProceed(tx,r,claim,background)){await releaseExecution(tx,r,{status:r.cancelRequested?"cancel_requested":"queued",nextAttemptAt:new Date(now+MIN),problem:"Execution paused."},now,"paused");return null;}
+    if(!await canProceed(tx,r,claim,background,claim.recoveryToken)){await releaseExecution(tx,r,{status:r.cancelRequested?"cancel_requested":"queued",nextAttemptAt:new Date(now+MIN),problem:"Execution paused."},now,"paused");return null;}
     if(dispatch){
       if(r.cancelRequested)return r;
       if(!r.approvedAt||now-r.approvedAt.getTime()>7*86400000||!approvalValid(r,now)){
@@ -46,7 +47,7 @@ async function preflight(claim:ExecutionRow,now:number,background:boolean,dispat
     return r;
   });
 }
-async function remoteResult(claim:ExecutionRow,now:number,background:boolean,gateway:ExecutionGateway,external:ExternalJob,status:GatewayState,cancelMode:boolean){
+async function remoteResult(claim:Claim,now:number,background:boolean,gateway:ExecutionGateway,external:ExternalJob,status:GatewayState,cancelMode:boolean){
   if(status.state==="complete"&&!cancelMode){
     // Separately fetch the actual artifact; a provider's "complete" status
     // alone is not completion. Validate both the declared and actual bytes.
@@ -75,7 +76,7 @@ async function remoteResult(claim:ExecutionRow,now:number,background:boolean,gat
     return releaseExecution(tx,r,{status:"blocked",nextAttemptAt:null,problem:"The worker did not provide a verified assignment state."},now,"remote_unverified");
   });
 }
-async function runRemote(claim:ExecutionRow,now:number,background:boolean,gateway:ExecutionGateway){
+async function runRemote(claim:Claim,now:number,background:boolean,gateway:ExecutionGateway){
   const external:ExternalJob={id:claim.id,ownerId:claim.userId,digest:claim.digest,spec:claim.spec};
   if(!gateway.available(claim.spec.provider)){await block(claim,now,background,claim.remoteStarted?"No authorized zero-credit worker gateway is configured. No new payload was sent; prior worker state is unverified.":"No authorized zero-credit worker gateway is configured for this provider. Nothing was dispatched.");return;}
   let r=await preflight(claim,now,background);if(!r)return;
@@ -93,8 +94,8 @@ async function runRemote(claim:ExecutionRow,now:number,background:boolean,gatewa
   if(r.cancelRequested){await change(claim,now,background,(tx,row)=>releaseExecution(tx,row,{status:row.remoteStarted?"cancel_requested":"cancelled",nextAttemptAt:row.remoteStarted?new Date(now):null},now,"cancel_pending"));return;}
   await remoteResult(claim,now,background,gateway,external,await gateway.dispatch(external),false);
 }
-async function runLocal(claim:ExecutionRow,now:number,background:boolean){
-  if(claim.spec.operation==="schedule_action")await refreshLifeCalendar(claim.userId,now,true);
+async function runLocal(claim:Claim,now:number,background:boolean){
+  if(claim.spec.operation==="schedule_action")await refreshLifeCalendar(claim.userId,now,true,fetch,{background,recoveryToken:claim.recoveryToken});
   try{
     await change(claim,now,background,async(tx,r)=>{
       if(r.cancelRequested)return releaseExecution(tx,r,{status:"cancelled",nextAttemptAt:null,problem:null},now,"cancelled");
@@ -107,16 +108,16 @@ async function runLocal(claim:ExecutionRow,now:number,background:boolean){
 }
 /** Bounded, lease-based execution. Called by the existing HQ worker, or by an
  * explicit owner "run" action. No provider/model calls for local capabilities. */
-export async function runExecutionForUser(userId:string,now=Date.now(),opts:{background?:boolean;timezone?:string;id?:string;gateway?:ExecutionGateway}={}){
+export async function runExecutionForUser(userId:string,now=Date.now(),opts:{background?:boolean;timezone?:string;id?:string;gateway?:ExecutionGateway;recoveryToken?:string}={}){
   const background=!!opts.background,gateway=opts.gateway??makeExecutionGateway();
   if(background){
     const p=await readExecutionPreferences(userId);if(!p.backgroundEnabled)return {claimed:0};
-    if(opts.timezone&&p.dailyReview&&!p.paused)await prepareDailyReview(userId,opts.timezone,now);
+    if(opts.timezone&&p.dailyReview&&!p.paused)await prepareDailyReview(userId,opts.timezone,now,opts.recoveryToken);
   }
   let claimed=0;
   for(let i=0;i<(opts.id?1:3);i++){
-    const job=await reserveExecution(userId,now,background,opts.id);
-    if(!job)break;claimed++;
+    const row=await reserveExecution(userId,now,background,opts.id,opts.recoveryToken);
+    if(!row)break;claimed++;const job:Claim={...row,recoveryToken:opts.recoveryToken};
     try{if(job.spec.provider==="dw_local")await runLocal(job,now,background);else await runRemote(job,now,background,gateway);}
     catch{await transient(job,now,background);}
   }

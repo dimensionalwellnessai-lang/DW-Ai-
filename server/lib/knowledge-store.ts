@@ -4,6 +4,7 @@ import { db } from "../db";
 import { dwKnowledgeSources as sources,dwKnowledgeCredentials as credentials,dwKnowledgeVersions as versions,dwKnowledgeLinks as links,operatingCyclePreferences, dwWorkerChecks } from "@shared/schema";
 import { knowledgeSourceSchema,sourceStale,sourceSelector,connectedProviders,type ConnectedProvider,type KnowledgeSourceInput,type KnowledgeSource,type Snapshot,type LinkTarget,type KnowledgeLink,type KnowledgeSummary,type SourceSelector } from "@shared/knowledge";
 import { lockLifeSettings } from "./life-timezone";
+import { recoveryActive } from "./recovery-cycle";
 import { hashText,manualSnapshot,sealKnowledgeCredential,readSelectedSource,knowledgeProviderAvailable,KnowledgeProviderError } from "./knowledge-provider";
 import { localDate } from "@shared/life-os";
 import { readLifeOs } from "./life-os-store";
@@ -127,15 +128,17 @@ export async function knowledgeExport(userId:string){
   return {sources:rows.map(r=>({source:presentSource(r),text:r.snapshot?.text??null})),versions:history.map(r=>({sourceId:r.sourceId,snapshot:r.snapshot})),links:relations.map(presentLink),workerChecks:checks.map(r=>r.check)};
 }
 type Reservation={row:KnowledgeRow;generation:string;sealed:string;lease:string};
-async function reserve(userId:string,id:string,now:number,background:boolean):Promise<Reservation|null>{
+async function reserve(userId:string,id:string,now:number,background:boolean,expectedRevision?:number,recoveryToken?:string):Promise<Reservation|null>{
   return db.transaction(async tx=>{
     await lockLifeSettings(tx,userId);const row=await lockSource(tx,userId,id);
     if(!row)throw new KnowledgeError(404,"Selected source not found.");
+    if(expectedRevision!==undefined&&row.revision!==expectedRevision)throw new KnowledgeError(409,"Source changed. Reload before refreshing.");
+    if(recoveryToken&&!await recoveryActive(userId,recoveryToken,tx))return null;
     if(row.selector.provider==="manual"||(row.leaseUntil&&row.leaseUntil.getTime()>now))return null;
-    if(background){const [p]=await tx.select({enabled:operatingCyclePreferences.enabled}).from(operatingCyclePreferences).where(eq(operatingCyclePreferences.userId,userId));if(!p?.enabled||!row.background||!row.nextAttemptAt||row.nextAttemptAt.getTime()>now)return null;}
+    if(background){const [p]=await tx.select({enabled:operatingCyclePreferences.enabled}).from(operatingCyclePreferences).where(eq(operatingCyclePreferences.userId,userId));if(!p?.enabled||!row.background||row.nextAttemptAt&&row.nextAttemptAt.getTime()>now||!row.nextAttemptAt&&!["disconnected","awaiting_read"].includes(row.status))return null;}
     const provider=row.selector.provider,c=await credentialFor(tx,userId,provider);
     if(!c?.sealed||!knowledgeProviderAvailable(provider)){
-      await tx.update(sources).set({status:"disconnected",problem:"No currently configured authorized read-only connection. Source was not fetched.",nextAttemptAt:null,leaseToken:null,leaseUntil:null,revision:row.revision+1,updatedAt:new Date(now)}).where(own(userId,id));return null;
+      await tx.update(sources).set({status:"disconnected",problem:"No currently configured authorized read-only connection. Source was not fetched.",nextAttemptAt:c?.sealed&&row.background?new Date(now+HOUR):null,leaseToken:null,leaseUntil:null,revision:row.revision+1,updatedAt:new Date(now)}).where(own(userId,id));return null;
     }
     if(row.lastAttemptAt&&now-row.lastAttemptAt.getTime()<60000&&!row.leaseToken)return null;
     const lease=randomUUID();
@@ -143,8 +146,8 @@ async function reserve(userId:string,id:string,now:number,background:boolean):Pr
     return {row:claimed,generation:c.generation,sealed:c.sealed,lease};
   });
 }
-export async function syncKnowledgeSource(userId:string,id:string,now=Date.now(),background=false,send=fetch){
-  const claim=await reserve(userId,id,now,background);if(!claim)return {state:"not_eligible"};
+export async function syncKnowledgeSource(userId:string,id:string,now=Date.now(),background=false,send=fetch,expectedRevision?:number,recoveryToken?:string){
+  const claim=await reserve(userId,id,now,background,expectedRevision,recoveryToken);if(!claim)return {state:"not_eligible"};
   let s:Snapshot|undefined,problem:string|undefined;
   try{s=await readSelectedSource(userId,claim.row.selector,claim.sealed,now,send);}
   catch(e){problem=e instanceof KnowledgeProviderError?e.message:"Selected source could not be verified. Last saved version retained.";}
@@ -152,6 +155,7 @@ export async function syncKnowledgeSource(userId:string,id:string,now=Date.now()
     await lockLifeSettings(tx,userId);
     const row=await lockSource(tx,userId,id);if(!row||row.leaseToken!==claim.lease||row.revision!==claim.row.revision||row.selector.provider==="manual")return {state:"superseded"};
     const c=await credentialFor(tx,userId,row.selector.provider);if(c?.generation!==claim.generation)return {state:"superseded"};
+    if(recoveryToken&&!await recoveryActive(userId,recoveryToken,tx)){await tx.update(sources).set({status:"awaiting_read",leaseToken:null,leaseUntil:null,revision:row.revision+1,problem:"Background review was superseded; fetched data was discarded.",nextAttemptAt:new Date(now)}).where(own(userId,id));return {state:"superseded"};}
     if(background){const [p]=await tx.select({enabled:operatingCyclePreferences.enabled}).from(operatingCyclePreferences).where(eq(operatingCyclePreferences.userId,userId));if(!p?.enabled||!row.background){await tx.update(sources).set({status:"awaiting_read",leaseToken:null,leaseUntil:null,revision:row.revision+1,problem:"Background authorization changed; no fetched data was saved.",nextAttemptAt:null}).where(own(userId,id));return {state:"superseded"};}}
     if(s){
       const changed=s.sha256!==row.snapshot?.sha256;
@@ -166,7 +170,9 @@ export async function syncKnowledgeSource(userId:string,id:string,now=Date.now()
 }
 /** At most two selected sources per existing per-user HQ tick; lease is shared
  * with manual refresh. No background IO for manual or unapproved sources. */
-export async function syncDueKnowledge(userId:string,now=Date.now(),send=fetch){
-  const rows=await db.select({id:sources.id}).from(sources).where(and(eq(sources.userId,userId),eq(sources.background,true),lte(sources.nextAttemptAt,new Date(now)),or(isNull(sources.leaseUntil),lte(sources.leaseUntil,new Date(now))))).orderBy(asc(sources.nextAttemptAt)).limit(2);
-  const results=[];for(const row of rows)results.push(await syncKnowledgeSource(userId,row.id,now,true,send));return results;
+export async function syncDueKnowledge(userId:string,now=Date.now(),send=fetch,recoveryToken?:string){
+  const rows=await db.select({id:sources.id}).from(sources).where(and(eq(sources.userId,userId),eq(sources.background,true),
+    or(lte(sources.nextAttemptAt,new Date(now)),and(isNull(sources.nextAttemptAt),inArray(sources.status,["disconnected","awaiting_read"]),sql`EXISTS (SELECT 1 FROM ${credentials} WHERE ${credentials.userId}=${sources.userId} AND ${credentials.provider}=${sources.selector}->>'provider' AND ${credentials.sealed} IS NOT NULL)`)),
+    or(isNull(sources.leaseUntil),lte(sources.leaseUntil,new Date(now))))).orderBy(asc(sources.nextAttemptAt)).limit(2);
+  const results=[];for(const row of rows)results.push(await syncKnowledgeSource(userId,row.id,now,true,send,undefined,recoveryToken));return results;
 }

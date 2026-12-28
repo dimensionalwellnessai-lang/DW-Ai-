@@ -1,3 +1,4 @@
+import { supportCues } from "@shared/recovery";
 import { isTransitionHelp, type TransitionView } from "../../shared/transitions";
 
 export function formatTransitionHelp(view: TransitionView): string {
@@ -6,7 +7,8 @@ export function formatTransitionHelp(view: TransitionView): string {
   const zone = view.preferences.timeZone || "UTC";
   const when = new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(next.start));
   const availability = next.conflicts ? " Your schedule also has an overlapping activity; check your calendar before choosing." : "";
-  return `Your ${view.next ? "next scheduled" : "current scheduled"} activity is “${next.title}” (${when}).${availability} Let's preserve your current work: capture the next thought or step privately, prepare what you need, and begin with one manageable action. If you need rest or to adjust the plan, use Today. I haven't marked anything done or changed your calendar. What are you transitioning away from?`;
+  const guidance=view.support?supportCues[view.support.cue]+(view.support.feedback==="not_helpful"?" You said this cue was not helpful; choose another in System health.":""):"Let's preserve your current work: capture the next thought or step privately, prepare what you need, and begin with one manageable action.";
+  return `Your ${view.next ? "next scheduled" : "current scheduled"} activity is “${next.title}” (${when}).${availability} ${guidance} If you need rest or to adjust the plan, use Today. I haven't marked anything done or changed your calendar. What are you transitioning away from?`;
 }
 export async function handleTransitionMessage(message: string,userId?: string) {
   if (!isTransitionHelp(message)) return null;

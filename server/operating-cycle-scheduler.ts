@@ -1,4 +1,5 @@
 import { syncDueKnowledge,knowledgeSummary } from "./lib/knowledge-store";
+import { claimRecoveryCycle,recoveryActive,recordRecoveryLane,finishRecoveryCycle,readSupport,stopRecoveryWithin } from "./lib/recovery-cycle";
 import { runExecutionForUser } from "./lib/execution-runner";
 import { executionSummary } from "./lib/execution-store";
 /** Server-side, opt-in headquarters review: no model or paid API is used. */
@@ -64,6 +65,7 @@ export async function setOperatingCyclePreferences(userId: string, input: {
       ...(reset ? { lastReviewedAt: null, lastReview: null } : {}),
       ...(!current.enabled && input.enabled ? { lastReviewedAt: null } : {}),
     }).where(eq(prefs.userId,userId)).returning();
+    if(!input.enabled||reset)await stopRecoveryWithin(tx,userId,Date.now());
     await synchronizeLifeTimezone(tx,userId,input.timezone);
     return status(row, await timingFor(tx,userId));
   });
@@ -76,26 +78,46 @@ function noticeId(userId: string, date: string, kind: ReviewKind) {
 export async function runOperatingCycleForUser(
   userId: string, now = Date.now(), notify: typeof sendPushToUser = sendPushToUser,
 ): Promise<boolean> {
+  let lease:string|null=null;
+  let disposition:"completed"|"partial"|"stopped"="stopped";
   try {
+    lease=await claimRecoveryCycle(userId,now);
+    if(!lease)return false;
+    const token=lease;
     const [check]=await db.select().from(prefs).where(eq(prefs.userId,userId));
-    if(!check?.enabled || (check.lastReviewedAt && now-check.lastReviewedAt.getTime()<REVIEW_INTERVAL-60000)) return false;
+    if(!check?.enabled)return false;
     // A crash between transport and acknowledgement cannot prove delivery.
     // Recover the inbox receipt without resending a possibly accepted push.
     await db.update(notifications).set({metadata:sql`jsonb_set(coalesce(${notifications.metadata}, '{}'::jsonb), '{pushState}', '"unknown"'::jsonb)`})
       .where(and(eq(notifications.userId,userId),eq(notifications.type,"operating_cycle"),lt(notifications.createdAt,new Date(now-2*REVIEW_INTERVAL)),sql`${notifications.metadata}->>'pushState' = 'pending'`));
-    await refreshLifeCalendar(userId,now);
+    if(!await recoveryActive(userId,token))return false;
+    try {
+      const state=await refreshLifeCalendar(userId,now,false,fetch,{background:true,recoveryToken:token});
+      await recordRecoveryLane(userId,token,"calendar",{state:state==="refreshed"?"checked":state,detail:state==="refreshed"?"Selected calendar readback committed.":state==="unavailable"?"No configured selected-calendar connection; saved agenda preserved.":state==="failed"?"Calendar readback failed; last complete agenda retained.":"Calendar refresh not due or replaced by newer consent."},now);
+    } catch {
+      await recordRecoveryLane(userId,token,"calendar",{state:"failed",detail:"Calendar stage interrupted; existing records preserved."},now);
+    }
+    if(!await recoveryActive(userId,token))return false;
     let knowledge;
-    try{await syncDueKnowledge(userId,now);knowledge=await knowledgeSummary(userId,now,check.timezone);}catch{knowledge={sources:0,verified:0,stale:0,blocked:0,syncing:0,changedToday:0,unknown:true};}
+    try{
+      const result=await syncDueKnowledge(userId,now,fetch,token);knowledge=await knowledgeSummary(userId,now,check.timezone);
+      await recordRecoveryLane(userId,token,"knowledge",{state:result.some(r=>r.state==="failed")?"failed":result.some(r=>r.state==="superseded")?"superseded":"checked",detail:result.length+" selected read attempts; "+knowledge.stale+" stale or unverified saved sources."},now);
+    }catch{knowledge={sources:0,verified:0,stale:0,blocked:0,syncing:0,changedToday:0,unknown:true};await recordRecoveryLane(userId,token,"knowledge",{state:"failed",detail:"Knowledge stage interrupted; no current evidence asserted."},now);}
+    if(!await recoveryActive(userId,token))return false;
     let execution;
     try{
-      await runExecutionForUser(userId,now,{background:true,timezone:check.timezone});
+      const result=await runExecutionForUser(userId,now,{background:true,timezone:check.timezone,recoveryToken:token});
       execution=await executionSummary(userId,now,check.timezone);
-    }catch{execution={queued:0,running:0,awaitingApproval:0,blocked:0,verifiedToday:0,needsReview:0,cancelPending:0,needsRevision:0,unknown:true};}
-    const external=await loadBusy(userId,now);
+      await recordRecoveryLane(userId,token,"execution",{state:"checked",detail:result.claimed+" approved assignments claimed; "+execution.blocked+" blocked; "+execution.awaitingApproval+" awaiting owner approval."},now);
+    }catch{execution={queued:0,running:0,awaitingApproval:0,blocked:0,verifiedToday:0,needsReview:0,cancelPending:0,needsRevision:0,unknown:true};await recordRecoveryLane(userId,token,"execution",{state:"failed",detail:"Assignment stage interrupted; exact receipts remain authoritative."},now);}
+    if(!await recoveryActive(userId,token))return false;
+    let external:Awaited<ReturnType<typeof loadBusy>>;
+    try{external=await loadBusy(userId,now);}catch{external=undefined;}
     const result = await db.transaction(async tx => {
+      await lockLifeSettings(tx,userId);
       const [row] = await tx.select().from(prefs).where(eq(prefs.userId,userId))
         .for("update", {skipLocked:true});
-      if (!row?.enabled || !isTimezone(row.timezone)) return null;
+      if (!row?.enabled || !isTimezone(row.timezone) || !await recoveryActive(userId,token,tx)) return null;
       if (row.lastReviewedAt && now - row.lastReviewedAt.getTime() < REVIEW_INTERVAL - 60_000) return null;
       const timing=await timingFor(tx,userId);
       const input=await readCycle(tx,userId,now);
@@ -105,6 +127,9 @@ export async function runOperatingCycleForUser(
       const transitions = await tx.select({key:adaptiveTransitionRecords.occurrenceKey,status:adaptiveTransitionRecords.status}).from(adaptiveTransitionRecords).where(eq(adaptiveTransitionRecords.userId,userId));
       const review=buildProactiveReview(input,now,row.timezone,new Map(transitions.map(r=>[r.key,r.status as TransitionStatus])));
       review.away = journey ? journey.away : lastActive != null && now-lastActive >= 2*86400000;
+      const support=await readSupport(userId,tx);
+      if(support.revision>0)review.support={cue:support.cue,briefing:support.briefing};
+      if(review.calendarSource&&!review.calendarSource.verified||knowledge?.stale||knowledge?.unknown||execution?.blocked||execution?.unknown)review.recoveryAttention=true;
       if(knowledge&&(knowledge.sources||knowledge.unknown)){review.knowledge=knowledge;review.hasSavedWork=true;}
       if(execution&&(execution.unknown||Object.values(execution).some(Boolean))){review.execution=execution;review.hasSavedWork=true;}
       if(journey){review.journey=journey;review.hasSavedWork=true;}
@@ -127,14 +152,16 @@ export async function runOperatingCycleForUser(
       return {review,queued};
     });
     if (!result) return false;
+    await recordRecoveryLane(userId,token,"journey",{state:"checked",detail:"Saved schedule, plans and journey reviewed without inferring personal completion."},now);
     // Commit the inbox first; the generic OS notification is best effort.
     // Recheck preferences immediately before a push; no names or private details
     // appear on a device's lock screen. No retry that might duplicate a push.
+    let unknownDeliveries=0;
     for (const {id,kind} of result.queued) {
       let pushState = "suppressed";
       try {
         const current = await getOperatingCycleStatus(userId);
-        if (current.enabled && current.timezone === result.review.timezone &&
+        if (current.enabled && current.timezone === result.review.timezone && await recoveryActive(userId,token) &&
             dueReviewKinds(result.review,now,current.timing,current.attentionEnabled).includes(kind)) {
           const delivery = await notify(userId,{
             title:"DWAI",body:kind==="transition"?"Save your place. Your next practice is coming up.":"You have a new headquarters check-in.",notificationType:"operating_cycle",
@@ -143,15 +170,21 @@ export async function runOperatingCycleForUser(
           pushState = delivery.sent > 0 ? "sent" : "not_delivered";
         }
       } catch { pushState = "not_delivered"; }
+      if(pushState==="not_delivered")unknownDeliveries++;
       await db.update(notifications).set({metadata:{kind,dateKey:result.review.dateKey,pushState,deliveryEvidence:pushState==="sent"?"provider_accepted_not_device_confirmed":pushState}})
         .where(and(eq(notifications.id,id),eq(notifications.userId,userId)));
     }
+    await recordRecoveryLane(userId,token,"notifications",{state:unknownDeliveries?"failed":"checked",detail:result.queued.length+" durable inbox notices; "+unknownDeliveries+" not accepted by push provider. Device receipt not asserted."},now);
+    disposition="completed";
     return true;
   } catch {
+    disposition="partial";
     // Never expose record contents, SQL details, or secrets in logs or status.
     await db.update(prefs).set({lastError:"Background review could not finish. DW will try again."})
       .where(and(eq(prefs.userId,userId),eq(prefs.enabled,true))).catch(()=>{});
     throw new Error("Background headquarters review failed");
+  } finally {
+    if(lease)await finishRecoveryCycle(userId,lease,disposition,now).catch(()=>{});
   }
 }
 

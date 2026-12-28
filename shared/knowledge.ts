@@ -40,7 +40,7 @@ export function sourceStale(status:KnowledgeSourceStatus,lastSuccessAt:string|nu
 export function knowledgeSummaryText(s:KnowledgeSummary){return s.unknown?"Knowledge sources could not be verified.":`${s.verified} verified sources, ${s.stale} stale or unverified, ${s.blocked} blocked, ${s.changedToday} updated today.`;}
 export function parseKnowledgeCommand(message:string):{kind:"search";query:string}|{kind:"status"}|null{
   const m=message.trim();
-  if(/^(?:dw[,!:]?\s+)?(?:knowledge status|source status|system health)[?.!]?$/i.test(m))return {kind:"status"};
+  if(/^(?:dw[,!:]?\s+)?(?:knowledge status|source status|system health|recovery status|approval queue|recovery and approvals)[?.!]?$/i.test(m))return {kind:"status"};
   const match=/^(?:dw[,!:]?\s+)?(?:find in my life|find in my knowledge|search my life|search my sources)\s*:\s*([\s\S]{1,300})$/i.exec(m);
   return match&&match[1].trim()?{kind:"search",query:match[1].trim()}:null;
 }

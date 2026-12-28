@@ -44,6 +44,7 @@ export function PlanHubNav() {
       enabled: true,
     },
     {id:"movement",label:"Workouts",to:"/my-plan?view=movement",isActive:p=>p==="/my-plan"&&view==="movement",enabled:true},
+    {id:"health",label:"Recovery",to:"/my-plan?view=health",isActive:p=>p==="/my-plan"&&view==="health",enabled:true},
     {id:"knowledge",label:"Knowledge",to:"/my-plan?view=knowledge",isActive:p=>p==="/my-plan"&&view==="knowledge",enabled:true},
     {id:"dw-assignments",label:"DW work",to:"/my-plan?view=assignments",isActive:p=>p==="/my-plan"&&view==="assignments",enabled:true},
     {

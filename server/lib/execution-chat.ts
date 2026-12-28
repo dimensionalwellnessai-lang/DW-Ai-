@@ -22,8 +22,8 @@ export async function handleExecutionMessage(message:string,userId?:string){
     if(!userId)return {response:"Sign in to search your private Life OS records.",actionsTaken:[]};
     try{
       if(knowledge.kind==="status"){
-        const {readKnowledgeHealth}=await import("./knowledge-health");const h=await readKnowledgeHealth(userId);
-        return {response:knowledgeSummaryText(h.knowledge)+" "+(h.headquarters.enabled?h.headquarters.reviewStale?"Background review is stale or not verified.":"Last background review: "+h.headquarters.lastReviewAt+".":"Background review is off.")+" Open System Health or Knowledge on your dashboard. No live external search was triggered.",actionsTaken:[]};
+        const {readKnowledgeHealth}=await import("./knowledge-health"),{readRecoveryView}=await import("./recovery-view");const [h,recovery]=await Promise.all([readKnowledgeHealth(userId),readRecoveryView(userId)]);
+        return {response:knowledgeSummaryText(h.knowledge)+" "+(h.headquarters.enabled?h.headquarters.reviewStale?"Background review is stale or not verified.":"Last background review: "+h.headquarters.lastReviewAt+".":"Background review is off.")+" "+recovery.totalIssues+" shown exceptions, "+recovery.approvalCount+" awaiting approval, "+recovery.reviewCount+" receipts to review. Open System Health → Recovery & approvals. No live external search was triggered.",actionsTaken:[]};
       }
       const {searchKnowledge}=await import("./knowledge-search");const r=await searchKnowledge(userId,knowledge.query);
       return {response:(r.hits.length?r.hits.slice(0,6).map(h=>h.title+" ("+h.kind+", "+h.freshness+")\n"+h.excerpt+(h.conflict?"\nSimilar source titles differ; review before merging.":"")).join("\n\n"):"No current matching saved record.")+"\n\n"+r.limitations+(r.staleExcluded?" "+r.staleExcluded+" stale matches excluded.":"")+" Open Knowledge on your dashboard for original sources.",actionsTaken:[]};
