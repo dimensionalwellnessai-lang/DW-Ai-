@@ -5069,3 +5069,56 @@ export const dwExecutionEvents=pgTable("dw_execution_events",{
   detail:text("detail"),
   at:timestamp("at").notNull().defaultNow(),
 },t=>[index("dw_execution_event_owner_idx").on(t.userId,t.assignmentId,t.at)]);
+
+// Owner-approved selected-source registry. No provider credentials or private
+// text get serialized in metadata, health summaries, or worker status.
+export const dwKnowledgeCredentials=pgTable("dw_knowledge_credentials",{
+  userId:varchar("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  provider:text("provider").notNull().$type<import("./knowledge").ConnectedProvider>(),
+  generation:varchar("generation").notNull(),
+  sealed:text("sealed"),
+  updatedAt:timestamp("updated_at").notNull().defaultNow(),
+},t=>[primaryKey({columns:[t.userId,t.provider]}),check("dw_knowledge_credential_provider",sql`${t.provider} IN ('google_drive','gmail','github')`)]);
+export const dwKnowledgeSources=pgTable("dw_knowledge_sources",{
+  id:varchar("id").primaryKey(),
+  userId:varchar("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  sourceKey:text("source_key").notNull(),
+  selector:jsonb("selector").notNull().$type<import("./knowledge").SourceSelector>(),
+  title:text("title").notNull(),
+  background:boolean("background").notNull().default(false),
+  revision:integer("revision").notNull().default(1),
+  status:text("status").notNull().$type<import("./knowledge").KnowledgeSourceStatus>(),
+  snapshot:jsonb("snapshot").$type<import("./knowledge").Snapshot>(),
+  leaseToken:varchar("lease_token"),
+  leaseUntil:timestamp("lease_until"),
+  attempts:integer("attempts").notNull().default(0),
+  lastAttemptAt:timestamp("last_attempt_at"),
+  lastSuccessAt:timestamp("last_success_at"),
+  nextAttemptAt:timestamp("next_attempt_at"),
+  problem:text("problem"),
+  createdAt:timestamp("created_at").notNull().defaultNow(),
+  updatedAt:timestamp("updated_at").notNull().defaultNow(),
+},t=>[uniqueIndex("dw_knowledge_owner_key").on(t.userId,t.sourceKey),index("dw_knowledge_due").on(t.userId,t.background,t.nextAttemptAt),check("dw_knowledge_status",sql`${t.status} IN ('awaiting_read','verified','error','disconnected','syncing')`),check("dw_knowledge_revision",sql`${t.revision}>0 AND ${t.attempts}>=0`)]);
+export const dwKnowledgeVersions=pgTable("dw_knowledge_versions",{
+  id:varchar("id").primaryKey(),
+  userId:varchar("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  sourceId:varchar("source_id").notNull().references(()=>dwKnowledgeSources.id,{onDelete:"cascade"}),
+  snapshot:jsonb("snapshot").notNull().$type<import("./knowledge").Snapshot>(),
+  createdAt:timestamp("created_at").notNull().defaultNow(),
+},t=>[index("dw_knowledge_version_owner").on(t.userId,t.sourceId,t.createdAt)]);
+export const dwKnowledgeLinks=pgTable("dw_knowledge_links",{
+  id:varchar("id").primaryKey(),
+  userId:varchar("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  sourceId:varchar("source_id").notNull().references(()=>dwKnowledgeSources.id,{onDelete:"cascade"}),
+  target:jsonb("target").notNull().$type<import("./knowledge").LinkTarget>(),
+  targetKey:text("target_key").notNull(),
+  label:text("label").notNull(),
+  createdAt:timestamp("created_at").notNull().defaultNow(),
+},t=>[uniqueIndex("dw_knowledge_link_key").on(t.userId,t.sourceId,t.targetKey)]);
+export const dwWorkerChecks=pgTable("dw_worker_checks",{
+  userId:varchar("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  provider:text("provider").notNull(),
+  operation:text("operation").notNull(),
+  check:jsonb("check").notNull().$type<import("./knowledge").WorkerCheck>(),
+  updatedAt:timestamp("updated_at").notNull().defaultNow(),
+},t=>[primaryKey({columns:[t.userId,t.provider,t.operation]})]);

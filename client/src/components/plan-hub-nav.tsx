@@ -43,6 +43,7 @@ export function PlanHubNav() {
       isActive: (p) => p === "/my-plan"&&!view,
       enabled: true,
     },
+    {id:"knowledge",label:"Knowledge",to:"/my-plan?view=knowledge",isActive:p=>p==="/my-plan"&&view==="knowledge",enabled:true},
     {id:"dw-assignments",label:"DW work",to:"/my-plan?view=assignments",isActive:p=>p==="/my-plan"&&view==="assignments",enabled:true},
     {
       id: "plans",

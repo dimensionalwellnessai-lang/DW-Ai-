@@ -1,3 +1,4 @@
+import { syncDueKnowledge,knowledgeSummary } from "./lib/knowledge-store";
 import { runExecutionForUser } from "./lib/execution-runner";
 import { executionSummary } from "./lib/execution-store";
 /** Server-side, opt-in headquarters review: no model or paid API is used. */
@@ -83,6 +84,8 @@ export async function runOperatingCycleForUser(
     await db.update(notifications).set({metadata:sql`jsonb_set(coalesce(${notifications.metadata}, '{}'::jsonb), '{pushState}', '"unknown"'::jsonb)`})
       .where(and(eq(notifications.userId,userId),eq(notifications.type,"operating_cycle"),lt(notifications.createdAt,new Date(now-2*REVIEW_INTERVAL)),sql`${notifications.metadata}->>'pushState' = 'pending'`));
     await refreshLifeCalendar(userId,now);
+    let knowledge;
+    try{await syncDueKnowledge(userId,now);knowledge=await knowledgeSummary(userId,now,check.timezone);}catch{knowledge={sources:0,verified:0,stale:0,blocked:0,syncing:0,changedToday:0,unknown:true};}
     let execution;
     try{
       await runExecutionForUser(userId,now,{background:true,timezone:check.timezone});
@@ -102,6 +105,7 @@ export async function runOperatingCycleForUser(
       const transitions = await tx.select({key:adaptiveTransitionRecords.occurrenceKey,status:adaptiveTransitionRecords.status}).from(adaptiveTransitionRecords).where(eq(adaptiveTransitionRecords.userId,userId));
       const review=buildProactiveReview(input,now,row.timezone,new Map(transitions.map(r=>[r.key,r.status as TransitionStatus])));
       review.away = journey ? journey.away : lastActive != null && now-lastActive >= 2*86400000;
+      if(knowledge&&(knowledge.sources||knowledge.unknown)){review.knowledge=knowledge;review.hasSavedWork=true;}
       if(execution&&(execution.unknown||Object.values(execution).some(Boolean))){review.execution=execution;review.hasSavedWork=true;}
       if(journey){review.journey=journey;review.hasSavedWork=true;}
       const [guided] = await tx.select().from(transformationJourneys).where(eq(transformationJourneys.userId,userId));

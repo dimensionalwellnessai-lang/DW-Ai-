@@ -1,3 +1,4 @@
+import { registerKnowledgeRoutes } from "./knowledge";
 import { registerExecutionRoutes } from "./execution";
 import { registerJourney } from "../lib/journey";
 import type { Express } from "express";
@@ -15,6 +16,7 @@ import { getOperatingCycleStatus, setOperatingCyclePreferences } from "../operat
 export function registerOperatingCycleRoutes(app: Express) {
   registerJourney(app);
   registerExecutionRoutes(app);
+  registerKnowledgeRoutes(app);
   app.get("/api/operating-cycle/proactive", requireAuth, async (req, res) => {
     try {
       res.set("Cache-Control","private, no-store").json(await getOperatingCycleStatus(req.session.userId!));

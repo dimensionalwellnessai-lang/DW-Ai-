@@ -27,6 +27,7 @@ function Job({job,userId}:{job:ExecutionItem;userId:string}){
     {current.problem&&<p className="text-xs" role="status">{current.problem}</p>}
     {open&&<>
       <p className="text-xs font-medium">Approved scope / proposal</p><p className="text-sm whitespace-pre-wrap break-words">{current.spec.brief}</p>
+      {current.spec.knowledgeQuery&&<p className="text-xs">Private knowledge query: {current.spec.knowledgeQuery}</p>}
       {current.spec.source&&<p className="text-xs">Source: {current.spec.source.kind} {current.spec.source.id}</p>}
       {current.spec.lessonDay&&<p className="text-xs">Lesson {current.spec.lessonDay}</p>}
       {current.spec.schedule&&<p className="text-xs whitespace-pre-wrap">{current.spec.schedule.title} · {new Date(current.spec.schedule.start).toLocaleString([], {timeZone:current.spec.schedule.timezone})} – {new Date(current.spec.schedule.end).toLocaleTimeString([], {timeZone:current.spec.schedule.timezone})} ({current.spec.schedule.timezone}){"\n"}{current.spec.schedule.instructions}</p>}
@@ -82,14 +83,14 @@ function RegisterView({userId}:{userId:string}){
           e.preventDefault();
           if(create.isPending)return;
           const selected=sources.data?.find(x=>x.kind+":"+x.id===source);
-          const parsed=assignmentSpecSchema.safeParse({provider,operation,title,brief,priority,dependsOn:dependency?[dependency]:[],...(operation==="source_brief"&&selected?{source:{kind:selected.kind,id:selected.id}}:{}),...(["lesson_pack","content_brief"].includes(operation)&&day?{lessonDay:Number(day)}:{}),...(due?{dueAt:new Date(due).toISOString()}: {})});
+          const parsed=assignmentSpecSchema.safeParse({provider,operation,title,brief,priority,...(operation==="knowledge_brief"?{knowledgeQuery:brief}:{}),dependsOn:dependency?[dependency]:[],...(operation==="source_brief"&&selected?{source:{kind:selected.kind,id:selected.id}}:{}),...(["lesson_pack","content_brief"].includes(operation)&&day?{lessonDay:Number(day)}:{}),...(due?{dueAt:new Date(due).toISOString()}: {})});
           if(!parsed.success){setError(parsed.error.issues[0]?.message??"Check the assignment details.");return;}
           create.mutate(parsed.data);
         }}>
           <label className="block text-xs">Worker<select className={inputClass} value={provider} onChange={e=>{const v=e.target.value as ExecutionProvider;setProvider(v);setOperation(registry[v][0]);setSource("");setDay("");}}>{executionProviders.map(v=><option key={v} value={v}>{providerNames[v]}{v!=="dw_local"&&!data.gatewayProviders.includes(v)?" (not configured)":""}</option>)}</select></label>
           <label className="block text-xs">Work type<select className={inputClass} value={operation} onChange={e=>setOperation(e.target.value as ExecutionOperation)}>{registry[provider].filter(v=>v!=="schedule_action").map(v=><option key={v} value={v}>{operationNames[v]}</option>)}</select></label>
           <label className="block text-xs">Title<Input required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)}/></label>
-          <label className="block text-xs">Exact brief<textarea required className={inputClass} rows={4} maxLength={8000} value={brief} onChange={e=>setBrief(e.target.value)}/></label>
+          <label className="block text-xs">{operation==="knowledge_brief"?"Exact knowledge search query (up to 300 characters)":"Exact brief"}<textarea required className={inputClass} rows={4} maxLength={operation==="knowledge_brief"?300:8000} value={brief} onChange={e=>setBrief(e.target.value)}/></label>
           {operation==="source_brief"&&<label className="block text-xs">Saved source<select required className={inputClass} value={source} onChange={e=>setSource(e.target.value)}><option value="">Select a source</option>{sources.data?.map(v=><option key={v.kind+":"+v.id} value={v.kind+":"+v.id}>{v.title} ({v.kind})</option>)}</select></label>}
           {["lesson_pack","content_brief"].includes(operation)&&<label className="block text-xs">Lesson day {operation==="lesson_pack"?"(blank = current)":""}<Input type="number" min={1} max={90} required={operation==="content_brief"} value={day} onChange={e=>setDay(e.target.value)}/></label>}
           <label className="block text-xs">Priority<select className={inputClass} value={priority} onChange={e=>setPriority(e.target.value as AssignmentSpec["priority"])}><option>normal</option><option>high</option><option>low</option></select></label>

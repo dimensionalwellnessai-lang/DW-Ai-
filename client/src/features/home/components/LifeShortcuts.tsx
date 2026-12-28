@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { CalendarDays, ListChecks, ClipboardList, BookOpen, FolderKanban, BriefcaseBusiness, CheckSquare, Target } from "lucide-react";
+import { CalendarDays, ListChecks, ClipboardList, BookOpen, FolderKanban, BriefcaseBusiness, CheckSquare, Target, BookOpenCheck, Activity } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
 import { isRouteEnabled } from "@/routes/registry";
@@ -21,7 +21,9 @@ function OwnerShortcuts({userId}:{userId:string}){
     {title:"Projects",detail:"Active work",href:"/projects",Icon:FolderKanban},
     {title:"DW assignments",detail:work?work.awaitingApproval>0?work.awaitingApproval+" awaiting approval":work.blocked+work.cancelPending>0?work.blocked+work.cancelPending+" need attention":work.verifiedToday+" verified today":summary.isError?"Status unavailable":"Work & results",href:"/my-plan?view=assignments",Icon:BriefcaseBusiness},
     {title:"Tasks",detail:"Open responsibilities",href:isRouteEnabled("/tasks")?"/tasks":"/my-plan?view=routines",Icon:CheckSquare},
-    {title:"Goals",detail:"Progress & priorities",href:"/goals",Icon:Target}
+    {title:"Goals",detail:"Progress & priorities",href:"/goals",Icon:Target},
+    {title:"Knowledge",detail:"Find saved information",href:"/my-plan?view=knowledge",Icon:BookOpenCheck},
+    {title:"System health",detail:"Connections & recovery",href:"/my-plan?view=health",Icon:Activity}
   ];
   return <nav aria-label="Life headquarters shortcuts" className="space-y-2">
     <h2 className="text-sm font-semibold">Your life at a glance</h2>

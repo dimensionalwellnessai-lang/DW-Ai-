@@ -1,3 +1,4 @@
+import { knowledgeSummaryText } from "@shared/knowledge";
 import { executionSummaryText } from "@shared/execution";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -88,6 +89,7 @@ export function ProactiveCheckins({userId,timezone}: {userId:string;timezone:str
               <Link href="/tasks" className="text-xs text-primary underline">Review your tasks</Link>
             </div>}
             {review.transformation?.status==="active"&&<p className="text-xs">Becoming Me: Day {review.transformation.nextDay} · {review.transformation.title} — {review.transformation.completedDays}/90 recorded. <Link href="/talk?prefill=What%27s%20my%20lesson%20today%3F" className="underline">Learn with DW</Link></p>}
+            {review.knowledge&&<p className="text-xs">{knowledgeSummaryText(review.knowledge)} <Link href="/my-plan?view=health" className="underline">System health</Link></p>}
             {review.execution&&<p className="text-xs">{executionSummaryText(review.execution)} <Link href="/my-plan?view=assignments" className="underline">Review DW assignments</Link></p>}
             {review.suggestedNext&&<p className="text-xs">Suggested next step: {review.suggestedNext}</p>}
             {review.scheduleWarnings>0&&<p className="text-xs text-muted-foreground">Some recurring schedule items need manual review.</p>}

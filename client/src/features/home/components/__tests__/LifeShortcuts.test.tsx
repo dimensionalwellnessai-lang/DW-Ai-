@@ -15,6 +15,8 @@ describe("direct dashboard shortcut access",()=>{
     expect(screen.getByRole("link",{name:/Routines/}).getAttribute("href")).toBe("/my-plan?view=routines");
     expect(screen.getByRole("link",{name:/Becoming Me/}).getAttribute("href")).toBe("/my-plan?view=learning");
     expect(screen.getByRole("link",{name:/DW assignments/}).getAttribute("href")).toBe("/my-plan?view=assignments");
+    expect(screen.getByRole("link",{name:/Knowledge/}).getAttribute("href")).toBe("/my-plan?view=knowledge");
+    expect(screen.getByRole("link",{name:/System health/i}).getAttribute("href")).toBe("/my-plan?view=health");
     expect(vi.mocked(apiRequest).mock.calls.every(([method,url])=>method==="GET"&&url==="/api/execution/summary")).toBe(true);
   });
 });

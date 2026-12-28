@@ -1,3 +1,4 @@
+import { parseKnowledgeCommand } from "@shared/knowledge";
 import { parseExecutionCommand } from "@shared/execution";
 import { handleExecutionMessage } from "./lib/execution-chat";
 import { generateCookSessionRecipe } from "./openai";
@@ -2310,7 +2311,7 @@ export async function registerRoutes(
   // app for integration tests without dragging in this file's startup
   // side-effects (passport, OAuth, seeders, schedulers).
   const transitionOrChatQuota = (anonymous: boolean) => (req: Request, res: Response, next: NextFunction) => {
-    if (typeof req.body?.message === "string" && (parseExecutionCommand(req.body.message) || isTransitionHelp(req.body.message) || parseJourneyCommand(req.body.message) || isCustomPlanCommand(req.body.message))) return next();
+    if (typeof req.body?.message === "string" && (parseKnowledgeCommand(req.body.message) || parseExecutionCommand(req.body.message) || isTransitionHelp(req.body.message) || parseJourneyCommand(req.body.message) || isCustomPlanCommand(req.body.message))) return next();
     return requirePaidOrQuota("chat", undefined, { allowAnonymous: anonymous })(req, res, next);
   };
   app.post("/api/chat", chatLimiter, transitionOrChatQuota(false), chatHandler);
@@ -2326,7 +2327,7 @@ export async function registerRoutes(
   // ── DW Command endpoint ──────────────────────────────────────────────────────
   // Processes a short command/question from the floating widget.
   // Returns a text response plus an optional navigation action.
-  const executionOrChatQuota=(req:Request,res:Response,next:NextFunction)=>typeof req.body?.message==="string"&&parseExecutionCommand(req.body.message)?next():requirePaidOrQuota("chat")(req,res,next);
+  const executionOrChatQuota=(req:Request,res:Response,next:NextFunction)=>typeof req.body?.message==="string"&&(parseKnowledgeCommand(req.body.message)||parseExecutionCommand(req.body.message))?next():requirePaidOrQuota("chat")(req,res,next);
   app.post("/api/chat/command", chatLimiter, executionOrChatQuota, async (req, res) => {
     try {
       const { message } = req.body as { message?: string };
@@ -2339,7 +2340,7 @@ export async function registerRoutes(
       }
 
       const execution=await handleExecutionMessage(message,req.session?.userId);
-      if(execution)return res.json({response:execution.response,action:req.session?.userId?{type:"navigate",path:"/my-plan?view=assignments"}:null});
+      if(execution)return res.json({response:execution.response,action:req.session?.userId?{type:"navigate",path:parseKnowledgeCommand(message)?"/my-plan?view=knowledge":"/my-plan?view=assignments"}:null});
       // Detect Cosmic navigation intent before calling the full AI
       type CosmicTab = "calendar" | "insights" | "astrology" | "numerology";
       const lower = message.toLowerCase();

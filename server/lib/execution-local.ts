@@ -1,3 +1,6 @@
+import { searchKnowledgeIn } from "./knowledge-search";
+import { knowledgeSummary } from "./knowledge-store";
+import { knowledgeSummaryText } from "@shared/knowledge";
 import { eq,and,desc,isNotNull } from "drizzle-orm";
 import { activeSources,buildOperatingCycle,isTaskClosed,isTaskDone } from "@shared/operating-cycle";
 import { contentPrompt,personalizedJourney,snapshotInfo,localDate } from "@shared/life-os";
@@ -21,8 +24,15 @@ export async function executeLocal(tx:Tx,row:ExecutionRow,now:number):Promise<Ex
   const view=guided?(personal?personalizedJourney(personal,guided.status,now):journeyView(guided.status,guided.completedDays)):null;
   const refs:ExecutionReceipt["references"]=[];
   const privateLimit="Based only on saved account records at the recorded time. No completion, external research, or real-world activity is inferred.";
+  if(s.operation==="knowledge_brief"){
+    const found=await searchKnowledgeIn(tx,userId,s.knowledgeQuery!,now,false);
+    if(!found.hits.length)throw new LocalExecutionBlocked("No current saved knowledge matched. Review the source register; stale or disconnected information is excluded.");
+    const output=["PRIVATE KNOWLEDGE BRIEF — "+line(s.knowledgeQuery,300),found.limitations,...found.hits.map(h=>[h.title+" ("+h.kind+", "+h.freshness+")",h.capturedAt?"Captured: "+h.capturedAt:"Current saved record",h.conflict?"Similar title has another distinct saved version; compare sources before deciding.":"",h.excerpt].filter(Boolean).join("\n"))].join("\n\n");
+    return makeReceipt(output,now,"saved_records",found.hits.map(h=>({type:h.kind,id:h.id})),privateLimit+" Source references are historical evidence at verification time; no external worker received this text.");
+  }
   if(s.operation==="portfolio_review"){
     const cycle=buildOperatingCycle(input,now,timezone),summary=await executionSummary(userId,now,timezone,tx);
+    const knowledge=await knowledgeSummary(userId,now,timezone,tx);
     const feedback=await tx.select({title:dwExecutionAssignments.spec,review:dwExecutionAssignments.feedback}).from(dwExecutionAssignments).where(and(eq(dwExecutionAssignments.userId,userId),isNotNull(dwExecutionAssignments.feedback))).orderBy(desc(dwExecutionAssignments.updatedAt)).limit(5);
     const agenda=cycle.agenda.filter(a=>!a.external||!cycle.externalCalendar?.stale);
     const agendaLines=agenda.slice(0,30).map(a=>{if(a.taskId)refs.push({type:"task",id:a.taskId});return "- "+(a.allDay?"All day":new Intl.DateTimeFormat("en-US",{timeZone:timezone,hour:"numeric",minute:"2-digit"}).format(new Date(a.start)))+" — "+line(a.title)+(a.completed?" (marked done)":" (saved commitment)");});
@@ -38,6 +48,7 @@ export async function executeLocal(tx:Tx,row:ExecutionRow,now:number):Promise<Ex
       ...(view?.lesson?["Becoming Me: Day "+view.lesson.day+" — "+line(view.lesson.title),view.completedDays+" explicitly recorded complete; "+(view.personalized?.currentOutcome??"no current outcome asserted"),"Practice: "+line(view.lesson.practice,2000)]:["No active saved guided lesson."]),
       "DW — "+summary.verifiedToday+" verified deliverables today; "+(summary.queued+summary.running)+" queued/in progress (includes this review while preparing); "+summary.awaitingApproval+" awaiting approval; "+(summary.blocked+summary.cancelPending)+" blocked/cancellation pending; "+summary.needsReview+" await review; "+summary.needsRevision+" need revision. Review feedback in DW assignments before starting replacement work.",
       ...(feedback.length?["Recent private deliverable reviews (not shared with workers):",...feedback.map(f=>"- "+line(f.title.title)+": "+f.review?.decision.replaceAll("_"," ")+(f.review?.note?" — "+line(f.review.note,1500):""))]:[]),
+      "SOURCE STATUS — "+knowledgeSummaryText(knowledge)+" Review the Knowledge and System Health dashboard views for provenance and supporting records.",
       "NEXT: "+line(cycle.next?.proposal??(next?"Prepare for the next commitment.":"Choose one realistic saved responsibility or rest.")), "Nothing was marked complete, scheduled, or published by this review."].join("\n");
     return makeReceipt(text,now,"saved_records",refs,privateLimit);
   }

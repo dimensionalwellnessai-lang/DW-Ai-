@@ -76,6 +76,7 @@ export default function AccountDeletePage() {
         '/api/transformation',
         '/api/life-os/export',
         '/api/execution/export',
+        '/api/knowledge/export',
         '/api/transitions/export',
         '/api/operating-cycle/journey',
         '/api/operating-cycle/proactive',
@@ -87,7 +88,7 @@ export default function AccountDeletePage() {
         try {
           const response = await fetch(endpoint, { credentials: 'include' });
           if (response.ok) {
-            const name = ({ '/api/life-os/export': 'privateLifeOs', '/api/execution/export': 'dwExecution', '/api/transitions/export': 'transitions', '/api/operating-cycle/journey': 'customPlan', '/api/operating-cycle/proactive': 'backgroundCheckins' } as Record<string,string>)[endpoint] || endpoint.split('/').pop() || endpoint;
+            const name = ({ '/api/life-os/export': 'privateLifeOs', '/api/execution/export': 'dwExecution', '/api/knowledge/export': 'dwKnowledge', '/api/transitions/export': 'transitions', '/api/operating-cycle/journey': 'customPlan', '/api/operating-cycle/proactive': 'backgroundCheckins' } as Record<string,string>)[endpoint] || endpoint.split('/').pop() || endpoint;
             data[name] = await response.json();
           }
         } catch (e) {
