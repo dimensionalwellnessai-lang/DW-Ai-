@@ -142,6 +142,17 @@ function Workspace({
     E("");
     m.mutate({ record: { revision: q.data.revision, session }, exit });
   }
+  const converse=useMutation({
+    mutationFn:async({message,allowModel}:{message:string;allowModel:boolean})=>
+      (await(await apiRequest("POST",path+"/conversation",{revision:q.data!.revision,message,allowModel})).json()) as RecordState&{reply:{text:string;source:"local"|"provider"}},
+    onSuccess:next=>{client.setQueryData(key,{revision:next.revision,session:next.session});},
+    onError:()=>{conflict(true);E("Conversation not saved or session changed. Reload before continuing.");},
+    onSettled:()=>{lock.current=false;},
+  });
+  function ask(message:string,allowModel:boolean){
+    if(!q.data||q.isFetching||stale||lock.current)return;
+    lock.current=true;converse.mutate({message,allowModel});
+  }
   function dismiss() {
     if (lock.current) return;
     if (s?.deadline && !stale && !q.isFetching) {
@@ -186,7 +197,8 @@ function Workspace({
           <Runner
             key={s.plan.title}
             s={s}
-            busy={m.isPending}
+            busy={m.isPending||converse.isPending}
+            ask={ask}
             save={save}
             swap={() => {
               if (!s.deadline) edit(true);
@@ -371,26 +383,32 @@ function Runner({
   busy,
   save,
   swap,
+  ask,
 }: {
   s: Session;
   busy: boolean;
   save: (s: Session | null, exit?: boolean) => void;
   swap: () => void;
+  ask: (message:string,allowModel:boolean)=>void;
 }) {
   const [now, tick] = useState(Date.now),
     [message, M] = useState(""),
     [response, A] = useState(""),
     [note, N] = useState(s.note),
     [confirm, C] = useState(false),
-    [auto, U] = useState(false);
+    [auto, U] = useState(false),
+    [allowModel,setAllowModel]=useState(false),
+    [timerLabel,setTimerLabel]=useState(""),
+    [timerMinutes,setTimerMinutes]=useState(5);
+  const readiness=useQuery({queryKey:[path+"/conversation-readiness"],queryFn:async()=>(await(await apiRequest("GET",path+"/conversation-readiness")).json()) as {providerEnabled:boolean},retry:false});
   const step = s.plan.steps[s.index],
     seconds = left(s, now);
   useEffect(() => {
     tick(Date.now());
-    if (!s.deadline) return;
+    if (!s.deadline&&!s.timers?.length) return;
     const i = setInterval(() => tick(Date.now()), 250);
     return () => clearInterval(i);
-  }, [s.deadline]);
+  }, [s.deadline,s.timers?.length]);
   useEffect(() => {
     if (!auto || busy || !step?.rest || !s.deadline || left(s, Date.now()) > 0 || document.hidden)
       return;
@@ -422,7 +440,7 @@ function Runner({
           (s.plan.steps[s.index + 1]?.text ?? "A quick check-in.") +
           " Say done or skip to move on."
       );
-    if (/tired|too hard|easier|overwhelmed/.test(text) && !/pain|dizzy|hurt/.test(text)) {
+    if (/^(?:i(?: am|'m| feel) (?:too )?(?:tired|overwhelmed)|(?:this|it) is too hard|(?:make|can we make) (?:it|this) easier)$/.test(text)) {
       const shorten =
         seconds > 120 && ["clean", "study", "reflect", "create"].includes(s.plan.kind);
       save(change(s, shorten ? "shorter" : "pause", Date.now()));
@@ -432,19 +450,12 @@ function Runner({
           : "Let’s pause here. You can skip this step, stop or return later."
       );
     }
-    if (/pain|dizzy|hurt/.test(text)) {
+    if (/^(?:i(?: am|'m| feel) (?:dizzy|in pain)|(?:i|my [a-z]+) (?:have pain|hurts?)|this hurts|stop,? (?:pain|dizzy))$/.test(text)) {
       save(change(s, "pause", Date.now()));
       return A("Stop the activity. Take care of yourself before considering another step.");
     }
-    if (/why|help|stuck/.test(text))
-      return A(
-        "Try just the first part. " +
-          step.text.split(/[.?!] /)[0] +
-          ". If that doesn’t fit, skip it or adjust the plan."
-      );
-    A(
-      "I can guide the steps here. Try repeat, pause, resume, done, skip, back, easier or what’s next. Use DW chat for an open question."
-    );
+    A("");
+    ask(raw.trim().replace(/^dw[, ]+/i,""),allowModel);
   }
   const prompt =
     step && s.deadline && !seconds
@@ -538,8 +549,8 @@ function Runner({
           >
             <input
               className="rounded border px-2 bg-background min-w-0 flex-1"
-              aria-label="Session command"
-              placeholder="Try “easier” or “what’s next”"
+              aria-label="Session command" maxLength={1000}
+              placeholder="Ask a question or say “pause”"
               value={message}
               onChange={(e) => M(e.target.value)}
             />
@@ -548,13 +559,27 @@ function Runner({
             </Button>
           </form>
           {response && <p role="status">{response}</p>}
+          {!!s.conversation?.length&&<div className="space-y-2 max-h-48 overflow-y-auto rounded border p-2" aria-label="Private activity conversation">
+            {s.conversation.slice(-6).map((turn,i)=><div className="text-sm space-y-1" key={i}><p className="font-medium break-words">You: {turn.question}</p><p className="break-words">DW: {turn.answer}</p><p className="text-xs text-muted-foreground">{turn.source==="local"?"Local guidance":"Conversation provider"}</p></div>)}
+            <Button size="sm" variant="ghost" disabled={busy} onClick={()=>save({...s,conversation:[]})}>Clear saved activity conversation</Button>
+          </div>}
+          {readiness.data?.providerEnabled?<label className="flex gap-2 text-xs"><input type="checkbox" checked={allowModel} onChange={e=>setAllowModel(e.target.checked)}/>Allow configured conversation provider to receive this activity step and recent private activity messages</label>:<p className="text-xs text-muted-foreground">Local questions use your saved activity. Unrestricted AI conversation is not enabled.</p>}
+          {s.plan.kind==="cook"&&<details className="border rounded p-2">
+            <summary className="cursor-pointer text-sm">Additional cooking timers</summary>
+            <div className="space-y-2 mt-2">
+              {(s.timers??[]).map(t=><div className="flex justify-between items-center gap-2" key={t.id}><span className="text-sm break-words">{t.label}: {t.deadline>now?format(Math.ceil((t.deadline-now)/1000)):"Time up — check safe doneness"}</span><Button size="sm" variant="ghost" disabled={busy} onClick={()=>save({...s,timers:(s.timers??[]).filter(x=>x.id!==t.id)})}>Remove</Button></div>)}
+              <label className="text-xs block">Timer name<input className="block border rounded bg-background p-1 w-full" value={timerLabel} onChange={e=>setTimerLabel(e.target.value)} maxLength={80}/></label>
+              <label className="text-xs block">Minutes<input type="number" className="block border rounded bg-background p-1 w-full" min={1} max={1440} value={timerMinutes} onChange={e=>setTimerMinutes(Number(e.target.value))}/></label>
+              <Button type="button" size="sm" disabled={busy||!timerLabel.trim()||!Number.isInteger(timerMinutes)||timerMinutes<1||timerMinutes>1440||(s.timers?.length??0)>=8} onClick={()=>{save({...s,timers:[...(s.timers??[]),{id:crypto.randomUUID(),label:timerLabel.trim(),deadline:Date.now()+timerMinutes*60000}]});setTimerLabel("");}}>Add timer</Button>
+              <p className="text-xs">These timestamps persist with your session. Use kitchen timers for safety-critical cooking; background alerts are not guaranteed.</p>
+            </div>
+          </details>}
           <LocalControls prompt={prompt} onCommand={command} />
           <details>
             <summary>Commands and help</summary>
             <p>
               Try start, pause, resume, repeat, back, skip, done or what’s next. Use your keyboard’s
-              dictation if on-device commands are unavailable. For an open conversation, pause here
-              and return to DW chat.
+              dictation if on-device commands are unavailable. Ask questions within the activity. Local answers use saved instructions; a configured provider requires your permission.
             </p>
           </details>
           <Button

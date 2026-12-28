@@ -100,6 +100,43 @@ await owner.request("/api/life-os/together","PUT",{revision:0,session},409);
 assert.equal((await newcomer.request("/api/life-os/together")).session,null);
 console.log("PASS: guided-session save, resume, conflict protection and owner isolation");
 
+// Provider-disabled natural support, explicit outcomes and account boundaries.
+const sequence = [
+ ["Could you prepare a report for me?", "execute"],
+ ["Cook with me", "together"],
+ ["Teach me how to make this meal", "teach"],
+ ["Help me figure out why it did not work", "think"],
+ ["Remind me to check the oven in 20 minutes", "remind"],
+ ["Hold me accountable for practicing", "accountable"],
+ ["I just want to vent, no advice", "listen"],
+ ["Keep me company while I clean", "company"],
+ ["Give me space until tomorrow", "space"],
+];
+for (const [message,mode] of sequence) {
+  const reply=await owner.request("/api/chat/smart","POST",{message,conversationHistory:[]});
+  assert.ok(reply.supportModes.includes(mode), "Expected mode "+mode);
+  assert.equal((await owner.request("/api/recovery/support")).interaction.active.includes(mode),true);
+}
+assert.equal((await owner.request("/api/recovery/support")).interaction.quiet.enabled,true);
+assert.deepEqual((await newcomer.request("/api/recovery/support")).interaction.active,[]);
+const resume=await owner.request("/api/chat/command","POST",{message:"I'm ready to talk"});
+assert.equal((await owner.request("/api/recovery/support")).interaction.quiet.enabled,false);
+const answer=await owner.request("/api/life-os/together/conversation","POST",{revision:1,message:"Why are we doing this step?"});
+assert.equal(answer.session.index,1);
+assert.deepEqual(answer.session.marks,["done"]);
+assert.equal(answer.reply.source,"local");
+assert.equal(answer.session.conversation.length,1);
+await owner.request("/api/life-os/together/conversation","POST",{revision:1,message:"Where were we?"},409);
+await newcomer.request("/api/life-os/together/conversation","POST",{revision:2,message:"Where were we?"},409);
+const current=await owner.request("/api/life-os/together");
+assert.equal(current.session.conversation.length,1);
+assert.equal((await owner.request("/api/life-os/together/conversation-readiness")).providerEnabled,false);
+const reset=await owner.request("/api/chat/smart","POST",{message:"I woke up later. Interrupted sleep, neutral, I want to be by myself today, haven't had my water. I'm about to get in the shower."});
+assert.match(reset.response,/shower/i);
+assert.match(reset.response,/water/i);
+assert.match(reset.response,/nothing was marked complete or rescheduled/i);
+console.log("PASS: nine support choices saved privately, quiet and resume, local guided question with retained step, stale revision rejected, read-only morning adaptation");
+
 if (process.env.DWAI_PRIVATE_FIXTURE) {
   const bundle = JSON.parse(readFileSync(process.env.DWAI_PRIVATE_FIXTURE,"utf8"));
   const p = await owner.request("/api/life-os/preview", "POST", bundle);

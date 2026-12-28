@@ -6,6 +6,7 @@ import { db } from "../db";
 import { dwRecoveryCycles as cycles,dwSupportPreferences as support,operatingCyclePreferences as prefs } from "@shared/schema";
 import { defaultSupport,supportPreferenceSchema,type SupportPreference,type RecoveryRun,type RecoveryLane,type LaneEvidence } from "@shared/recovery";
 import { lockLifeSettings } from "./life-timezone";
+import { defaultInteraction, type Interaction } from "@shared/support-modes";
 type Tx=Parameters<Parameters<typeof db.transaction>[0]>[0];
 export class RecoveryError extends Error{constructor(public status:number,message:string){super(message);}}
 const MAX_HISTORY=20;
@@ -64,7 +65,7 @@ export async function readRecoveryCycle(userId:string,now:number){
 }
 export async function readSupport(userId:string,conn:Tx|typeof db=db){
   const [row]=await conn.select({settings:support.settings}).from(support).where(eq(support.userId,userId));
-  return row?.settings??defaultSupport;
+  return {...(row?.settings??defaultSupport),interaction:row?.settings.interaction??defaultInteraction};
 }
 export async function saveSupport(userId:string,settings:SupportPreference){
   const input=supportPreferenceSchema.parse(settings);
@@ -74,7 +75,21 @@ export async function saveSupport(userId:string,settings:SupportPreference){
     if(previous.revision!==input.revision)throw new RecoveryError(409,"Your support preferences changed. Reload before saving.");
     // Feedback refers to the saved cue, not the new cue; a changed cue has
     // not been tried just because a previous one was helpful.
-    const next={...input,revision:input.revision+1,feedback:input.cue===previous.cue?input.feedback:null};
+    const next={...input,interaction:input.interaction??previous.interaction,revision:input.revision+1,feedback:input.cue===previous.cue?input.feedback:null};
+    await tx.insert(support).values({userId,settings:next}).onConflictDoUpdate({target:support.userId,set:{settings:next,updatedAt:new Date()}});
+    return next;
+  });
+}
+
+/** Narrow atomic update for an explicit conversational support preference. */
+export async function updateInteraction(userId:string, mutate:(prior:Interaction)=>Interaction){
+  return db.transaction(async tx=>{
+    await lockLifeSettings(tx,userId);
+    const previous=await readSupport(userId,tx);
+    const prior=previous.interaction??defaultInteraction;
+    const interaction=mutate(prior);
+    if(JSON.stringify(interaction)===JSON.stringify(prior))return previous;
+    const next=supportPreferenceSchema.parse({...previous,interaction,revision:previous.revision+1});
     await tx.insert(support).values({userId,settings:next}).onConflictDoUpdate({target:support.userId,set:{settings:next,updatedAt:new Date()}});
     return next;
   });

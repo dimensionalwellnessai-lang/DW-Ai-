@@ -46,7 +46,7 @@ export function executionSummaryText(s:ExecutionSummary){
 }
 /** Narrow, explicit commands only. No arbitrary model-generated tool calls. */
 export function parseExecutionCommand(message:string):{kind:"status"|"portfolio"|"lesson"}|{kind:"knowledge";query:string}|{kind:"external";provider:Exclude<ExecutionProvider,"dw_local">;brief:string}|null{
-  const m=message.trim();
+  const m=message.trim().replace(/^(?:DW[, ]+)?(?:please |can you |could you |would you )/i,"").replace(/ for me[.!?]?$/i,"");
   if(/^(?:dw[,!:]?\s+)?(?:execution status|assignment status|what(?:'s| is) dw working on|what are you working on)[?.!]?$/i.test(m))return {kind:"status"};
   if(/^(?:dw[,!:]?\s+)?(?:prepare|create|build) (?:my |today's )?(?:daily |portfolio )review[.!]?$/i.test(m))return {kind:"portfolio"};
   if(/^(?:dw[,!:]?\s+)?(?:prepare|create|build) (?:my |today's )?lesson pack[.!]?$/i.test(m))return {kind:"lesson"};

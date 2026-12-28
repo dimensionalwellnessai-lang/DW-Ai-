@@ -144,13 +144,16 @@ describe.skipIf(!url)("private Master Life OS integration",()=>{
       expect(await database.db.select().from(calendarEvents).where(eq(calendarEvents.userId,other))).toEqual([]);
     }finally{vi.unstubAllEnvs();}
   },40000);
-  it.skipIf(!process.env.DWAI_PRIVATE_FIXTURE)("validates real private source without copying any data into the repository",async()=>{
+  it.skipIf(!process.env.DWAI_PRIVATE_FIXTURE)("validates an explicitly supplied fixture without copying its contents into the repository",async()=>{
     const b=lifeOsBundleSchema.parse(JSON.parse(readFileSync(process.env.DWAI_PRIVATE_FIXTURE!,"utf8")));
     await importBundle(realUser,b);
     const state=await get("/api/life-os",realUser);expect(state.profile.bundle.lessons).toHaveLength(90);
     expect(state.journey.completedDays).toBe(0);
-    const p=personalizedJourney(state.profile,"active",Date.parse("2026-12-27T20:00:00Z"));
-    expect(p.lesson?.day).toBe(2);expect(p.personalized?.currentOutcome).toBe("partial");
-    expect(state.profile.bundle.calendar.events.length).toBeGreaterThan(300);expect(snapshotInfo(state.profile)?.assistantOnly).toBeGreaterThan(0);
+    const t=Date.parse(b.lessons[1].date+"T12:00:00Z");
+    const local=new Intl.DateTimeFormat("en-CA",{timeZone:b.timezone,year:"numeric",month:"2-digit",day:"2-digit"}).format(t);
+    const expected=b.lessons.find(l=>l.date===local);
+    const p=personalizedJourney(state.profile,"active",t);
+    expect(p.lesson?.day).toBe(expected?.day??1);expect(p.personalized?.currentOutcome).toBe(b.initialReported.find(r=>r.day===(expected?.day??1))?.status??null);
+    expect(state.profile.bundle.calendar.events.length).toBe(b.calendar!.events.length);expect(snapshotInfo(state.profile)?.assistantOnly).toBe(b.calendar!.events.filter(e=>!e.ownerAction).length);
   },30000);
 });

@@ -1,3 +1,4 @@
+import { useSupportExperience } from "@/hooks/use-support-experience";
 import { TogetherHost } from "@/components/together";
 import { useState, useEffect, lazy, Suspense, Component, type ErrorInfo, type ReactNode } from "react";
 import { Switch, Route, useLocation, useSearch, Redirect } from "wouter";
@@ -569,6 +570,8 @@ function AppContent() {
   const { isOpen, completeTour, skipTour, startTourIfPending } = useInteractiveTour();
   const { user, isLoading: authLoading } = useAuth();
   const mainExperience = !authLoading && !isSetupPage && (!!user?.onboardingCompleted || isOnboardingComplete(user?.id));
+  const support=useSupportExperience(user?.id,mainExperience);
+  const allowPrompts=!user||(support.verified&&!support.quiet);
   const showBottomNav = mainExperience;
   const [usernameModalOpen, setUsernameModalOpen] = useState(false);
 
@@ -590,12 +593,12 @@ function AppContent() {
 
   // Trigger DW daily affirmation once per session
   useEffect(() => {
-    if (!user || !mainExperience) return;
+    if (!user || !mainExperience || !allowPrompts) return;
     const key = "dw_daily_affirmation_" + user.id + "_" + new Date().toISOString().split("T")[0];
     if (sessionStorage.getItem(key)) return;
     sessionStorage.setItem(key, "1");
     apiRequest("POST", "/api/notifications/dw-daily").catch(() => {});
-  }, [user, mainExperience]);
+  }, [user, mainExperience, allowPrompts]);
 
   // Start the accountability reminder scheduler for signed-in users.
   // Plans pre-task and post-task local notifications for today's tasks and
@@ -673,11 +676,11 @@ function AppContent() {
       <Toaster />
       <TutorialOverlay />
       <SyncTray />
-      {mainExperience && <FloatingAIWidget />}
+      {mainExperience && allowPrompts && <FloatingAIWidget />}
       {mainExperience && user && !demoActive && <TogetherHost key={user.id} owner={user.id}/>}
-      {mainExperience && <ReminderBanner />}
-      {mainExperience && (user?.onboardingCompleted || !user) && <WhatsNewModal />}
-      {mainExperience && user && !demoActive && <AccountabilityCheckIn key={user.id} />}
+      {mainExperience && (!user||support.verified) && <ReminderBanner quiet={support.quiet} keepCustom={support.interaction.quiet.keepCustomReminders}/>}
+      {mainExperience && allowPrompts && (user?.onboardingCompleted || !user) && <WhatsNewModal />}
+      {mainExperience && allowPrompts && user && !demoActive && <AccountabilityCheckIn key={user.id} />}
       <UsernameSetupModal
         open={usernameModalOpen}
         onClose={() => setUsernameModalOpen(false)}

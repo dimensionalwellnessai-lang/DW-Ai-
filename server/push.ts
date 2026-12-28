@@ -1,3 +1,4 @@
+import { quietAllows } from "@shared/support-modes";
 /**
  * Web Push delivery + server-side reminder scheduler.
  *
@@ -502,7 +503,10 @@ async function deleteSubscriptionByEndpoint(endpoint: string): Promise<void> {
 export async function sendPushToUser(
   userId: string,
   payload: ReminderPayload,
-): Promise<{ sent: number; removed: number }> {
+): Promise<{ sent: number; removed: number; suppressed?:boolean }> {
+  try{const {readSupport}=await import("./lib/recovery-cycle");
+    if(!quietAllows((await readSupport(userId)).interaction,payload.notificationType))return {sent:0,removed:0,suppressed:true};
+  }catch{return {sent:0,removed:0,suppressed:true};}
   if (!initialized) await initPush();
   if (!initialized) return { sent: 0, removed: 0 };
   const subs = await getUserSubscriptions(userId);
@@ -1068,6 +1072,8 @@ async function processUserTick(
       windowEnd,
     );
     for (const reminder of reminders) {
+      const {readSupport}=await import("./lib/recovery-cycle");
+      if(!quietAllows((await readSupport(userId)).interaction,reminder.payload.notificationType))continue;
       const key = sentKey(userId, reminder.payload.tag, reminder.fireAt);
       if (sentLedger.has(key)) continue;
       // Mark before dispatch so a slow send cannot be doubled-up by a

@@ -88,6 +88,10 @@ vi.mock("../lib/transformation-store", () => ({
   transformationStore: { read: journeyRead, start: journeyStart, complete: journeyComplete, setStatus: journeyStatus },
 }));
 
+vi.mock("../lib/recovery-cycle", async () => {
+  const {defaultInteraction}=await import("@shared/support-modes");
+  return {readSupport:vi.fn(async()=>({interaction:defaultInteraction})),updateInteraction:vi.fn(async(_id,fn)=>({interaction:fn(defaultInteraction)}))};
+});
 const generateChatResponse = vi.fn();
 const detectIntentAndRespond = vi.fn();
 const enforceOneQuestion = vi.fn((s: string) => s);

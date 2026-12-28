@@ -1,3 +1,5 @@
+import {z} from "zod";
+import {answerGuided} from "../lib/together-conversation";
 import type { Express } from "express";
 import { eq, sql } from "drizzle-orm";
 import { togetherSessions } from "@shared/schema";
@@ -17,6 +19,31 @@ export function registerTogether(app: Express) {
     } catch {
       res.status(503).json({ error: "Session unavailable." });
     }
+  });
+  app.get(path+"/conversation-readiness",requireAuth,(_req,res)=>res.json({providerEnabled:process.env.DWAI_GUIDED_CONVERSATION_AI==="1"&&process.env.DWAI_CHAT_LOCAL_ONLY!=="1",local:true,cameraUnderstanding:false}));
+  app.post(path+"/conversation",requireAuth,async(req,res)=>{
+    res.set("Cache-Control","private,no-store");
+    const parsed=z.object({revision:z.number().int().nonnegative(),message:z.string().trim().min(1).max(1000),allowModel:z.boolean().optional()}).strict().safeParse(req.body);
+    if(!parsed.success)return res.status(400).json({error:"Provide a question and the current saved revision."});
+    const userId=req.session.userId!;
+    try{
+      const [before]=await db.select().from(togetherSessions).where(eq(togetherSessions.userId,userId));
+      if(!before?.session||before.revision!==parsed.data.revision)return res.status(409).json({error:"Your activity changed. Reload before asking."});
+      const saved=recordSchema.parse({revision:before.revision,session:before.session}).session!;
+      const reply=await answerGuided(userId,saved,parsed.data.message,parsed.data.allowModel);
+      if(reply.supportChanged)res.set("X-DW-Support-Changed","1");
+      const session={...saved,conversation:[...(saved.conversation??[]),{question:parsed.data.message,answer:reply.text.slice(0,3000),source:reply.source}].slice(-12)};
+      const next=recordSchema.parse({revision:before.revision+1,session});
+      const ok=await db.transaction(async tx=>{
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
+        const [current]=await tx.select().from(togetherSessions).where(eq(togetherSessions.userId,userId));
+        if(current?.revision!==before.revision)return false;
+        await tx.update(togetherSessions).set({...next,updatedAt:new Date()}).where(eq(togetherSessions.userId,userId));
+        return true;
+      });
+      if(!ok)return res.status(409).json({error:"Your activity changed while answering. Reload; no session message was saved."});
+      return res.json({...next,reply});
+    }catch{return res.status(503).json({error:"Conversation could not be verified. Your step is not marked complete."});}
   });
   app.put(path, requireAuth, async (req, res) => {
     res.set("Cache-Control", "private, no-store");

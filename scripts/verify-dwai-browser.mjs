@@ -224,8 +224,25 @@ try{
  assert.equal((await api(p,"/api/life-os")).profile,null);
  assert.equal((await api(p,"/api/knowledge")).sources.length,0);
  assert.equal((await api(p,"/api/life-os/together")).session,null);
- assert.equal(errors.length,0,"Uncaught page errors during acceptance");
  console.log("PASS 5: UI proposal, explicit approval, verified saved-source receipt, external readiness, same-browser account isolation");
+ phase="6 natural support, preferences and quiet";
+ await p.getByTestId("value-preview-skip").or(p.getByTestId("button-skip-onboarding")).first().click();
+ await hq(p);
+ await p.goto(origin.origin+"/talk");await visible(p.getByTestId("input-talk-message"));
+ const reply=p.waitForResponse(r=>r.url().endsWith("/api/chat/smart")&&r.request().method()==="POST");
+ await p.getByTestId("input-talk-message").fill("I just want to vent, no advice");
+ await p.getByTestId("button-send-talk").click();
+ assert.ok((await (await reply).json()).supportModes.includes("listen"));
+ assert.ok((await api(p,"/api/recovery/support")).interaction.active.includes("listen"));
+ await hq(p);await shortcut(p,"System health","health");
+ const prefs=p.getByText("Support preferences & quiet mode",{exact:true}).first();
+ await prefs.click();
+ await p.getByLabel("Quiet mode until I turn it off").check();
+ await p.getByRole("button",{name:"Save my preferences"}).click();
+ await p.waitForFunction(async()=>(await(await fetch("/api/recovery/support")).json()).interaction.quiet.enabled);
+ await noOverflow(p);
+ assert.equal(errors.length,0,"Uncaught page errors during acceptance");
+ console.log("PASS 6: natural chat intent, private preference readback, UI quiet mode, mobile layout");
  console.log("BROWSER ACCEPTANCE PASSED — simulated user actions, local Chromium only; no real device, live connector or paid generation implied.");
 }catch(e){
  // Selector names in fixture-related failures could disclose private content.

@@ -1,3 +1,6 @@
+import { prepareChatSupport } from "../lib/chat-preflight";
+import { limitedSupportReply } from "../lib/support-chat";
+import { passiveSupport, permitsTool } from "@shared/support-modes";
 import { handleExecutionMessage } from "../lib/execution-chat";
 /**
  * Express handlers for /api/chat and /api/chat/smart.
@@ -92,14 +95,8 @@ export async function chatHandler(req: Request, res: Response) {
     }
 
     const userId = req.session.userId!;
-    const executionResult = await handleExecutionMessage(message,userId);
-    if(executionResult)return res.json(executionResult);
-    const transitionResult = await handleTransitionMessage(message, userId);
-    if (transitionResult) return res.json(transitionResult);
-    const journeyResult = await handleJourneyMessage(message, userId);
-    if (journeyResult) return res.json({ ...journeyResult, ...(triggerSuggestion ? { suggestion: triggerSuggestion } : {}) });
-    const customPlanResult = await handleCustomPlanMessage(message, req.session.userId);
-    if (customPlanResult) return res.json(customPlanResult);
+    const {support,meta:supportMeta,local}=await prepareChatSupport(message,userId,context,res);
+    if(local)return res.json({...local,...supportMeta,...(triggerSuggestion?{suggestion:triggerSuggestion}:{})});
     const journeyContext = await safeJourneyPrompt(userId);
 
     const snapshot = await getUserContextSnapshot(userId);
@@ -133,7 +130,7 @@ export async function chatHandler(req: Request, res: Response) {
       message,
       conversationHistory || [],
       userContext,
-      [dwModeResult.modeAddendum, DW_GUIDE_BEHAVIOR, CONVERSATIONAL_LEARNING_GUIDANCE, journeyContext].filter(Boolean).join("\n\n"),
+      [dwModeResult.modeAddendum, DW_GUIDE_BEHAVIOR, CONVERSATIONAL_LEARNING_GUIDANCE, journeyContext, support.prompt].filter(Boolean).join("\n\n"),
       companionContextBlock,
     );
 
@@ -142,6 +139,7 @@ export async function chatHandler(req: Request, res: Response) {
 
     const actionsTaken: string[] = [];
     for (const toolCall of toolCalls) {
+      if(!permitsTool(message,toolCall.name,support.decision)||!support.available)continue;
       try {
         switch (toolCall.name) {
           case "create_schedule_block":
@@ -194,7 +192,7 @@ export async function chatHandler(req: Request, res: Response) {
 
     let updatedCategories: string[] = [];
 
-    const extractedData = extractCategoryData(message, response, context);
+    const extractedData = !passiveSupport(support.decision)&&support.available&&/^(?:(?:dw[, ]+|please |can you |could you )*)(?:save|record|log|add)\b/i.test(message)?extractCategoryData(message,response,context):[];
 
     for (const item of extractedData) {
       try {
@@ -214,7 +212,7 @@ export async function chatHandler(req: Request, res: Response) {
       }
     }
 
-    const syncableItems = extractSyncableItems(message, response);
+    const syncableItems = !passiveSupport(support.decision)&&support.available&&support.decision.source==="explicit"&&support.decision.modes.includes("execute")?extractSyncableItems(message,response):[];
     let syncSessionId: string | undefined;
 
     if (syncableItems.length > 0) {
@@ -258,7 +256,7 @@ export async function chatHandler(req: Request, res: Response) {
       }
     }
 
-    const personSuggestion = req.session.userId ? await buildPersonSuggestion(req.session.userId, message) : null;
+    const personSuggestion = req.session.userId&&!passiveSupport(support.decision) ? await buildPersonSuggestion(req.session.userId, message) : null;
     const personMention = personSuggestion ? { personId: personSuggestion.personId, name: personSuggestion.name } : null;
     const mergedSuggestion = triggerSuggestion
       ? (personMention ? { ...triggerSuggestion, person: personMention } : triggerSuggestion)
@@ -270,6 +268,7 @@ export async function chatHandler(req: Request, res: Response) {
       actionsTaken,
       ...(mergedSuggestion ? { suggestion: mergedSuggestion } : {}),
       ...(personSuggestion ? { personSuggestion } : {}),
+      ...supportMeta,
       dwMode: dwModeResult.dwMode,
     });
   } catch (error: any) {
@@ -314,19 +313,13 @@ export async function smartChatHandler(req: Request, res: Response) {
       return res.status(400).json({ error: `Message is too long (max ${DW_MAX_MESSAGE_CONTENT_LENGTH} characters)` });
     }
 
-    const executionResult = await handleExecutionMessage(message,req.session.userId);
-    if(executionResult)return res.json(executionResult);
-    const transitionResult = await handleTransitionMessage(message, req.session.userId);
-    if (transitionResult) return res.json(transitionResult);
-    const journeyResult = await handleJourneyMessage(message, req.session.userId);
-    if (journeyResult) return res.json({ ...journeyResult, ...(triggerSuggestion ? { suggestion: triggerSuggestion } : {}) });
-    const customPlanResult = await handleCustomPlanMessage(message, req.session.userId);
-    if (customPlanResult) return res.json(customPlanResult);
-
+    const {support,meta:supportMeta,local}=await prepareChatSupport(message,req.session.userId,context,res);
+    if(local)return res.json({...local,...supportMeta,...(triggerSuggestion?{suggestion:triggerSuggestion}:{})});
     const aiConfig = getAiConfigStatus();
     if (!aiConfig.configured || testOverride === "unconfigured") {
       return res.json({
-        response: "I'm having a small moment on my end — nothing to worry about. Take a breath, and whenever you're ready, share what's on your mind. I'm not going anywhere.",
+        response: limitedSupportReply(support) ?? "I'm having a small moment on my end — nothing to worry about. Take a breath, and whenever you're ready, share what's on your mind. I'm not going anywhere.",
+        ...supportMeta,
         actionsTaken: [],
         ...(triggerSuggestion ? { suggestion: triggerSuggestion } : {}),
       });
@@ -414,7 +407,7 @@ export async function smartChatHandler(req: Request, res: Response) {
       typeof context === "string" && Object.prototype.hasOwnProperty.call(CONTEXT_SYSTEM_OVERRIDES, context)
         ? CONTEXT_SYSTEM_OVERRIDES[context]
         : undefined;
-    const composedOverride = [dwModeResult.modeAddendum, DW_GUIDE_BEHAVIOR, ctxOverride, CONVERSATIONAL_LEARNING_GUIDANCE, journeyContext]
+    const composedOverride = [dwModeResult.modeAddendum, DW_GUIDE_BEHAVIOR, ctxOverride, CONVERSATIONAL_LEARNING_GUIDANCE, journeyContext, support.prompt]
       .filter(Boolean)
       .join("\n\n");
 
@@ -447,6 +440,7 @@ export async function smartChatHandler(req: Request, res: Response) {
     let navigationAction: { path: string; reason: string } | null = null;
     if (result.toolCalls && result.toolCalls.length > 0) {
       for (const toolCall of result.toolCalls) {
+        if(!permitsTool(message,toolCall.name,support.decision)||!support.available)continue;
         try {
           // Parse arguments if they're a string (defensive)
           const args = typeof toolCall.arguments === "string"
@@ -461,11 +455,11 @@ export async function smartChatHandler(req: Request, res: Response) {
           // Guests can converse and navigate, but account-backed write tools
           // require a real user id so no personal data is stored anonymously.
           if (!userId) {
-            if (toolCall.name === "navigate_to" && args.path) {
+            if (toolCall.name === "navigate_to" && typeof args.path==="string" && /^\/(?!\/)[a-z0-9][a-z0-9/_-]*(?:\?[a-z0-9=&%_-]*)?$/i.test(args.path)) {
               navigationAction = { path: args.path, reason: args.reason || "" };
               actionsTaken.push(`Opening ${args.path}${args.reason ? ": " + args.reason : ""}`);
             } else if (toolCall.name === "create_workout_plan") {
-              actionsTaken.push("Generated workout plan based on your preferences");
+              // The provider may have drafted a plan, but no saved workout was verified.
             }
             continue;
           }
@@ -522,10 +516,10 @@ export async function smartChatHandler(req: Request, res: Response) {
               }
               break;
             case "create_workout_plan":
-              actionsTaken.push(`Generated workout plan based on your preferences`);
+              // Draft only; no verified saved workout.
               break;
             case "navigate_to":
-              if (args.path) {
+              if (typeof args.path==="string" && /^\/(?!\/)[a-z0-9][a-z0-9/_-]*(?:\?[a-z0-9=&%_-]*)?$/i.test(args.path)) {
                 navigationAction = { path: args.path, reason: args.reason || "" };
                 actionsTaken.push(`Opening ${args.path}${args.reason ? ": " + args.reason : ""}`);
               }
@@ -543,7 +537,7 @@ export async function smartChatHandler(req: Request, res: Response) {
               }
               break;
             case "log_habit_completion":
-              if (args.habitId && args.habitTitle) {
+              if (args.habitId && args.habitTitle && (await storage.getHabit(args.habitId))?.userId===userId) {
                 const existingLog = await storage.getTodaysHabitLog(args.habitId);
                 if (!existingLog) {
                   await storage.createHabitLog({
@@ -579,7 +573,7 @@ export async function smartChatHandler(req: Request, res: Response) {
               }
               break;
             case "update_goal_progress":
-              if (args.goalId && typeof args.progress === "number") {
+              if (args.goalId && typeof args.progress === "number" && Number.isFinite(args.progress) && args.progress>=0 && args.progress<=100 && (await storage.getGoal(args.goalId))?.userId===userId) {
                 await storage.updateGoal(args.goalId, {
                   progress: args.progress,
                 });
@@ -593,7 +587,7 @@ export async function smartChatHandler(req: Request, res: Response) {
       }
     }
 
-    const syncableItems = extractSyncableItems(message, result.response || "");
+    const syncableItems = !passiveSupport(support.decision)&&support.available&&support.decision.source==="explicit"&&support.decision.modes.includes("execute")?extractSyncableItems(message,result.response||""):[];
     let syncSessionId: string | undefined;
 
     if (userId && syncableItems.length > 0) {
@@ -637,10 +631,10 @@ export async function smartChatHandler(req: Request, res: Response) {
       }
     }
 
-    const safeResult = { ...result, response: enforceOneQuestion(result.response) };
+    const safeResult = { ...result, toolCalls:undefined, response: enforceOneQuestion(result.response)+(result.toolCalls?.length&&!actionsTaken.length?"\nNo requested data change was verified. Review the relevant records before retrying.":"") };
     // Use the hoisted triggerSuggestion (computed before the try block) so
     // there's a single source of truth across success and fallback paths.
-    const personSuggestion = req.session.userId ? await buildPersonSuggestion(req.session.userId, message) : null;
+    const personSuggestion = req.session.userId&&!passiveSupport(support.decision) ? await buildPersonSuggestion(req.session.userId, message) : null;
     const personMention = personSuggestion ? { personId: personSuggestion.personId, name: personSuggestion.name } : null;
     const mergedSuggestion = triggerSuggestion
       ? (personMention ? { ...triggerSuggestion, person: personMention } : triggerSuggestion)
@@ -652,6 +646,7 @@ export async function smartChatHandler(req: Request, res: Response) {
       navigation: navigationAction,
       ...(mergedSuggestion ? { suggestion: mergedSuggestion } : {}),
       ...(personSuggestion ? { personSuggestion } : {}),
+      ...supportMeta,
       dwMode: dwModeResult.dwMode,
     });
   } catch (error: any) {

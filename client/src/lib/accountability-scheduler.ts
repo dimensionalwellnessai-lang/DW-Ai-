@@ -1,3 +1,5 @@
+import {quietAllows} from "@shared/support-modes";
+import type {SupportPreference} from "@shared/recovery";
 /**
  * Accountability Scheduler
  *
@@ -144,6 +146,7 @@ const REPLAN_TRIGGER_KEYS = new Set<string>([
   "/api/schedule",
   "/api/accountability/preferences",
   "/api/transitions",
+  "/api/recovery/support",
 ]);
 
 function clearAllTimers(): void {
@@ -414,8 +417,8 @@ export async function planReminders(): Promise<{
     return { scheduled: 0, skipped: 0 };
   }
 
-  const [{tasks,events}, transitionState] = await Promise.all([loadRawTasksAndEvents(),fetchJson<TransitionReminderState>("/api/transitions/reminder-state")]);
-  if (!transitionState) {
+  const [{tasks,events}, transitionState,support] = await Promise.all([loadRawTasksAndEvents(),fetchJson<TransitionReminderState>("/api/transitions/reminder-state"),fetchJson<SupportPreference>("/api/recovery/support")]);
+  if (!transitionState || !support) {
     // Do not disclose names or forget the user's persisted skip decisions
     // when the local scheduler cannot verify the current reminder policy.
     plannedReminders.clear();
@@ -436,7 +439,7 @@ export async function planReminders(): Promise<{
     name:item.title,start:new Date(item.start),end:item.end?new Date(item.end):null,
   })) : null;
   const itemsFor = (days:number):ScheduleableItem[] => projected ? projected.filter(item=>{ const [start,end]=dayBounds(Date.now(),adaptiveZone!); let limit=end; for(let i=0;i<days;i++) limit=dayBounds(limit+1,adaptiveZone!)[1]; return item.start.getTime()>=start&&item.start.getTime()<limit; }) : [...tasksToItems(tasks,days),...eventsToItems(events,days)];
-  const quiet = (when:Date) => adaptiveZone ? transitionQuietHours(when,adaptiveZone,!!prefs.quietHoursEnabled,prefs.quietHoursStart,prefs.quietHoursEnd) : isInQuietHours(when,prefs);
+  const quiet = (when:Date) => !quietAllows(support.interaction,"pre_task",when.getTime()) || (adaptiveZone ? transitionQuietHours(when,adaptiveZone,!!prefs.quietHoursEnabled,prefs.quietHoursStart,prefs.quietHoursEnd) : isInQuietHours(when,prefs));
 
   // Items eligible for actual delivery (native OS, server push, in-page
   // setTimeout) are always today-only — we never schedule OS notifications
@@ -574,8 +577,8 @@ export async function planReminders(): Promise<{
         // helper uses both so we preserve them with split clones.
         return {
           base: it,
-          skipPre: isSkipped(preKey, it.start.getTime()) || (!!adaptiveZone && quiet(new Date(it.start.getTime()-minutesBefore*60000))),
-          skipPost: isSkipped(postKey, it.start.getTime()) || (!!adaptiveZone && quiet(it.end??new Date(it.start.getTime()+1800000))),
+          skipPre: isSkipped(preKey, it.start.getTime()) || quiet(new Date(it.start.getTime()-minutesBefore*60000)),
+          skipPost: isSkipped(postKey, it.start.getTime()) || quiet(it.end??new Date(it.start.getTime()+1800000)),
         };
       });
       // Schedule pre-only and post-only batches independently using the
@@ -628,7 +631,8 @@ export async function planReminders(): Promise<{
           skipped++;
         } else {
           const { id, name, start } = item;
-          safeSetTimeout(() => {
+          safeSetTimeout(async () => {
+            const latest=await fetchJson<SupportPreference>("/api/recovery/support");if(!latest||!quietAllows(latest.interaction,"pre_task"))return;
             if(adaptiveZone) void showLocalNotification("DW — Time to prepare", {body:"Save your next thought, prepare, and choose your next action in DW.",tag:"pre-task-"+id,data:{notificationType:"transition",url:"/"}});
             else void showPreTaskNotification(id, name, start);
           }, delay);
@@ -646,7 +650,8 @@ export async function planReminders(): Promise<{
           skipped++;
         } else {
           const { id, name } = item;
-          safeSetTimeout(() => {
+          safeSetTimeout(async () => {
+            const latest=await fetchJson<SupportPreference>("/api/recovery/support");if(!latest||!quietAllows(latest.interaction,"pre_task"))return;
             if(adaptiveZone) void showLocalNotification("DW — Check in", {body:"Record what actually happened, adjust, or choose rest.",tag:"post-task-"+id,data:{notificationType:"transition",url:"/"}});
             else void showPostTaskNotification(id, name);
           }, delay);

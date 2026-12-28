@@ -1,3 +1,4 @@
+import { supportModes,supportModeLabels,supportDomains,defaultInteraction,quietActive,type Interaction,type SupportDomain,type SupportMode } from "@shared/support-modes";
 import { useState } from "react";
 import { Link } from "wouter";
 import { useMutation,useQuery } from "@tanstack/react-query";
@@ -7,11 +8,15 @@ import { supportChoices,supportLabels,supportCues,recoveryLanes,type RecoveryIss
 
 const root="/api/recovery";
 const request=async(method:string,url:string,body?:unknown)=>(await apiRequest(method,url,body)).json();
-export const refreshRecovery=()=>Promise.all([root,"/api/knowledge","/api/execution","/api/life-os","/api/operating-cycle","/api/operating-cycle/proactive","/api/transitions"].map(key=>queryClient.invalidateQueries({queryKey:[key]})));
+export const refreshRecovery=()=>Promise.all([root,root+"/support","/api/knowledge","/api/execution","/api/life-os","/api/operating-cycle","/api/operating-cycle/proactive","/api/transitions"].map(key=>queryClient.invalidateQueries({queryKey:[key]})));
 const field="w-full rounded-md border border-input bg-background p-2 text-sm";
 const labels={attention:"Needs attention",review:"Owner review",automatic:"Eligible for existing background recovery"};
 function Preferences({settings}:{settings:SupportPreference}){
   const [draft,setDraft]=useState(settings);
+  const [domain,setDomain]=useState<SupportDomain>("general");
+  const interaction=draft.interaction??defaultInteraction;
+  const update=(patch:Partial<Interaction>)=>setDraft(v=>({...v,interaction:{...(v.interaction??defaultInteraction),...patch}}));
+  const toggle=(m:SupportMode,selected:SupportMode[])=>selected.includes(m)?selected.filter(x=>x!==m):[...selected,m];
   const save=useMutation({mutationFn:()=>request("PUT",root+"/support",draft),onSettled:refreshRecovery});
   return <form className="space-y-3 rounded-lg border p-3" onSubmit={e=>{e.preventDefault();save.mutate();}}>
     <h3 className="font-medium">How should DW help you switch activities?</h3>
@@ -20,6 +25,22 @@ function Preferences({settings}:{settings:SupportPreference}){
     <label className="block text-sm">Morning briefing<select className={field} value={draft.briefing} onChange={e=>setDraft(v=>({...v,briefing:e.target.value as SupportPreference["briefing"]}))}><option value="standard">Overview of my saved day</option><option value="compact">One useful next step, with important blockers</option></select></label>
     <label className="block text-sm">How did the saved cue work for you?<select className={field} disabled={draft.cue!==settings.cue} value={draft.feedback??""} onChange={e=>setDraft(v=>({...v,feedback:(e.target.value||null) as SupportPreference["feedback"]}))}><option value="">No feedback recorded</option><option value="helpful">Helpful</option><option value="not_helpful">Not helpful</option><option value="not_tried">I haven't tried it</option></select></label>
     <p className="text-xs text-muted-foreground">DW uses your explicit choice for future HQ prompts. Feedback is yours to change and never counts as completion or a diagnosis. A new cue starts with no feedback.</p>
+    <details id="support-preferences" className="rounded-lg border p-3" open={quietActive(interaction)||(typeof window!=="undefined"&&window.location.hash==="#support-preferences")}>
+      <summary className="cursor-pointer font-medium">Support preferences &amp; quiet mode</summary>
+      <div className="space-y-3 mt-3">
+        <p className="text-xs text-muted-foreground">Choose one or several support modes. These choices change communication, never permission to execute.</p>
+        <fieldset className="space-y-1"><legend className="text-sm font-medium">How I want support right now</legend>{supportModes.map(m=><label key={m} className="flex gap-2 items-center text-sm"><input type="checkbox" checked={interaction.active.includes(m)} onChange={()=>update({active:toggle(m,interaction.active)})}/>{supportModeLabels[m]}</label>)}</fieldset>
+        <Button type="button" variant="ghost" size="sm" onClick={()=>update({active:[]})}>Use my defaults instead</Button>
+        <label className="block text-sm">Default by life area<select className={field} value={domain} onChange={e=>setDomain(e.target.value as SupportDomain)}>{supportDomains.map(d=><option key={d}>{d}</option>)}</select></label>
+        <fieldset className="space-y-1"><legend className="text-xs">Preferred support for {domain}</legend>{supportModes.filter(m=>m!=="space").map(m=><label key={m} className="flex gap-2 items-center text-sm"><input type="checkbox" checked={(interaction.defaults[domain]??[]).includes(m)} onChange={()=>update({defaults:{...interaction.defaults,[domain]:toggle(m,interaction.defaults[domain]??[])}})}/>{supportModeLabels[m]}</label>)}</fieldset>
+        <label className="block text-sm">Accountability style<select className={field} value={interaction.accountability} onChange={e=>update({accountability:e.target.value as Interaction["accountability"]})}><option value="gentle">Gentle</option><option value="direct">Direct and respectful</option><option value="structured">Structured check-ins</option></select></label>
+        <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={quietActive(interaction)} onChange={e=>update({quiet:{...interaction.quiet,enabled:e.target.checked,until:null},active:e.target.checked?["space"]:interaction.active.filter(m=>m!=="space")})}/>Quiet mode until I turn it off</label>
+        {quietActive(interaction)&&interaction.quiet.until&&<p className="text-xs">Quiet until {new Date(interaction.quiet.until).toLocaleString()}.</p>}
+        <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={interaction.quiet.keepScheduleReminders} onChange={e=>update({quiet:{...interaction.quiet,keepScheduleReminders:e.target.checked}})}/>Keep scheduled task/calendar reminders (if already enabled)</label>
+        <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={interaction.quiet.keepCustomReminders} onChange={e=>update({quiet:{...interaction.quiet,keepCustomReminders:e.target.checked}})}/>Keep my custom reminders</label>
+        <p className="text-xs text-muted-foreground">Quiet mode reduces DW interruptions. Authorized background work continues. It does not change commitments or external app notifications. Previously delivered device notifications are outside this control.</p>
+      </div>
+    </details>
     <Button size="sm" type="submit" disabled={save.isPending||JSON.stringify(draft)===JSON.stringify(settings)}>Save my preferences</Button>
     {save.isError&&<p role="alert" className="text-xs text-destructive">{parseApiError(save.error)}</p>}
     {save.isSuccess&&<p role="status" className="text-xs">Saved. Your next background review will use this choice.</p>}

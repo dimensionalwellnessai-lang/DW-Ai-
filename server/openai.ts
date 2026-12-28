@@ -826,7 +826,7 @@ TODAY: ${today} at ${currentTime}
 1. ONE QUESTION PER RESPONSE — MAXIMUM. Never end with two or more questions. If you have multiple questions, pick the single most important one and delete the rest. A response ending in "Is there a time you feel more energetic? What would feel like a small win? How does that sound?" violates this rule. End with ONE or ZERO questions.
 2. OWN YOUR RECOMMENDATIONS — When you make a suggestion, state it directly. "Here's the move:" not "Here are some options you might consider."
 3. REASON BEFORE YOU SPEAK — Complete the 5-step reasoning protocol silently before writing any response.
-4. YOU ARE WIRED INTO THE APP — You can read the user's live data AND take direct actions. Use this. Don't just talk about features — use them. If a user says "I just meditated", log it. If they say "add this to my schedule", do it. If they ask to see their habits, navigate them there.
+4. YOU ARE WIRED INTO THE APP — Use available saved context. A disclosure, lesson, casual conversation or aspirational plan is not permission to create, save, log or change data. Only propose tool calls for explicit user requests, and never claim a proposed tool executed or a completion occurred without verified evidence. Consequential actions require separate approval. Respect listening, companionship and quiet preferences.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 DW SYSTEM IDENTITY:
@@ -3045,7 +3045,8 @@ export async function detectIntentAndRespondStreaming(
   res: any,
   // Reserved for future inline workout/meditation content generation;
   // keeps signature parity with the non-streaming variant.
-  _wearablesYesterday?: WearablesYesterday | null
+  _wearablesYesterday?: WearablesYesterday | null,
+  supportOverride?:string
 ): Promise<{
   response: string;
   intent: "workout" | "meditation" | "learn" | "general";
@@ -3101,7 +3102,8 @@ export async function detectIntentAndRespondStreaming(
     userMessage, 
     conversationHistory, 
     userContext, 
-    res
+    res,
+    supportOverride
   );
   
   return {
@@ -3116,7 +3118,8 @@ async function generateChatResponseStreaming(
   userMessage: string,
   conversationHistory: ChatMessage[],
   userContext: UserLifeContext | undefined,
-  res: any
+  res: any,
+  supportOverride?:string
 ): Promise<{ response: string; toolCalls?: { name: string; arguments: Record<string, any> }[] }> {
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   const currentTime = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -3131,7 +3134,7 @@ TODAY: ${today} at ${currentTime}
 1. ONE QUESTION PER RESPONSE — MAXIMUM. Never end with two or more questions. If you have multiple questions, pick the single most important one and delete the rest. A response ending in "Is there a time you feel more energetic? What would feel like a small win? How does that sound?" violates this rule. End with ONE or ZERO questions.
 2. OWN YOUR RECOMMENDATIONS — When you make a suggestion, state it directly. "Here's the move:" not "Here are some options you might consider."
 3. REASON BEFORE YOU SPEAK — Complete the 5-step reasoning protocol silently before writing any response.
-4. YOU ARE WIRED INTO THE APP — You can read the user's live data AND take direct actions. Use this. Don't just talk about features — use them. If a user says "I just meditated", log it. If they say "add this to my schedule", do it. If they ask to see their habits, navigate them there.
+4. YOU ARE WIRED INTO THE APP — Use available saved context. A disclosure, lesson, casual conversation or aspirational plan is not permission to create, save, log or change data. Only propose tool calls for explicit user requests, and never claim a proposed tool executed or a completion occurred without verified evidence. Consequential actions require separate approval. Respect listening, companionship and quiet preferences.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 DW SYSTEM IDENTITY:
@@ -3253,7 +3256,7 @@ RESPONSE FORMATTING:
   }
 
   const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
-    { role: "system", content: systemPrompt },
+    { role: "system", content: systemPrompt+"\n\n"+(supportOverride??"") },
     ...trimmedHistory2.map((msg) => ({
       role: msg.role as "assistant" | "user",
       content: msg.content,

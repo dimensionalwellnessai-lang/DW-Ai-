@@ -1,3 +1,5 @@
+import {dayCheckSchema} from "@shared/day-adjustment";
+import {readDayAdjustment} from "../lib/day-adjustment-chat";
 import { registerRecoveryRoutes } from "./recovery";
 import { registerTogether } from "./together";
 import { registerGuidedWorkout } from "./guided-workout";
@@ -23,6 +25,12 @@ export function registerOperatingCycleRoutes(app: Express) {
   registerExecutionRoutes(app);
   registerKnowledgeRoutes(app);
   registerRecoveryRoutes(app);
+  app.post("/api/operating-cycle/adjust-day",requireAuth,async(req,res)=>{
+    const check=dayCheckSchema.safeParse(req.body);
+    if(!check.success)return res.status(400).json({error:"Describe the changes before reviewing your day."});
+    try{res.set("Cache-Control","private,no-store").json(await readDayAdjustment(req.session.userId!,check.data));}
+    catch{return res.status(503).json({error:"Could not confirm your current saved day. No changes made."});}
+  });
   app.get("/api/operating-cycle/proactive", requireAuth, async (req, res) => {
     try {
       res.set("Cache-Control","private, no-store").json(await getOperatingCycleStatus(req.session.userId!));

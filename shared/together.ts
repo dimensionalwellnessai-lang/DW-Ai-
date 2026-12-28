@@ -45,6 +45,8 @@ export const sessionSchema = z
     deadline: z.number().int().positive().nullable(),
     marks: z.array(z.enum(["done", "skipped"])).max(100),
     note: z.string().max(1000),
+    conversation:z.array(z.object({question:z.string().max(1000),answer:z.string().max(3000),source:z.enum(["local","provider"])}).strict()).max(12).optional(),
+    timers:z.array(z.object({id:z.string().uuid(),label:z.string().trim().min(1).max(80),deadline:z.number().int().positive()}).strict()).max(8).optional(),
     effort: z.enum(["easy", "right", "hard"]).optional(),
   })
   .strict()
@@ -52,7 +54,8 @@ export const sessionSchema = z
     (s) =>
       s.index === s.marks.length &&
       s.index <= s.plan.steps.length &&
-      (!s.deadline || s.index < s.plan.steps.length)
+      (!s.deadline || s.index < s.plan.steps.length) &&
+      (!s.timers || new Set(s.timers.map(t=>t.id)).size===s.timers.length)
   );
 export type Session = z.infer<typeof sessionSchema>;
 export const recordSchema = z
@@ -132,7 +135,7 @@ export function intent(message: string): Launch | null {
     .toLowerCase()
     .replace(/[.!?]+$/, "")
     .replace(/^dw[, ]+/, "")
-    .replace(/^(?:please |can you |will you )/, "")
+    .replace(/^(?:actually[, ]+|please |can you |could you |will you |would you )+/,"")
     .replace(/\s+/g, " ");
   if (
     [
@@ -141,6 +144,10 @@ export function intent(message: string): Launch | null {
       "/together",
       "resume my session",
       "do it with me",
+      "let's do this together",
+      "let us do this together",
+      "resume our session",
+      "do that with me",
     ].includes(value)
   )
     return {};

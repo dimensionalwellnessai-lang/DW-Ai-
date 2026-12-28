@@ -51,6 +51,10 @@ export async function apiRequest(
   });
 
   await throwIfResNotOk(res);
+  if(res.headers?.get?.("X-DW-Support-Changed")==="1" || (method==="PUT"&&url==="/api/recovery/support")){
+    void queryClient.invalidateQueries({queryKey:["/api/recovery/support"]});
+    void queryClient.invalidateQueries({queryKey:["/api/recovery"]});
+  }
   return res;
 }
 

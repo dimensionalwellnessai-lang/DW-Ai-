@@ -1,3 +1,4 @@
+import {quietAllows} from "@shared/support-modes";
 import { syncDueKnowledge,knowledgeSummary } from "./lib/knowledge-store";
 import { claimRecoveryCycle,recoveryActive,recordRecoveryLane,finishRecoveryCycle,readSupport,stopRecoveryWithin } from "./lib/recovery-cycle";
 import { runExecutionForUser } from "./lib/execution-runner";
@@ -136,7 +137,7 @@ export async function runOperatingCycleForUser(
       const [guided] = await tx.select().from(transformationJourneys).where(eq(transformationJourneys.userId,userId));
       if(guided?.curriculumVersion===JOURNEY_VERSION){const personal=await readLifeOs(userId,tx);attachTransformation(review,{...guided,...(personal?{view:personalizedJourney(personal,guided.status,now)}:{})});}
       const queued: {id:string;kind:ReviewKind}[]=[];
-      for (const kind of dueReviewKinds(review,now,timing,row.attentionEnabled)) {
+      for (const kind of quietAllows(support.interaction,"operating_cycle",now)?dueReviewKinds(review,now,timing,row.attentionEnabled):[]) {
         const id=noticeId(userId,review.dateKey,kind);
         const [inserted]=await tx.insert(ledger).values({id,userId,dateKey:review.dateKey,kind,createdAt:new Date(now)})
           .onConflictDoNothing().returning({id:ledger.id});
@@ -161,13 +162,13 @@ export async function runOperatingCycleForUser(
       let pushState = "suppressed";
       try {
         const current = await getOperatingCycleStatus(userId);
-        if (current.enabled && current.timezone === result.review.timezone && await recoveryActive(userId,token) &&
+        if (quietAllows((await readSupport(userId)).interaction,"operating_cycle",now) && current.enabled && current.timezone === result.review.timezone && await recoveryActive(userId,token) &&
             dueReviewKinds(result.review,now,current.timing,current.attentionEnabled).includes(kind)) {
           const delivery = await notify(userId,{
             title:"DWAI",body:kind==="transition"?"Save your place. Your next practice is coming up.":"You have a new headquarters check-in.",notificationType:"operating_cycle",
             url:"/command-center",tag:id,
           });
-          pushState = delivery.sent > 0 ? "sent" : "not_delivered";
+          pushState = delivery.suppressed ? "suppressed" : delivery.sent > 0 ? "sent" : "not_delivered";
         }
       } catch { pushState = "not_delivered"; }
       if(pushState==="not_delivered")unknownDeliveries++;

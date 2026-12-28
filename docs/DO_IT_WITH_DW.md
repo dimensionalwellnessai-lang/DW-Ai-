@@ -17,3 +17,7 @@ The walkthrough records explicit done and skip choices. An optional timed rest a
 ## Release checks
 
 Apply migrations/0053_dw_together.sql before enabling this build. No production migration is run during development. Test with a disposable local PostgreSQL instance using the existing operating-cycle instructions. Validate the migration twice, type checks, full suite, transformation and transition tests, then the build. Exercise camera and on-device speech on target devices before claiming device support.
+
+## Expanded support and context
+
+Saved sessions additionally support bounded private questions and answers and additional named timers. Questions outside short session commands use the saved step through the local conversation endpoint; they do not mark it complete. Unrestricted model conversation is optional, separately consented and disabled by default (DWAI_GUIDED_CONVERSATION_AI=1 alone is not authorization). Camera self-view remains a mirror, not camera understanding. Local question history can be cleared; the session revision protects against stale writes. Verify timer and speech behavior on the physical device before relying on them.

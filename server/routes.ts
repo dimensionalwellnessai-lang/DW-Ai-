@@ -1,3 +1,5 @@
+import {prepareChatSupport,isLocalChatRequest} from "./lib/chat-preflight";
+import {passiveSupport,permitsTool} from "@shared/support-modes";
 import { parseKnowledgeCommand } from "@shared/knowledge";
 import { parseExecutionCommand } from "@shared/execution";
 import { handleExecutionMessage } from "./lib/execution-chat";
@@ -2312,7 +2314,7 @@ export async function registerRoutes(
   // app for integration tests without dragging in this file's startup
   // side-effects (passport, OAuth, seeders, schedulers).
   const transitionOrChatQuota = (anonymous: boolean) => (req: Request, res: Response, next: NextFunction) => {
-    if (typeof req.body?.message === "string" && (parseKnowledgeCommand(req.body.message) || parseExecutionCommand(req.body.message) || isTransitionHelp(req.body.message) || parseJourneyCommand(req.body.message) || isCustomPlanCommand(req.body.message))) return next();
+    if (isLocalChatRequest(req.body?.message)) return next();
     return requirePaidOrQuota("chat", undefined, { allowAnonymous: anonymous })(req, res, next);
   };
   app.post("/api/chat", chatLimiter, transitionOrChatQuota(false), chatHandler);
@@ -2328,7 +2330,7 @@ export async function registerRoutes(
   // ── DW Command endpoint ──────────────────────────────────────────────────────
   // Processes a short command/question from the floating widget.
   // Returns a text response plus an optional navigation action.
-  const executionOrChatQuota=(req:Request,res:Response,next:NextFunction)=>typeof req.body?.message==="string"&&(parseKnowledgeCommand(req.body.message)||parseExecutionCommand(req.body.message))?next():requirePaidOrQuota("chat")(req,res,next);
+  const executionOrChatQuota=(req:Request,res:Response,next:NextFunction)=>isLocalChatRequest(req.body?.message)?next():requirePaidOrQuota("chat")(req,res,next);
   app.post("/api/chat/command", chatLimiter, executionOrChatQuota, async (req, res) => {
     try {
       const { message } = req.body as { message?: string };
@@ -2340,8 +2342,8 @@ export async function registerRoutes(
         return res.status(400).json({ error: `Message is too long (max ${DW_MAX_MESSAGE_CONTENT_LENGTH} characters)` });
       }
 
-      const execution=await handleExecutionMessage(message,req.session?.userId);
-      if(execution)return res.json({response:execution.response,action:req.session?.userId?{type:"navigate",path:parseKnowledgeCommand(message)?.kind==="status"?"/my-plan?view=health":parseKnowledgeCommand(message)?"/my-plan?view=knowledge":"/my-plan?view=assignments"}:null});
+      const {support,meta,local}=await prepareChatSupport(message,req.session?.userId,req.body?.context,res);
+      if(local)return res.json({...local,...meta,action:req.session?.userId&&(parseKnowledgeCommand(message)||parseExecutionCommand(message))?{type:"navigate",path:parseKnowledgeCommand(message)?.kind==="status"?"/my-plan?view=health":parseKnowledgeCommand(message)?"/my-plan?view=knowledge":"/my-plan?view=assignments"}:null});
       // Detect Cosmic navigation intent before calling the full AI
       type CosmicTab = "calendar" | "insights" | "astrology" | "numerology";
       const lower = message.toLowerCase();
@@ -2351,7 +2353,7 @@ export async function registerRoutes(
       else if (/\bnumerology\b|\blife path\b/.test(lower)) cosmicTab = "numerology";
       else if (/\bcosmic\b/.test(lower)) cosmicTab = "insights";
 
-      const action: { type: "navigate"; path: string; tab?: string } | null = cosmicTab
+      const action: { type: "navigate"; path: string; tab?: string } | null = cosmicTab&&!passiveSupport(support.decision)
         ? { type: "navigate", path: `/cosmic?tab=${cosmicTab}`, tab: cosmicTab }
         : null;
       const userId = req.session?.userId;
@@ -2366,12 +2368,12 @@ export async function registerRoutes(
         message,
         [],
         undefined,
-        undefined,
+        support.prompt,
         companionContextBlock,
       );
       const response = typeof rawAI === "string" ? rawAI : rawAI.content;
 
-      res.json({ response, action });
+      res.json({ response, action,...meta });
     } catch (error) {
       console.error("Command chat error:", error);
       res.status(500).json({ error: "Failed to process command" });
@@ -2397,9 +2399,9 @@ export async function registerRoutes(
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Connection', 'keep-alive');
       
-      const execution=await handleExecutionMessage(message,req.session?.userId);
-      if(execution){
-        res.write(`data: ${JSON.stringify({content:execution.response})}\n\n`);
+      const {support,meta,local}=await prepareChatSupport(message,req.session?.userId,context,res);
+      if(local){
+        res.write(`data: ${JSON.stringify({content:local.response,...meta})}\n\n`);
         res.write('data: [DONE]\n\n');res.end();return;
       }
       // Handle document attachments
@@ -2452,7 +2454,9 @@ export async function registerRoutes(
         enhancedMessage,
         safeStreamHistory,
         userContext,
-        res
+        res,
+        undefined,
+        support.prompt
       );
       
       // Execute tool calls if any (same as smart endpoint)
@@ -2460,6 +2464,7 @@ export async function registerRoutes(
       let navigationActionS: { path: string; reason: string } | null = null;
       if (result.toolCalls && result.toolCalls.length > 0) {
         for (const toolCall of result.toolCalls) {
+          if(!userId||!support.available||!permitsTool(message,toolCall.name,support.decision))continue;
           try {
             const args = typeof toolCall.arguments === 'string' 
               ? JSON.parse(toolCall.arguments) 
@@ -2522,10 +2527,10 @@ export async function registerRoutes(
                 }
                 break;
               case 'create_workout_plan':
-                actionsTaken.push(`Generated workout plan based on your preferences`);
+                // Draft only; no verified saved workout.
                 break;
               case 'navigate_to':
-                if (args.path) {
+                if (typeof args.path==="string" && /^\/(?!\/)[a-z0-9][a-z0-9/_-]*(?:\?[a-z0-9=&%_-]*)?$/i.test(args.path)) {
                   navigationActionS = { path: args.path, reason: args.reason || '' };
                   actionsTaken.push(`Opening ${args.path}${args.reason ? ': ' + args.reason : ''}`);
                 }
@@ -2581,7 +2586,7 @@ export async function registerRoutes(
                 }
                 break;
               case 'update_goal_progress':
-                if (args.goalId && typeof args.progress === 'number') {
+                if (args.goalId && typeof args.progress === 'number' && Number.isFinite(args.progress)&&args.progress>=0&&args.progress<=100&&(await storage.getGoal(args.goalId))?.userId===userId) {
                   await storage.updateGoal(args.goalId, {
                     progress: args.progress,
                   });
@@ -2596,7 +2601,7 @@ export async function registerRoutes(
       }
       
       // Handle syncable items (same as smart endpoint)
-      const syncableItems = extractSyncableItems(message, result.response || "");
+      const syncableItems = userId&&support.available&&!passiveSupport(support.decision)&&support.decision.source==="explicit"&&support.decision.modes.includes("execute")?extractSyncableItems(message,result.response||""):[];
       let syncSessionId: string | undefined;
       
       if (syncableItems.length > 0) {
@@ -12151,6 +12156,9 @@ Return ONLY this JSON:
   app.post("/api/notifications/dw-daily", requireAuth, async (req, res) => {
     try {
       const userId = req.session.userId!;
+      const {readSupport}=await import("./lib/recovery-cycle");
+      const {quietAllows}=await import("@shared/support-modes");
+      if(!quietAllows((await readSupport(userId)).interaction,"dw_affirmation"))return res.json({sent:false,suppressed:true});
       const today = new Date().toISOString().split("T")[0];
       // Check if we already sent one today
       const existing = await storage.getUserNotifications(userId);
