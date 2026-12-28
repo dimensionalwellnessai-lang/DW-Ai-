@@ -1,8 +1,11 @@
+import { collectOccurrences, isTerminal, type TransitionStatus } from "./transitions";
 import { journeyView, type JourneyStatus } from "./transformation";
-import { agendaFor, buildOperatingCycle, dayBounds, isTaskDone, type CycleInput } from "./operating-cycle";
+import { agendaFor, buildOperatingCycle, dayBounds, isTaskClosed, type CycleInput } from "./operating-cycle";
 
 export type ReviewKind = "transition" | "morning" | "attention" | "evening";
 export interface ProactiveReview {
+  /** Based only on last recorded app activity, not real-world behavior. */
+  away?: boolean;
   journey?: {position:number;total:number;away:boolean;slot?:string;problem?:string;booked?:boolean};
   transformation?: {status:JourneyStatus;completedDays:number;nextDay:number|null;title:string|null};
   reviewedAt: string;
@@ -54,19 +57,24 @@ function minuteOf(time:string|null|undefined, fallback:string) {
   const input=time&&/^([01]\d|2[0-3]):[0-5]\d$/.test(time)?time:fallback;
   const [h,m]=input.split(":").map(Number);return h*60+m;
 }
-export function buildProactiveReview(input:CycleInput, now:number, timezone:string):ProactiveReview {
+export function buildProactiveReview(input:CycleInput, now:number, timezone:string, states: ReadonlyMap<string,TransitionStatus> = new Map()):ProactiveReview {
   const snapshot=buildOperatingCycle(input,now,timezone);
   const {dateKey}=localClock(now,timezone);
   const [,tomorrowStart]=dayBounds(now,timezone);
   const [,tomorrowEnd]=dayBounds(tomorrowStart+1,timezone);
   const tomorrow=agendaFor(input,tomorrowStart,tomorrowEnd,timezone);
+  // An explicitly reported rest/partial/skip/completion resolves this old
+  // time slot, not the underlying task or a real deadline.
+  const resolvedSlots = new Set(collectOccurrences(input.tasks,input.events).items
+    .filter(item => states.has(item.key) && isTerminal(states.get(item.key)!))
+    .flatMap(item => item.reminderTaskId ? [item.reminderTaskId] : item.kind === "task" ? [item.sourceId] : []));
   const overdue=input.tasks.filter(task=>{
-    if (isTaskDone(task)) return false;
+    if (isTaskClosed(task)) return false;
     const end=task.scheduledEnd ? Date.parse(task.scheduledEnd) : NaN;
     const due=task.dueDate;
     // Date-only due dates are due through the end of the user's local day.
     const pastDue=due&&/^\d{4}-\d{2}-\d{2}$/.test(due) ? due<dateKey : !!due&&Number.isFinite(Date.parse(due))&&Date.parse(due)<now;
-    return (Number.isFinite(end)&&end<now)||pastDue;
+    return (Number.isFinite(end)&&end<now&&!resolvedSlots.has(task.id))||pastDue;
   });
   const todayTasks=new Map(snapshot.agenda.filter(item=>item.taskId).map(item=>[item.taskId!,item]));
   const daily=snapshot.maintenance.filter(h=>h.frequency.toLowerCase()==="daily");
@@ -100,11 +108,11 @@ export function dueReviewKinds(review:ProactiveReview, now:number, timing:Review
   const plan=review.journey;
 
   const lead=plan?.slot?Date.parse(plan.slot)-now:0;
-  if(attentionEnabled&&!plan?.away&&!plan?.booked&&lead>0&&lead<=25*60000)return ["transition"];
+  if(attentionEnabled&&!review.away&&!plan?.away&&!plan?.booked&&lead>0&&lead<=25*60000)return ["transition"];
   const morning=minuteOf(timing.morningBriefingTime,"08:00");
   const evening=minuteOf(timing.eveningSummaryTime,"21:00");
   // Catch up within a bounded same-day window. Never send yesterday's news.
-  if(plan?.away)return timing.morningBriefingEnabled!==false&&minute>=morning&&minute<Math.min(morning+360,evening)?["morning"]:[];
+  if(review.away||plan?.away)return timing.morningBriefingEnabled!==false&&minute>=morning&&minute<Math.min(morning+360,evening)?["morning"]:[];
   if(timing.eveningSummaryEnabled!==false&&minute>=evening&&minute<Math.min(1440,evening+240)) return ["evening"];
   if(timing.morningBriefingEnabled!==false&&minute>=morning&&minute<Math.min(morning+360,evening)) return ["morning"];
   if(attentionEnabled&&review.overdueCount>0&&minute>=morning+120&&minute<evening) return ["attention"];
@@ -113,6 +121,7 @@ export function dueReviewKinds(review:ProactiveReview, now:number, timing:Review
 export function reviewMessage(kind:ReviewKind, review:ProactiveReview) {
   const guided = review.transformation?.status === "active" ? " Becoming Me: Day "+review.transformation.nextDay+" is ready in Talk to DW; progress advances only when you record completion." : "";
   if(kind==="transition")return {title:"Time to wrap up",body:"Save your place. Your 15-minute practice is coming up in My Plan."};
+  if(kind==="morning"&&(review.away||review.journey?.away)) return {title:"Resume when ready",body:"Whenever you are ready, open your life headquarters to review what is saved. Nothing has been marked complete on your behalf."+guided};
   if(kind==="morning"&&review.journey)return {title:review.journey.away?"Resume when ready":"Your day is ready",body:review.agendaCount+" agenda items. "+review.journey.position+" of "+review.journey.total+" steps recorded complete. "+(review.journey.problem??"Open My Plan for the next custom practice.")+guided};
   if(kind==="morning") return { title:"Your day is ready", body:`${review.agendaCount} saved agenda items, ${review.openTasks} open tasks, and ${review.dailyHabits} daily habits to maintain.${review.overdueCount?` ${review.overdueCount} tasks have passed their saved time or due date.`:""} Open your life headquarters to choose your next step.${guided}` };
   if(kind==="attention") return {title:"A gentle check-in from DW",body:`${review.overdueCount} tasks have passed their saved time or due date without recorded completion. Review, adjust, or leave them for later — no judgment.`};

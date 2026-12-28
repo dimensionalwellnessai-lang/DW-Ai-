@@ -1,7 +1,9 @@
-import { pool } from "../db";
+import { pool, db } from "../db";
+import { adaptiveTransitionPreferences } from "@shared/schema";
+import { lockLifeSettings, synchronizeLifeTimezone } from "./life-timezone";
 import { storage } from "../storage";
 import {
-  applyTransition, blankRecord, buildTransitionView, collectOccurrences, makeOccurrence,
+  applyTransition, blankRecord, buildTransitionView, collectOccurrences, transitionWindow,
   validTimeZone, type TransitionAction, type TransitionPreferences, type TransitionRecord,
   type TransitionStatus, type TransitionView,
 } from "../../shared/transitions";
@@ -20,9 +22,14 @@ export async function readTransitionPreferences(userId: string): Promise<Transit
 }
 export async function setTransitionPreferences(userId: string, enabled: boolean, timeZone: string) {
   if (!validTimeZone(timeZone)) throw new Error("Invalid time zone");
-  await pool.query(`INSERT INTO adaptive_transition_preferences(user_id, enabled, time_zone)
-    VALUES ($1,$2,$3) ON CONFLICT(user_id) DO UPDATE SET enabled=EXCLUDED.enabled,time_zone=EXCLUDED.time_zone,updated_at=NOW()`,
-    [userId, enabled, timeZone]);
+  await db.transaction(async tx => {
+    await lockLifeSettings(tx,userId);
+    // Acquire the cycle row before the transition row, as in cycle settings.
+    await synchronizeLifeTimezone(tx,userId,timeZone);
+    await tx.insert(adaptiveTransitionPreferences).values({userId,enabled,timeZone}).onConflictDoUpdate({
+      target:adaptiveTransitionPreferences.userId,set:{enabled,timeZone,updatedAt:new Date()}
+    });
+  });
   return readTransitionPreferences(userId);
 }
 export async function readTransitionStates(userId: string): Promise<Map<string, TransitionStatus>> {
@@ -34,10 +41,10 @@ export async function readTransitionRecords(userId: string): Promise<TransitionR
   return result.rows.map(fromRow);
 }
 export async function fetchTransitionView(userId: string, now = new Date()): Promise<TransitionView> {
-  const [tasks, events, records, preferences] = await Promise.all([
-    storage.getTasks(userId), storage.getCalendarEvents(userId), readTransitionRecords(userId), readTransitionPreferences(userId),
+  const [tasks, events, records, preferences, blocks] = await Promise.all([
+    storage.getTasks(userId), storage.getCalendarEvents(userId), readTransitionRecords(userId), readTransitionPreferences(userId), storage.getScheduleBlocks(userId),
   ]);
-  return buildTransitionView(tasks, events, records, preferences, now);
+  return buildTransitionView(tasks, events, records, preferences, now, blocks);
 }
 
 export class TransitionConflict extends Error {
@@ -47,22 +54,24 @@ export class TransitionConflict extends Error {
 export async function recordTransition(userId: string, key: string, revision: number, action: TransitionAction, note?: string): Promise<TransitionRecord> {
   // Validate against authoritative, user-scoped current sources. The key
   // includes the exact scheduled start/end, invalidating stale notifications.
-  const [tasks, events] = await Promise.all([storage.getTasks(userId), storage.getCalendarEvents(userId)]);
-  const item = collectOccurrences(tasks, events).items.find(i => i.key === key);
+  const [tasks, events, preferences, blocks] = await Promise.all([storage.getTasks(userId), storage.getCalendarEvents(userId), readTransitionPreferences(userId), storage.getScheduleBlocks(userId)]);
+  let start = NaN;
+  try { start = Date.parse(JSON.parse(key)[2]); } catch { /* invalid key */ }
+  const window = preferences.timeZone && Number.isFinite(start) ? transitionWindow(start, preferences.timeZone, blocks) : undefined;
+  const item = collectOccurrences(tasks, events, window).items.find(i => i.key === key);
   if (!item && action !== "clear_note" && action !== "save_note") throw new TransitionConflict("This activity has changed or is unavailable. Refresh your plan.", 404);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     if (item) {
       // Revalidate the precise current source under a lock before writing.
-      const result = item.kind === "task"
-        ? await client.query<{ title: string; start: string; end: string | null; is_completed: boolean; status: string | null }>(
-            "SELECT title,scheduled_start AS start,scheduled_end AS end,is_completed,status FROM tasks WHERE id=$1 AND user_id=$2 FOR SHARE", [item.sourceId,userId])
-        : await client.query<{ title: string; start: string; end: string | null; is_completed: boolean; status: string | null }>(
-            "SELECT title,start_time AS start,end_time AS end,false AS is_completed,NULL AS status FROM calendar_events WHERE id=$1 AND user_id=$2 FOR SHARE", [item.sourceId,userId]);
-      const source = result.rows[0];
-      if (!source || source.is_completed || source.status === "completed" || source.status === "cancelled" ||
-          makeOccurrence(item.kind,item.sourceId,source.title,source.start,source.end)?.key !== key) {
+      const [lockedTasks, lockedEvents, lockedBlocks] = await Promise.all([
+        client.query<import("../../shared/transitions").TimedTask>('SELECT id,title,scheduled_start AS "scheduledStart",scheduled_end AS "scheduledEnd",is_completed AS "isCompleted",status FROM tasks WHERE user_id=$1 FOR SHARE',[userId]),
+        client.query<import("../../shared/transitions").TimedEvent>('SELECT id,title,start_time AS "startTime",end_time AS "endTime",event_type AS "eventType",linked_type AS "linkedType",linked_id AS "linkedId",linked_meta AS "linkedMeta",is_recurring AS "isRecurring",recurrence_rule AS "recurrenceRule",recurrence_end_date AS "recurrenceEndDate" FROM calendar_events WHERE user_id=$1 FOR SHARE',[userId]),
+        client.query<import("../../shared/operating-cycle").CycleBlock>('SELECT id,title,day_of_week AS "dayOfWeek",start_time AS "startTime",end_time AS "endTime" FROM schedule_blocks WHERE user_id=$1 FOR SHARE',[userId]),
+      ]);
+      const lockedWindow = window ? { ...window, blocks: lockedBlocks.rows } : undefined;
+      if (!collectOccurrences(lockedTasks.rows, lockedEvents.rows, lockedWindow).items.some(i => i.key === key)) {
         throw new TransitionConflict("This activity changed. Refresh your plan.");
       }
     }

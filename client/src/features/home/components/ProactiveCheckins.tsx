@@ -65,7 +65,7 @@ export function ProactiveCheckins({userId,timezone}: {userId:string;timezone:str
           </p>
           <Link href="/accountability/settings" className="text-xs text-primary underline">Manage notification times</Link>
           {data.timezone!==timezone && <Button size="sm" variant="outline" disabled={save.isPending}
-            onClick={()=>save.mutate({enabled:true,attentionEnabled:data.attentionEnabled,timezone})}>Use current time zone ({timezone})</Button>}
+            onClick={()=>save.mutate({enabled:true,attentionEnabled:data.attentionEnabled,timezone})}>Use current time zone for DWAI ({timezone})</Button>}
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={data.attentionEnabled} disabled={save.isPending}
               onChange={event=>save.mutate({enabled:true,attentionEnabled:event.target.checked,timezone:data.timezone??timezone})}/>

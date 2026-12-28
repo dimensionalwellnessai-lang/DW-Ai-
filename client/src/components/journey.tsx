@@ -59,7 +59,7 @@ function Panel({ userId, compact }: { userId: string; compact: boolean }) {
                   ? { steps }
                   : action === "book"
                     ? { slot: p?.slot }
-                    : {}),
+                    : action === "release_booking" ? v?.releasableBooking ?? {} : {}),
             }
       );
       setResult({ id: "", text: "" });
@@ -161,7 +161,7 @@ function Panel({ userId, compact }: { userId: string; compact: boolean }) {
           </label>
           <p>
             With background check-ins, DW looks for 15 minutes over the next four hours from that
-            start time, ending by 11 PM. Suggestions don’t reserve time.
+            start time, ending by 11 PM. Suggestions don’t reserve time. Your chosen time zone applies to DWAI check-ins and transition reminders; booked times stay fixed.
           </p>
           <ol className="list-decimal pl-5">
             {steps.map((s, i) => (
@@ -186,6 +186,8 @@ function Panel({ userId, compact }: { userId: string; compact: boolean }) {
         <>
           <p className="whitespace-pre-line">{report(v)}</p>
           {p.slot && !p.paused && action("book", "Book 15 minutes in DWAI Calendar")}
+          {v.releasableBooking && action("release_booking", "Release elapsed booking and find a new time")}
+          {v.releasableBooking && <p className="text-xs">Keeps the old calendar entry as history. This does not record completion or reserve a new time.</p>}
           {p.steps.length < 90 && (
             <details>
               <summary>Add steps to this plan</summary>

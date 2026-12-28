@@ -4,11 +4,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
 const Module = require("node:module");
-const src = path.join(__dirname, "../shared/transitions.ts");
-const m = new Module(src, module);
-m.filename = src;
-m._compile(ts.transpileModule(fs.readFileSync(src, "utf8"), {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,src);
-const t = m.exports;
+// Compile shared TS dependencies as well as the transition policy.
+require.extensions[".ts"] = (m, filename) => m._compile(ts.transpileModule(fs.readFileSync(filename, "utf8"), {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,filename);
+const t = require("../shared/transitions.ts");
 const pref = { enabled:true,timeZone:"America/Los_Angeles",leadMinutes:15,notificationsEnabled:true };
 const task = { id:"a",title:"Read",scheduledStart:"2026-12-28T18:00:00-08:00",scheduledEnd:"2026-12-28T18:30:00-08:00",isCompleted:false };
 const event = {id:"b",title:"Class",startTime:"2026-12-29T03:00:00Z",endTime:"2026-12-29T04:00:00Z"};
@@ -81,4 +79,18 @@ test("server and device projections share terminal suppression without exposing 
  const occurrence=t.collectOccurrences([task],[]).items[0];
  assert.equal(t.reminderOccurrences([task],[],new Map([[occurrence.key,"rest"]])).length,0);
  assert.equal(t.reminderOccurrences([task],[],new Map([[occurrence.key,"preparing"]])).length,1);
+});
+
+test("recurring event and weekly routine project on each local day across DST, with distinct reminder IDs",()=>{
+  const series={id:"dst",title:"Daily practice",startTime:"2027-03-13T17:00:00Z",endTime:"2027-03-13T17:30:00Z",isRecurring:true,recurrenceRule:"FREQ=DAILY;COUNT=3"};
+  const blocks=[{id:"routine",title:"Sunday reset",dayOfWeek:0,startTime:"10:00",endTime:"10:15"}];
+  const window=t.transitionWindow(Date.parse("2027-03-14T16:05:00Z"),pref.timeZone,blocks);
+  const all=t.collectOccurrences([], [series],window);
+  assert.deepEqual(all.items.filter(i=>i.sourceId==="dst").map(i=>i.start),["2027-03-13T17:00:00.000Z","2027-03-14T16:00:00.000Z","2027-03-15T16:00:00.000Z"]);
+  assert.equal(all.items.find(i=>i.sourceId==="routine"&&i.start.startsWith("2027-03-14")).start,"2027-03-14T17:00:00.000Z");
+  assert.equal(new Set(all.items.map(i=>t.reminderIdentity(i).id)).size,all.items.length);
+  const second=all.items.find(i=>i.sourceId==="dst"&&i.start.startsWith("2027-03-14"));
+  const remaining=t.reminderOccurrences([], [series], new Map([[second.key,"rest"]]),window);
+  assert.equal(remaining.some(i=>i.key===second.key),false);
+  assert.equal(remaining.filter(i=>i.sourceId==="dst").length,2);
 });

@@ -4,12 +4,14 @@ import { createHash } from "node:crypto";
 import { and, asc, eq, gt } from "drizzle-orm";
 import { db } from "./db";
 import {
-  notifications, notificationPreferences, operatingCyclePreferences as prefs,
+  notifications, notificationPreferences, users, adaptiveTransitionRecords, operatingCyclePreferences as prefs,
   operatingCycleNoticeLedger as ledger, transformationJourneys, type OperatingCyclePreferences,
 } from "@shared/schema";
 import { JOURNEY_VERSION } from "@shared/transformation";
 import { attachTransformation, buildProactiveReview, dueReviewKinds, reviewMessage, type ProactiveStatus, type ReviewKind, type ReviewTiming } from "@shared/operating-cycle-proactive";
+import type { TransitionStatus } from "@shared/transitions";
 import { isTimezone } from "@shared/operating-cycle";
+import { lockLifeSettings, synchronizeLifeTimezone } from "./lib/life-timezone";
 import { readCycle } from "./lib/operating-cycle-read";
 import { isUserInShard, sendPushToUser } from "./push";
 
@@ -46,6 +48,7 @@ export async function setOperatingCyclePreferences(userId: string, input: {
 }): Promise<ProactiveStatus> {
   if (!isTimezone(input.timezone)) throw new Error("Invalid time zone");
   return db.transaction(async tx => {
+    await lockLifeSettings(tx,userId);
     // Create if needed, then serialize changes with the background reviewer.
     await tx.insert(prefs).values({ userId, ...input }).onConflictDoNothing();
     const [current] = await tx.select().from(prefs).where(eq(prefs.userId,userId)).for("update");
@@ -55,6 +58,7 @@ export async function setOperatingCyclePreferences(userId: string, input: {
       ...(reset ? { lastReviewedAt: null, lastReview: null } : {}),
       ...(!current.enabled && input.enabled ? { lastReviewedAt: null } : {}),
     }).where(eq(prefs.userId,userId)).returning();
+    await synchronizeLifeTimezone(tx,userId,input.timezone);
     return status(row, await timingFor(tx,userId));
   });
 }
@@ -77,8 +81,12 @@ export async function runOperatingCycleForUser(
       if (row.lastReviewedAt && now - row.lastReviewedAt.getTime() < REVIEW_INTERVAL - 60_000) return null;
       const timing=await timingFor(tx,userId);
       const input=await readCycle(tx,userId,now);
-      const journey=await reviewJourney(tx,userId,input,now,external);
-      const review=buildProactiveReview(input,now,row.timezone);
+      const [account] = await tx.select({lastActiveAt: users.lastActiveAt}).from(users).where(eq(users.id,userId));
+      const lastActive = account?.lastActiveAt?.getTime();
+      const journey=await reviewJourney(tx,userId,input,now,external,lastActive);
+      const transitions = await tx.select({key:adaptiveTransitionRecords.occurrenceKey,status:adaptiveTransitionRecords.status}).from(adaptiveTransitionRecords).where(eq(adaptiveTransitionRecords.userId,userId));
+      const review=buildProactiveReview(input,now,row.timezone,new Map(transitions.map(r=>[r.key,r.status as TransitionStatus])));
+      review.away = journey ? journey.away : lastActive != null && now-lastActive >= 2*86400000;
       if(journey){review.journey=journey;review.hasSavedWork=true;}
       const [guided] = await tx.select().from(transformationJourneys).where(eq(transformationJourneys.userId,userId));
       if(guided?.curriculumVersion===JOURNEY_VERSION) attachTransformation(review,guided);

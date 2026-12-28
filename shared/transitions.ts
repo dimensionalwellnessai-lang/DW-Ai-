@@ -1,12 +1,13 @@
+import { agendaFor, occurrences, type CycleBlock } from "./operating-cycle";
 // Deterministic, provider-free transition policy. The schedule is not evidence
 // that the user is doing any activity. Only explicit actions record outcomes.
 export const transitionStatuses = ["pending", "preparing", "ready", "started", "completed", "partial", "skipped", "rest"] as const;
 export type TransitionStatus = typeof transitionStatuses[number];
 export const transitionActions = ["prepare", "ready", "start", "complete", "partial", "skip", "rest", "save_note", "clear_note"] as const;
 export type TransitionAction = typeof transitionActions[number];
-export type SourceKind = "task" | "event";
+export type SourceKind = "task" | "event" | "routine";
 export type TimedTask = { id: string; title: string; scheduledStart?: string | null; scheduledEnd?: string | null; isCompleted?: boolean | null; status?: string | null };
-export type TimedEvent = { id: string; title: string; startTime: string; endTime: string; eventType?: string | null; linkedType?: string | null; linkedId?: string | null; isRecurring?: boolean | null; linkedRoute?: string | null; linkedMeta?: unknown };
+export type TimedEvent = { id: string; title: string; startTime: string; endTime: string; eventType?: string | null; linkedType?: string | null; linkedId?: string | null; isRecurring?: boolean | null; recurrenceRule?: string | null; recurrenceEndDate?: string | null; linkedRoute?: string | null; linkedMeta?: unknown };
 export type Occurrence = { key: string; kind: SourceKind; sourceId: string; title: string; start: string; end: string | null; recurring: boolean; reminderTaskId?: string };
 export type TransitionRecord = { key: string; status: TransitionStatus; note: string | null; revision: number };
 export type TransitionItem = Occurrence & { record: TransitionRecord; conflicts: number };
@@ -35,26 +36,35 @@ export function makeOccurrence(kind: SourceKind, sourceId: string, title: string
   if (!start || (endValue && !end) || (end && end <= start)) return null;
   return { key: occurrenceKey(kind, sourceId, start, end), kind, sourceId, title, start, end, recurring };
 }
-export function collectOccurrences(tasks: TimedTask[], events: TimedEvent[]): { items: Occurrence[]; excluded: number } {
+export type OccurrenceWindow = { start: number; end: number; timezone: string; blocks?: CycleBlock[] };
+export function transitionWindow(now: number, timezone: string, blocks?: CycleBlock[]): OccurrenceWindow {
+  return { start: now - 14 * 86400000, end: now + 14 * 86400000, timezone, blocks };
+}
+export function collectOccurrences(tasks: TimedTask[], events: TimedEvent[], window?: OccurrenceWindow): { items: Occurrence[]; excluded: number } {
   const items: Occurrence[] = [];
   const linked = new Set<string>();
   let excluded = 0;
   const tasksById = new Map(tasks.map(t => [t.id, t]));
   for (const event of events) {
+    if (event.linkedMeta && typeof event.linkedMeta === "object" && "journeyBookingReleased" in event.linkedMeta && event.linkedMeta.journeyBookingReleased === true) continue;
     if (["all-day", "all_day", "allday"].includes((event.eventType || "").toLowerCase())) continue;
-    const item = makeOccurrence("event", event.id, event.title, event.startTime, event.endTime, !!event.isRecurring);
-    if (!item) { excluded++; continue; }
-    if (event.linkedType === "task" && event.linkedId) {
-      const task = tasksById.get(event.linkedId);
-      if (task?.isCompleted || task?.status === "completed" || task?.status === "done" || task?.status === "cancelled") continue;
-      // Only dedupe an explicit linked task at the same instant, not unrelated
-      // entries that merely have the same name.
-      if (task && instant(task.scheduledStart) === item.start) {
-        linked.add(task.id);
-        item.reminderTaskId = task.id;
+    const base = makeOccurrence("event", event.id, event.title, event.startTime, event.endTime, !!event.isRecurring);
+    if (!base) { excluded++; continue; }
+    // Use the same recurrence and DST logic as Today and slot availability.
+    const expanded = event.isRecurring && window ? occurrences(event, window.start, window.end, window.timezone) : null;
+    if (expanded?.uncertain) excluded++;
+    const candidates = expanded ? expanded.ranges.map(([a,b]) => makeOccurrence("event", event.id, event.title, new Date(a).toISOString(), new Date(b).toISOString(), true)!) : [base];
+    for (const item of candidates) {
+      if (event.linkedType === "task" && event.linkedId) {
+        const task = tasksById.get(event.linkedId);
+        if (task?.isCompleted || task?.status === "completed" || task?.status === "done" || task?.status === "cancelled") continue;
+        if (task && instant(task.scheduledStart) === item.start) {
+          linked.add(task.id);
+          item.reminderTaskId = task.id;
+        }
       }
+      items.push(item);
     }
-    items.push(item);
   }
   for (const task of tasks) {
     if (task.isCompleted || task.status === "completed" || task.status === "done" || task.status === "cancelled" || linked.has(task.id)) continue;
@@ -63,10 +73,30 @@ export function collectOccurrences(tasks: TimedTask[], events: TimedEvent[]): { 
     if (!item) { excluded++; continue; }
     items.push(item);
   }
+  if (window?.blocks?.length) {
+    const projection = agendaFor({ tasks: [], events: [], blocks: window.blocks }, window.start, window.end, window.timezone);
+    excluded += projection.uncertain.length;
+    for (const entry of projection.items) {
+      // Existing onboarding can save both an identical routine and event.
+      if (items.some(i => i.title === entry.title && i.start === entry.start && i.end === entry.end)) continue;
+      const id = entry.id.slice(0, entry.id.lastIndexOf(":"));
+      const item = makeOccurrence("routine", id, entry.title, entry.start, entry.end, true);
+      if (item) items.push(item);
+    }
+  }
   return { items: items.sort((a,b) => a.start.localeCompare(b.start) || a.key.localeCompare(b.key)), excluded };
 }
-export function reminderOccurrences(tasks: TimedTask[], events: TimedEvent[], states: ReadonlyMap<string, TransitionStatus>) {
-  return collectOccurrences(tasks, events).items.filter(item => {
+// An undated legacy reminder ID is fine for a one-off, but not for a series:
+// skipping Tuesday must not silence Wednesday. Routines use the generic event
+// reminder category (no calendar event ID is sent in adaptive push payloads).
+export function reminderIdentity(item: Occurrence): { id: string; kind: "task" | "event" } {
+  if (item.reminderTaskId) return { id: "task:" + item.reminderTaskId, kind: "task" };
+  const kind = item.kind === "task" ? "task" : "event";
+  const source = item.kind === "routine" ? "routine:" + item.sourceId : item.sourceId;
+  return { id: kind + ":" + source + (item.recurring ? ":" + Date.parse(item.start) : ""), kind };
+}
+export function reminderOccurrences(tasks: TimedTask[], events: TimedEvent[], states: ReadonlyMap<string, TransitionStatus>, window?: OccurrenceWindow) {
+  return collectOccurrences(tasks, events, window).items.filter(item => {
     const status = states.get(item.key);
     return !status || !isTerminal(status);
   });
@@ -87,8 +117,8 @@ export function applyTransition(record: TransitionRecord, action: TransitionActi
   if (requested === "ready" && !["pending", "preparing"].includes(record.status)) return null;
   return { ...record, status: requested, revision: record.revision + 1 };
 }
-export function buildTransitionView(tasks: TimedTask[], events: TimedEvent[], records: TransitionRecord[], preferences: TransitionPreferences, now: Date): TransitionView {
-  const { items, excluded } = collectOccurrences(tasks, events);
+export function buildTransitionView(tasks: TimedTask[], events: TimedEvent[], records: TransitionRecord[], preferences: TransitionPreferences, now: Date, blocks?: CycleBlock[]): TransitionView {
+  const { items, excluded } = collectOccurrences(tasks, events, preferences.timeZone ? transitionWindow(now.getTime(), preferences.timeZone, blocks) : undefined);
   const at = now.toISOString();
   const states = new Map(records.map(r => [r.key, r]));
   const decorated = items.map(item => {

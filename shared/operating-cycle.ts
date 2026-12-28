@@ -178,7 +178,10 @@ function overlaps(a: number, b: number, start: number, end: number) {
   return a < end && b > start;
 }
 export function isTaskDone(task: CycleTask) {
-  return task.isCompleted === true;
+  return task.status !== "cancelled" && (task.isCompleted === true || task.status === "done" || task.status === "completed");
+}
+export function isTaskClosed(task: CycleTask) {
+  return task.status === "cancelled" || isTaskDone(task);
 }
 function clock(value: string): [number, number] | null {
   const m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(value);
@@ -220,7 +223,7 @@ export function isCycleTaskMirror(event: CycleEvent): boolean {
 
 /** Expands the app's daily/weekly recurring events. Unsupported rules surface
  * a warning and prevent automatic claims about free time. No provider calls. */
-function occurrences(
+export function occurrences(
   event: CycleEvent,
   start: number,
   end: number,
@@ -424,7 +427,7 @@ export function activeSources(input: CycleInput): CycleSource[] {
         (source.kind === "project" && t.projectId === source.id)
     );
     const completedCount = related.filter(isTaskDone).length;
-    const openCount = related.length - completedCount;
+    const openCount = related.filter(t => !isTaskClosed(t)).length;
     const state = openCount ? "in_progress" : completedCount ? "review" : "ready";
     const title = source.title.trim().slice(0, 140);
     const proposal = completedCount
@@ -494,10 +497,10 @@ export function buildOperatingCycle(input: CycleInput, now: number, timezone: st
     sources,
     next,
     followup: followup ? { id: followup.id, prompt: followup.prompt } : null,
-    openTaskCount: input.tasks.filter((t) => !isTaskDone(t)).length,
+    openTaskCount: input.tasks.filter((t) => !isTaskClosed(t)).length,
     completedTaskCount: input.tasks.filter(isTaskDone).length,
     unscheduledTasks: input.tasks
-      .filter((t) => !isTaskDone(t) && !t.scheduledStart)
+      .filter((t) => !isTaskClosed(t) && !t.scheduledStart)
       .map((t) => ({ id: t.id, title: t.title })),
     preparation: {
       status: "ready" as const,

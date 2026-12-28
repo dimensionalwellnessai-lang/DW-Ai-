@@ -1,13 +1,14 @@
 import type { Express } from "express";
-import { sql, eq, and } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
-import { dwJourneys as journeys, tasks, calendarEvents } from "@shared/schema";
+import { dwJourneys as journeys, tasks, calendarEvents, users } from "@shared/schema";
 import {
   agendaFor,
   activeSources,
   dayBounds,
   isTaskDone,
+  isTaskClosed,
   isTimezone,
   type CycleInput,
 } from "@shared/operating-cycle";
@@ -20,6 +21,7 @@ import {
   type JourneyView,
   type Busy,
 } from "@shared/journey";
+import { lockLifeSettings, synchronizeLifeTimezone } from "./life-timezone";
 import { readCycle } from "./operating-cycle-read";
 import { available, calendarBusy, registerCalendar } from "./journey-calendar";
 import { requireAuth } from "../routes/_shared";
@@ -72,7 +74,8 @@ export async function reviewJourney(
   userId: string,
   input: CycleInput,
   now: number,
-  external?: { revision: number; busy: Busy[] }
+  external?: { revision: number; busy: Busy[] },
+  lastActive?: number
 ) {
   const [row] = await tx.select().from(journeys).where(eq(journeys.userId, userId)).for("update");
   if (!row || row.state.paused) return;
@@ -88,9 +91,12 @@ export async function reviewJourney(
       p.problem = "Could not verify Google Calendar availability.";
     else p.synced = now;
   }
-  const booked = input.tasks.find((t) => t.id === p.taskId)?.scheduledStart;
+  const bookedTask = input.tasks.find((t) => t.id === p.taskId);
+  const booked = bookedTask?.scheduledStart;
   if (booked && !p.problem)
-    p.problem = "Already scheduled in DWAI. Review the saved time in Calendar.";
+    p.problem = bookedTask?.scheduledEnd && Date.parse(bookedTask.scheduledEnd) <= now
+      ? "The saved practice time has passed. Record your actual outcome, or release the elapsed booking and choose a new time."
+      : "Already scheduled in DWAI. Review the saved time in Calendar.";
   if (p.problem || !p.taskId) p.slot = undefined;
   else if (p.date !== date || !p.slot || Date.parse(p.slot) > now) {
     // Keep a past suggestion until tomorrow. Never chase an unanswered reminder.
@@ -110,7 +116,7 @@ export async function reviewJourney(
   return {
     position: p.position,
     total: p.steps.length,
-    away: now - p.lastVisit >= 2 * 86400000,
+    away: now - Math.max(p.lastVisit,lastActive ?? 0) >= 2 * 86400000,
     slot: booked && Date.parse(booked) > now ? booked : p.slot,
     booked: !!booked,
     problem: p.problem,
@@ -140,6 +146,7 @@ const command = z.discriminatedUnion("action", [
     .strict(),
   z.object({ action: z.literal("append"), revision, steps }).strict(),
   z.object({ action: z.literal("book"), revision, slot: z.string().datetime() }).strict(),
+  z.object({ action: z.literal("release_booking"), revision, start: z.string().datetime(), end: z.string().datetime() }).strict(),
   ...(["pause", "resume", "disconnect", "visit"] as const).map((action) =>
     z.object({ action: z.literal(action), revision }).strict()
   ),
@@ -147,10 +154,24 @@ const command = z.discriminatedUnion("action", [
     .object({ action: z.literal("complete"), revision, outcome: z.string().trim().min(1).max(500) })
     .strict(),
 ]);
+/** Only a single, unchanged, system-created elapsed mirror may be released.
+ * Other user commitments and manually edited calendar events stay untouched. */
+function releasableBooking(input: CycleInput, p: Journey, now: number) {
+  const task = input.tasks.find(t=>t.id===p.taskId);
+  if (!task || p.paused || isTaskClosed(task) || !task.scheduledStart || !task.scheduledEnd ||
+      !Number.isFinite(Date.parse(task.scheduledEnd)) || Date.parse(task.scheduledEnd) > now) return;
+  const links = input.events.filter(e=>e.linkedType==="task" && e.linkedId===task.id);
+  const mirror = links[0];
+  if (links.length !== 1 || mirror.linkedRoute !== "/my-plan" || mirror.isRecurring ||
+      mirror.startTime !== task.scheduledStart || mirror.endTime !== task.scheduledEnd) return;
+  return { task, mirror, start:task.scheduledStart, end:task.scheduledEnd };
+}
 const path = "/api/operating-cycle/journey";
 export async function readJourneyView(userId: string, now = Date.now()): Promise<JourneyView> {
       const [row] = await db.select().from(journeys).where(eq(journeys.userId, userId));
       const plan = row?.state;
+      const [account] = await db.select({lastActiveAt:users.lastActiveAt}).from(users).where(eq(users.id,userId));
+      const released = plan ? await db.transaction(async tx => releasableBooking(await readCycle(tx,userId,now),plan,now)) : undefined;
       if (plan?.slot && Date.parse(plan.slot) <= now) plan.slot = undefined;
       const suggestions = plan
         ? []
@@ -169,7 +190,8 @@ export async function readJourneyView(userId: string, now = Date.now()): Promise
         connected: !!row?.credential,
         available: available(),
         day: plan ? elapsed(plan, now) + 1 : 0,
-        away: !!plan && now - plan.lastVisit >= 2 * 86400000,
+        away: !!plan && now - Math.max(plan.lastVisit,account?.lastActiveAt?.getTime() ?? 0) >= 2 * 86400000,
+        ...(released ? {releasableBooking:{start:released.start,end:released.end}} : {}),
         suggestions,
       } satisfies JourneyView;
 }
@@ -192,8 +214,13 @@ export function registerJourney(app: Express) {
     try {
       const checked = cmd.action === "book" ? await loadBusy(userId, now) : undefined;
       const ok = await db.transaction(async (tx) => {
-        if (cmd.action === "book")
-          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
+        if (cmd.action === "start" || cmd.action === "book" || cmd.action === "release_booking")
+          await lockLifeSettings(tx,userId);
+        if (cmd.action === "start") {
+          const [existing] = await tx.select({id:journeys.userId}).from(journeys).where(eq(journeys.userId,userId));
+          if (existing) return false;
+          await synchronizeLifeTimezone(tx,userId,cmd.timezone);
+        }
         const [row] = await tx
           .select()
           .from(journeys)
@@ -254,7 +281,7 @@ export function registerJourney(app: Express) {
           const agenda = agendaFor(input, a, b, p.timezone);
           if (
             !task ||
-            isTaskDone(task) ||
+            isTaskClosed(task) ||
             task.scheduledStart ||
             input.events.some((e) => e.linkedType === "task" && e.linkedId === task.id) ||
             agenda.uncertain.length ||
@@ -279,6 +306,21 @@ export function registerJourney(app: Express) {
             linkedRoute: "/my-plan",
           });
           note(p, now, "Booked on DWAI calendar: " + cmd.slot);
+        }
+        if (cmd.action === "release_booking") {
+          // Lock the exact linked records before reading the current booking.
+          if (!p.taskId) return false;
+          await tx.select().from(tasks).where(and(eq(tasks.userId,userId),eq(tasks.id,p.taskId))).for("update");
+          await tx.select().from(calendarEvents).where(and(eq(calendarEvents.userId,userId),eq(calendarEvents.linkedId,p.taskId))).for("update");
+          const booking = releasableBooking(await readCycle(tx,userId,now),p,now);
+          if (!booking || booking.start!==cmd.start || booking.end!==cmd.end) return false;
+          // Retain the old appointment as history; do not delete or claim it occurred.
+          await tx.update(calendarEvents).set({linkedType:"none",linkedId:null,linkedRoute:null,
+            linkedMeta:{...(typeof booking.mirror.linkedMeta==="object" && booking.mirror.linkedMeta ? booking.mirror.linkedMeta : {}),journeyBookingReleased:true}})
+            .where(and(eq(calendarEvents.id,booking.mirror.id),eq(calendarEvents.userId,userId)));
+          await tx.update(tasks).set({scheduledStart:null,scheduledEnd:null})
+            .where(and(eq(tasks.id,booking.task.id),eq(tasks.userId,userId)));
+          note(p,now,"Released elapsed practice booking; outcome remains unrecorded.");
         }
         if (cmd.action === "complete") {
           if (!p.taskId || p.paused) return false;

@@ -31,7 +31,7 @@ import {
   type MonitoringAlert,
 } from "@shared/schema";
 import { sendOperatorAlertEmail } from "./email";
-import { reminderOccurrences, inQuietHours, type TransitionStatus } from "../shared/transitions";
+import { reminderIdentity, reminderOccurrences, inQuietHours, type TransitionStatus } from "../shared/transitions";
 import { isCycleTaskMirror } from "@shared/operating-cycle";
 
 const VAPID_ROW_ID = "default";
@@ -857,7 +857,7 @@ export function clearReminderCancellations(
  * 60-second cadence means each reminder is evaluated exactly once per minute
  * boundary, and the sw.js `tag` field deduplicates against any in-page timer.
  */
-async function buildRemindersForUser(
+export async function buildRemindersForUser(
   userId: string,
   prefs: NotificationPreferences,
   windowStart: number,
@@ -920,10 +920,13 @@ async function buildRemindersForUser(
 
   const items: Item[] = [];
   if (transitionZone) {
-    for (const occurrence of reminderOccurrences(userTasks, userEvents, transitionRecords)) {
+    const { storage } = await import("./storage");
+    const blocks = await storage.getScheduleBlocks(userId);
+    // Lead times are bounded to one day; project days on either side of this tick.
+    const window = { start: windowStart - 86400000, end: windowEnd + 86400000, timezone: transitionZone, blocks };
+    for (const occurrence of reminderOccurrences(userTasks, userEvents, transitionRecords, window)) {
       items.push({
-        id: occurrence.reminderTaskId ? "task:" + occurrence.reminderTaskId : occurrence.kind + ":" + occurrence.sourceId,
-        kind: occurrence.reminderTaskId ? "task" : occurrence.kind,
+        ...reminderIdentity(occurrence),
         name: occurrence.title,
         start: new Date(occurrence.start),
         end: occurrence.end ? new Date(occurrence.end) : null,

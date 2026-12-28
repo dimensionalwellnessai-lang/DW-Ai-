@@ -25,6 +25,7 @@ export type JourneyView = {
   day: number;
   away: boolean;
   suggestions: Step[];
+  releasableBooking?: { start: string; end: string };
 };
 export function localDay(now: number, timezone: string) {
   return new Intl.DateTimeFormat("sv-SE", {

@@ -26,7 +26,8 @@ import {
   cancelSingleNativeReminder,
 } from "@/lib/capacitor-notifications";
 import { apiRequest } from "@/lib/queryClient";
-import { reminderOccurrences, inQuietHours as transitionQuietHours, type TransitionReminderState } from "@shared/transitions";
+import { dayBounds } from "@shared/operating-cycle";
+import { reminderIdentity, reminderOccurrences, transitionWindow, inQuietHours as transitionQuietHours, type TransitionReminderState } from "@shared/transitions";
 import { isCycleTaskMirror } from "@shared/operating-cycle";
 import type {
   Task,
@@ -140,6 +141,7 @@ const MUTATION_REPLAN_DEBOUNCE_MS = 250;
 const REPLAN_TRIGGER_KEYS = new Set<string>([
   "/api/tasks",
   "/api/calendar",
+  "/api/schedule",
   "/api/accountability/preferences",
   "/api/transitions",
 ]);
@@ -428,12 +430,12 @@ export async function planReminders(): Promise<{
   const adaptiveZone = transitionState.preferences.enabled ? transitionState.preferences.timeZone : null;
   // No private names on the lock screen, and never re-arm a recorded terminal occurrence.
   // If settings cannot be read, fail closed for local delivery; the server owns its own reminders.
-  const projected = adaptiveZone ? reminderOccurrences(tasks,events,new Map(Object.entries(transitionState.states))).map(item => ({
-    id:item.reminderTaskId ? "task:"+item.reminderTaskId : item.kind+":"+item.sourceId,
-    kind:item.reminderTaskId ? "task" as const : item.kind,
+  const blocks = adaptiveZone ? await fetchJson<import("@shared/operating-cycle").CycleBlock[]>("/api/schedule") : null;
+  const projected = adaptiveZone ? reminderOccurrences(tasks,events,new Map(Object.entries(transitionState.states)),transitionWindow(Date.now(),adaptiveZone,blocks ?? [])).map(item => ({
+    ...reminderIdentity(item),
     name:item.title,start:new Date(item.start),end:item.end?new Date(item.end):null,
   })) : null;
-  const itemsFor = (days:number):ScheduleableItem[] => projected ? projected.filter(item=>isWithinDays(item.start,days)) : [...tasksToItems(tasks,days),...eventsToItems(events,days)];
+  const itemsFor = (days:number):ScheduleableItem[] => projected ? projected.filter(item=>{ const [start,end]=dayBounds(Date.now(),adaptiveZone!); let limit=end; for(let i=0;i<days;i++) limit=dayBounds(limit+1,adaptiveZone!)[1]; return item.start.getTime()>=start&&item.start.getTime()<limit; }) : [...tasksToItems(tasks,days),...eventsToItems(events,days)];
   const quiet = (when:Date) => adaptiveZone ? transitionQuietHours(when,adaptiveZone,!!prefs.quietHoursEnabled,prefs.quietHoursStart,prefs.quietHoursEnd) : isInQuietHours(when,prefs);
 
   // Items eligible for actual delivery (native OS, server push, in-page
