@@ -1,22 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
+import { useJourneyProjection } from "@/hooks/use-life-projections";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
-import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { journeyChatUrl, type JourneyView } from "@shared/transformation";
+import { journeyChatUrl } from "@shared/transformation";
 
 // Not a new destination: all entry points open the existing DW conversation.
 export function TransformationEntry({ source }: { source: "today" | "blueprint" | "current" | "plan" }) {
   const { user } = useAuth();
   const [, navigate] = useLocation();
-  const { data, isSuccess, isError, refetch } = useQuery<JourneyView | null>({
-    queryKey: ["/api/transformation", user?.id],
-    enabled: !!user?.id,
-    queryFn: async () => (await apiRequest("GET", "/api/transformation")).json(),
-    staleTime: 30_000,
-    retry: false,
-  });
+  const { data, isSuccess, isError, refetch } = useJourneyProjection(user?.id);
   if (!user) return null;
   if (isError) return (
     <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground" role="status">

@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import {
   workoutSessions, users,
-  goals,
+  goals, projects, projectMilestones,
   tasks,
   calendarEvents,
   habits,
@@ -84,6 +84,7 @@ describe.skipIf(!url)("operating cycle — real local PostgreSQL and HTTP", () =
       await db.delete(calendarEvents).where(eq(calendarEvents.userId, id));
       await db.delete(tasks).where(eq(tasks.userId, id));
       await db.delete(goals).where(eq(goals.userId, id));
+      await db.delete(projects).where(eq(projects.userId, id));
       await db.delete(onboardingProfiles).where(eq(onboardingProfiles.userId, id));
       await db.delete(habitLogs).where(eq(habitLogs.habitId, habitId));
       await db.delete(habits).where(eq(habits.userId, id));
@@ -91,6 +92,22 @@ describe.skipIf(!url)("operating cycle — real local PostgreSQL and HTTP", () =
     }
     await pool.end();
   }, 30000);
+  it("projects actual dated milestones and isolates the parent's owner in plan and search", async () => {
+    const a=randomUUID(), b=randomUUID(), stamp=new Date();
+    await database.db.insert(projects).values([{id:a,userId:testUser,name:"Owner plan"},{id:b,userId:otherUser,name:"Other plan"}]);
+    await database.db.insert(projectMilestones).values([
+      {projectId:a,title:"Owner milestone search token",doneAt:stamp},
+      {projectId:b,title:"Other milestone search token",doneAt:stamp},
+    ]);
+    const own=await (await request("/api/operating-cycle?timezone=UTC",testUser)).json();
+    expect(own.week.milestones.map((m:{title:string})=>m.title)).toContain("Owner milestone search token");
+    expect(own.week.milestones.map((m:{title:string})=>m.title)).not.toContain("Other milestone search token");
+    const results=await (await request("/api/knowledge/search",testUser,{query:"milestone search token"})).json();
+    expect(results.hits.map((m:{title:string})=>m.title)).toContain("Owner milestone search token");
+    expect(results.hits.map((m:{title:string})=>m.title)).not.toContain("Other milestone search token");
+    await database.db.delete(projects).where(eq(projects.id,a));
+    await database.db.delete(projects).where(eq(projects.id,b));
+  });
   it("reviews opted-in users while no client is open, deduplicates even after dismissal, respects timing and ownership", async () => {
     const {db}=database;
     const {runOperatingCycleTick,runOperatingCycleForUser}=await import("../operating-cycle-scheduler");

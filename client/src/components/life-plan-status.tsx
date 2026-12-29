@@ -1,0 +1,64 @@
+import { Link } from "wouter";
+import { ChevronRight } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { useExecutionSummary, useOperatingCycle } from "@/hooks/use-life-projections";
+import { Button } from "@/components/ui/button";
+import type { CycleSnapshot } from "@shared/operating-cycle";
+
+/** Same read-side data powers home operating cycle and Master Life Plan. */
+export function PlanWeekStatus({ review = false }: { review?: boolean }) {
+  const { user } = useAuth();
+  const q = useOperatingCycle(user?.id);
+  const week = q.isError ? undefined : q.data?.week;
+  return <section className="rounded-xl border bg-card p-3 space-y-3" data-testid={review?"master-plan-week-review":"master-plan-week"}>
+    <h3 className="font-medium text-sm">{review?"Recorded outcomes this week":"Your saved week"}</h3>
+    {!week ? <div className="flex items-center justify-between gap-2"><p role="status" className="text-xs text-muted-foreground">{q.isPending?"Loading your saved week…":"Weekly records unavailable."}</p>{!q.isPending&&<Button size="sm" variant="ghost" onClick={()=>q.refetch()}>Retry</Button>}</div> :
+      <WeekDetails week={week} review={review}/>}
+    <Link href="/my-plan?view=agenda" className="inline-flex items-center gap-1 text-sm text-primary min-h-11">Open saved schedule <ChevronRight className="w-4 h-4" aria-hidden="true"/></Link>
+  </section>;
+}
+function WeekDetails({week,review}:{week:CycleSnapshot["week"];review:boolean}) {
+  const items = week.milestones.filter(m=>review?m.state==="completed":m.state!=="completed");
+  return <>
+    <p className="text-xs text-muted-foreground">{week.startDate} – {week.endDate} · local week</p>
+    <dl className="grid grid-cols-2 gap-2 text-xs">
+      {(review?[
+        ["Habit-days recorded",week.habitDaysLogged],
+        ["Milestones completed",week.milestonesCompleted],
+        ["Scheduled tasks marked done",week.scheduledTasksMarkedDone],
+      ]:[
+        ["Saved scheduled activities",week.scheduledOccurrences],
+        ["Milestones due",week.milestonesDue],
+        ["Open overdue milestones",week.milestonesOverdue],
+      ]).map(([name,value])=><div key={name} className="rounded-lg bg-muted/40 p-2"><dt className="text-muted-foreground">{name}</dt><dd className="text-lg font-semibold mt-1">{value}</dd></div>)}
+    </dl>
+    {review&&<p className="text-xs text-muted-foreground">Habit-days and milestones have dated records. Scheduled tasks show their current saved completion status, not the date they were completed. A plan is not proof of a completed activity.</p>}
+    {week.scheduleUncertain&&<p role="status" className="text-xs">Some schedule sources are incomplete or stale. Do not assume the remaining time is free.</p>}
+    {items.length>0&&<ul className="divide-y divide-border">{items.slice(0,5).map(m=><li key={m.id}>
+      <Link href={"/plans/"+encodeURIComponent(m.projectId)} className="flex items-center justify-between gap-2 py-3 text-sm">
+        <span className="min-w-0 break-words"><span className="block font-medium">{m.title}</span><span className="block text-xs text-muted-foreground">{m.project} · {m.state==="completed"?"Recorded complete":m.state==="overdue"?"Overdue":"Due this week"}</span></span><ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true"/>
+      </Link>
+    </li>)}</ul>}
+    {!items.length&&<p className="text-xs text-muted-foreground">{review?"No dated milestone completions shown for this week.":"No open dated milestones shown for this week."}</p>}
+    <Link href="/plans" className="block text-sm text-primary underline py-2">All plans and milestones</Link>
+  </>;
+}
+/** Separate work owned by DW from commitments owned by the user. */
+export function DWWorkStatus({ compact = false }: { compact?: boolean }) {
+  const { user } = useAuth();
+  const q = useExecutionSummary(user?.id);
+  const s = !q.isError && !q.data?.unknown ? q.data : undefined;
+  return <section className="rounded-xl border bg-card p-4 space-y-2" data-testid="dw-work-status">
+    <h3 className="font-medium text-sm">DW’s work</h3>
+    {!s ? <p role="status" className="text-xs text-muted-foreground">{q.isPending?"Checking saved assignments…":"Assignment status unavailable."}</p> :
+      <dl className="grid grid-cols-2 gap-2 text-xs">
+        {([
+          ["Awaiting approval",s.awaitingApproval],["Queued / running",s.queued+s.running],
+          ["Verified today",s.verifiedToday],["Needs review",s.needsReview],
+          ["Blocked / cancellation pending",s.blocked+s.cancelPending],["Needs revision",s.needsRevision],
+        ] as const).filter(([_,n],i)=>!compact||n>0||i===2).map(([label,n])=><div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="text-lg font-semibold">{n}</dd></div>)}
+      </dl>}
+    <Link href="/my-plan?view=assignments" className="inline-flex items-center gap-1 text-sm text-primary min-h-11">Review assignments & approvals <ChevronRight className="w-4 h-4" aria-hidden="true"/></Link>
+    {!s&&!q.isPending&&<Button size="sm" variant="ghost" onClick={()=>q.refetch()}>Retry</Button>}
+  </section>;
+}

@@ -703,7 +703,7 @@ function AppContent() {
           <InitialRouteHandler>
             <PageErrorBoundary>
               <Suspense fallback={<PageLoadingFallback />}>
-                <Router />
+                <Router key={user?.id ?? "guest"} />
               </Suspense>
             </PageErrorBoundary>
           </InitialRouteHandler>

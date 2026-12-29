@@ -6,6 +6,8 @@ import { resolve, extname } from "node:path";
 import { chromium } from "playwright";
 import { defaultSupport } from "../shared/recovery.ts";
 import { journeyView } from "../shared/transformation.ts";
+import {buildOperatingCycle} from "../shared/operating-cycle.ts";
+import {begin,starter} from "../shared/together.ts";
 
 const origin = "https://dwai-owner-review.test";
 const root = resolve("dist/public");
@@ -17,15 +19,19 @@ const context = await browser.newContext({viewport:{width:390,height:844},timezo
 await context.addInitScript(()=>{localStorage.setItem("dw_terms_accepted","true");localStorage.setItem("dw_e2e","1");sessionStorage.setItem("dw:splash_seen","1");});
 const requests=[];
 const support=structuredClone(defaultSupport);
+const cycleInput={profile:{generatedDirection:"Build a steady practice"},pillars:[],goals:[{id:"g1",title:"Learn a skill"}],projects:[{id:"p1",name:"Practice project",status:"active"}],lifeProjects:[],insights:[],followups:[],tasks:[],events:[],blocks:[],habits:[{id:"h1",title:"Practice"}],habitLogs:[{habitId:"h1",completedAt:new Date()}],milestones:[{id:"m1",projectId:"p1",title:"Finished practice milestone",doneAt:new Date(),dueDate:null}]};
+const cycle=()=>buildOperatingCycle(cycleInput,Date.now(),"America/Los_Angeles");
 const api={
   "/api/auth/me":{user:{id:"owner-review-fixture",email:"demo@example.test",firstName:"Demo",onboardingCompleted:true}},
   "/api/recovery/support":support,
-  "/api/transitions":{preferences:{enabled:false,timeZone:"America/Los_Angeles",leadMinutes:15,notificationsEnabled:false},now:null,next:{key:"synthetic-next",kind:"event",sourceId:"test",title:"Prepare dinner",start:new Date(Date.now()+3600000).toISOString(),end:new Date(Date.now()+5400000).toISOString(),recurring:false,record:{key:"synthetic-next",status:"pending",note:null,revision:0},conflicts:0},recent:null,lastReported:null,savedNotes:[],excluded:0,asOf:new Date().toISOString()},
+  "/api/csrf-token":{token:"offline-fixture-token"},
+  "/api/operating-cycle":cycle(),
+  "/api/transitions":{preferences:{enabled:false,timeZone:"America/Los_Angeles",leadMinutes:15,notificationsEnabled:false},now:null,next:{key:"synthetic-next",kind:"event",sourceId:"test",title:"Prepare dinner",start:new Date(Date.now()+600000).toISOString(),end:new Date(Date.now()+2400000).toISOString(),recurring:false,record:{key:"synthetic-next",status:"pending",note:null,revision:0},conflicts:0},recent:null,lastReported:null,savedNotes:[],excluded:0,asOf:new Date().toISOString()},
   "/api/transformation":journeyView("active",2),
-  "/api/execution/summary":{queued:0,running:0,awaitingApproval:0,blocked:0,verifiedToday:0,needsReview:0,needsRevision:0,cancelPending:0},
+  "/api/execution/summary":{queued:0,running:0,awaitingApproval:1,blocked:0,verifiedToday:0,needsReview:0,needsRevision:0,cancelPending:0},
   "/api/whats-new/state":{seen:true},
   "/api/accountability/check-in-status":{missedYesterday:false},
-  "/api/life-os/together":{session:null,history:[]},
+  "/api/life-os/together":{revision:1,session:null},
   "/api/operating-cycle/agenda":{date:"2026-12-28",timezone:"America/Los_Angeles",items:[],uncertain:[],calendar:null},
   "/api/goals":[],"/api/habits":[],"/api/tasks":[],"/api/meal-logs":[],"/api/calendar/events":[],"/api/calendar-events":[],"/api/reminders":[],"/api/notifications":[],"/api/schedule-blocks":[],"/api/dw/followups":[],"/api/mood/today":null,
 };
@@ -34,6 +40,10 @@ await context.route("**/*",async route=>{
   if(url.origin!==origin)return route.abort();
   if(url.pathname.startsWith("/api/")){
     requests.push([req.method(),url.pathname]);
+    if(req.method()==="POST"&&url.pathname==="/api/knowledge/search"){
+      const body=req.postDataJSON();assert.equal(body.query,"practice milestone");
+      return route.fulfill({json:{matching:1,staleExcluded:0,hits:[{id:"app:milestone:m1",title:"Finished practice milestone",kind:"milestone",href:"/plans/p1",excerpt:"Recorded complete",freshness:"saved"}],limitations:"Synthetic saved search only."}});
+    }
     if(req.method()!=="GET")return route.fulfill({status:403,json:{message:"Offline fixture: mutations blocked"}});
     if(url.pathname in api)return route.fulfill({json:api[url.pathname]});
     return route.fulfill({status:503,json:{message:"Not covered by this isolated UI fixture"}});
@@ -49,7 +59,7 @@ try{
   await page.getByTestId("transformation-entry-today").waitFor();
   const nav=page.getByRole("navigation",{name:"Life headquarters shortcuts"});
   await nav.waitFor();
-  assert.ok(await page.getByText("Now & next",{exact:true}).isVisible());
+  assert.ok(await page.getByRole("heading",{name:"Now & next",exact:true}).isVisible());
   const order=await page.evaluate(()=>{
     const transition=[...document.querySelectorAll("h2,h3")].find(el=>el.textContent==="Now & next");
     const journey=document.querySelector('[data-testid="transformation-entry-today"]');
@@ -88,6 +98,11 @@ try{
   assert.ok(await page.getByRole("button",{name:"Ask DW anything",exact:true}).isVisible());
   await page.getByTestId("my-life-section-projects").waitFor();
   await page.getByTestId("transformation-entry-plan").waitFor();
+  const week=page.getByTestId("master-plan-week");
+  assert.ok(await week.getByText("Your saved week").isVisible());
+  await week.getByText("Saved scheduled activities").waitFor();
+  assert.ok(await page.getByText("Build a steady practice",{exact:true}).first().isVisible());
+
   await page.screenshot({animations:"disabled",path:resolve(out,"DWAI_Master_Life_Plan.png")});
   await page.getByTestId("master-plan-view-areas").click();
   await page.getByRole("heading",{name:"My life areas",exact:true}).waitFor();
@@ -95,10 +110,16 @@ try{
   await page.getByTestId("master-plan-view-library").click();
   assert.ok(await page.getByRole("navigation",{name:"Master Life Plan views"}).evaluate(el=>el.getBoundingClientRect().width>=innerWidth-40),"Library retains full content width");
   assert.ok(await page.getByRole("link",{name:"Saved knowledge",exact:true}).isVisible());
+  await page.getByLabel("Search saved knowledge").fill("practice milestone");
+  await page.getByRole("button",{name:"Search saved records"}).click();
+  await page.getByRole("link",{name:"Finished practice milestone",exact:true}).waitFor();
+  assert.equal(await page.getByRole("link",{name:"Finished practice milestone",exact:true}).getAttribute("href"),"/plans/p1");
   await page.screenshot({animations:"disabled",path:resolve(out,"DWAI_Master_Life_Library.png")});
   await page.getByTestId("master-plan-view-review").click();
   assert.ok(await page.getByRole("navigation",{name:"Master Life Plan views"}).evaluate(el=>el.getBoundingClientRect().width>=innerWidth-40),"Review retains full content width");
   assert.ok(await page.getByRole("link",{name:"Support preferences and quiet mode",exact:true}).isVisible());
+  await page.getByTestId("master-plan-week-review").getByText("Finished practice milestone",{exact:true}).waitFor();
+  await page.getByTestId("dw-work-status").getByText("Awaiting approval",{exact:true}).waitFor();
   await page.screenshot({animations:"disabled",path:resolve(out,"DWAI_Master_Life_Review.png")});
   await page.getByTestId("nav-dashboard").click();
   await nav.waitFor();
@@ -110,6 +131,47 @@ try{
   await page.getByText("Shared Attention",{exact:true}).first().waitFor();
   assert.ok(await page.getByRole("link",{name:"Explore The Current"}).isVisible(),"Safe feature-gated fallback");
   assert.equal(await page.getByText("Page Not Found",{exact:true}).count(),0);
+  await page.goto(origin+"/command-center");
+  const pin=page.getByLabel("Preferred first home card");
+  await pin.selectOption("work");
+  assert.equal(await page.locator('[data-testid^="home-rail-card-"]').first().getAttribute("data-testid"),"home-rail-card-work");
+  await page.reload();
+  await pin.waitFor();
+  assert.equal(await pin.inputValue(),"work");
+  await pin.selectOption("");
+  api["/api/life-os/together"]={revision:2,session:begin(starter("clean"))};
+  api["/api/transitions"].next=null;
+  await page.reload();
+  await page.getByTestId("home-rail-card-resume").waitFor();
+  assert.equal(await page.locator('[data-testid^="home-rail-card-"]').first().getAttribute("data-testid"),"home-rail-card-resume");
+  await page.getByRole("button",{name:"Resume with DW",exact:true}).click();
+  await page.getByRole("dialog").waitFor();
+  await page.keyboard.press("Escape");
+  await pin.selectOption("work");
+  // Quiet is a fixture preference, not a write to a real account.
+  support.interaction.quiet={enabled:true,until:null,keepScheduleReminders:false,keepCustomReminders:false};
+  await page.reload();
+  await page.getByTestId("home-quiet-rail").waitFor();
+  assert.equal(await page.getByTestId("home-dw-carousel").isVisible(),false);
+  assert.ok(await page.getByRole("link",{name:"My schedule",exact:true}).isVisible());
+  await page.getByText("Open my cards",{exact:true}).click();
+  assert.ok(await page.getByTestId("home-dw-carousel").isVisible());
+  support.interaction.quiet.enabled=false;
+  api["/api/auth/me"]={user:{id:"second-owner-fixture",email:"second@example.test",firstName:"Second",onboardingCompleted:true}};
+  api["/api/life-os/together"]={revision:0,session:null};
+  api["/api/operating-cycle"]=buildOperatingCycle({...cycleInput,profile:null,projects:[],milestones:[],habitLogs:[],habits:[],goals:[]},Date.now(),"America/Los_Angeles");
+  await page.reload();
+  await pin.waitFor();
+  assert.equal(await pin.inputValue(),"","Pin preference is owner scoped");
+  assert.equal(await page.getByTestId("home-rail-card-resume").count(),0);
+  await page.getByTestId("nav-shortcuts").click();
+  await page.getByTestId("master-plan-week").getByText("Saved scheduled activities").waitFor();
+  assert.equal(await page.getByText("Build a steady practice",{exact:true}).count(),0);
+  await page.setViewportSize({width:1440,height:900});
+  await page.getByTestId("nav-dashboard").click();
+  await page.getByTestId("home-dw-carousel").waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Desktop home does not overflow horizontally");
+  await page.screenshot({animations:"disabled",path:resolve(out,"DWAI_Desktop_Home.png")});
   assert.equal(errors.length,0,errors.join("; "));
-  console.log("PASS: compiled mobile UI, nine orbit links, 320px single-line five-tab shell, carousel interaction, refreshed area context, Master Life Plan views, preserved Life OS shortcuts, direct quiet-mode settings, Shared Attention disabled fallback; all network mutations blocked");
+  console.log("PASS: compiled mobile UI, nine orbit links, 320px single-line five-tab shell, carousel interaction, refreshed area context, Master Life Plan views, preserved Life OS shortcuts, direct quiet-mode settings, Shared Attention disabled fallback, weekly outcomes, saved search, ranked/pinned carousel, session resume, quiet visibility and owner-specific pin; all real network mutations blocked");
 } finally { await browser.close(); }

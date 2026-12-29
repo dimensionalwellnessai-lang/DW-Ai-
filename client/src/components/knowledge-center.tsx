@@ -89,20 +89,31 @@ function SourceDetail({id,userId,onDelete}:{id:string;userId:string;onDelete:()=
     {action.isError&&<p role="alert" className="text-xs text-destructive">{parseApiError(action.error)}</p>}
   </article>;
 }
+export function SavedKnowledgeSearch(){
+  const {user}=useAuth();
+  if(!user)return null;
+  return <OwnerKnowledgeSearch key={user.id}/>;
+}
+function OwnerKnowledgeSearch(){
+  const [query,setQuery]=useState(""),[includeStale,setIncludeStale]=useState(false);
+  const search=useMutation({mutationFn:(input:{query:string;includeStale:boolean})=>req("POST",root+"/search",input) as Promise<KnowledgeResult>});
+  return (
+    <div className="border rounded-lg p-3 space-y-2">
+      <h2 className="font-semibold">Search your saved Life OS</h2><p className="text-xs text-muted-foreground">Search saved plans, milestones, projects, tasks, lessons, routines, assignment briefs and approved sources. Private reflections stay in their original views.</p>
+      <form className="space-y-2" onSubmit={e=>{e.preventDefault();search.mutate({query:query.trim(),includeStale});}}><Input aria-label="Search saved knowledge" value={query} onChange={e=>setQuery(e.target.value)} maxLength={300} required placeholder="What are you looking for?"/><label className="flex gap-2 text-xs"><input type="checkbox" checked={includeStale} onChange={e=>setIncludeStale(e.target.checked)}/>Include historical unverified copies (clearly labeled)</label><Button type="submit" size="sm" disabled={search.isPending||!query.trim()}>Search saved records</Button></form>
+      {search.isError&&<p role="alert" className="text-xs">{parseApiError(search.error)}</p>}
+      {search.data&&<div className="space-y-2"><p className="text-xs">Results for “{search.variables?.query}” · {search.data.matching} matching records; up to 20 shown. {search.data.staleExcluded} stale matches excluded.</p>{search.data.hits.map(h=><article key={h.id} className="border-t pt-2"><Link href={h.href} className="text-sm font-medium underline break-words">{h.title}</Link><p className="text-xs text-muted-foreground">{h.kind} · {h.freshness}{h.capturedAt?" · "+new Date(h.capturedAt).toLocaleString():""}</p>{h.conflict&&<p className="text-xs font-medium">Similar source labels contain different versions; compare before merging.</p>}<p className="text-xs whitespace-pre-wrap break-words">{h.excerpt}</p></article>)}<p className="text-xs text-muted-foreground">{search.data.limitations}</p></div>}
+    </div>
+  );
+}
 function KnowledgeRegister({userId}:{userId:string}){
   const queryParam=new URLSearchParams(useSearch()).get("source"),[,navigate]=useLocation();
-  const [query,setQuery]=useState(""),[includeStale,setIncludeStale]=useState(false),[provider,setProvider]=useState<KnowledgeProvider>("manual"),[title,setTitle]=useState(""),[content,setContent]=useState(""),[key,setKey]=useState(()=>crypto.randomUUID()),[fileId,setFileId]=useState(""),[owner,setOwner]=useState(""),[repo,setRepo]=useState(""),[kind,setKind]=useState<"issue"|"file">("issue"),[number,setNumber]=useState(""),[ref,setRef]=useState("main"),[filePath,setFilePath]=useState(""),[consent,setConsent]=useState(false),[bg,setBg]=useState(false),[err,setErr]=useState("");
+  const [provider,setProvider]=useState<KnowledgeProvider>("manual"),[title,setTitle]=useState(""),[content,setContent]=useState(""),[key,setKey]=useState(()=>crypto.randomUUID()),[fileId,setFileId]=useState(""),[owner,setOwner]=useState(""),[repo,setRepo]=useState(""),[kind,setKind]=useState<"issue"|"file">("issue"),[number,setNumber]=useState(""),[ref,setRef]=useState("main"),[filePath,setFilePath]=useState(""),[consent,setConsent]=useState(false),[bg,setBg]=useState(false),[err,setErr]=useState("");
   const register=useQuery<Register>({queryKey:[root,userId],queryFn:()=>req("GET",root),retry:false,refetchInterval:30000});
-  const search=useMutation({mutationFn:()=>req("POST",root+"/search",{query,includeStale}) as Promise<KnowledgeResult>});
   const add=useMutation({mutationFn:(body:unknown)=>req("POST",root+"/sources",body),onSuccess:async(s:KnowledgeSource)=>{setTitle("");setContent("");setConsent(false);setKey(crypto.randomUUID());await refresh();navigate("/my-plan?view=knowledge&source="+s.id);}});
   const data=register.data,selected=queryParam&&data?.sources.find(s=>s.id===queryParam);
   return <section className="space-y-4" aria-label="Central knowledge">
-    <div className="border rounded-lg p-3 space-y-2">
-      <h2 className="font-semibold">Find anything saved in your Life OS</h2><p className="text-xs text-muted-foreground">Search existing plans, projects, tasks, lessons, routine records, DW assignment briefs and approved source snapshots without asking chat.</p>
-      <form className="space-y-2" onSubmit={e=>{e.preventDefault();search.mutate();}}><Input aria-label="Search saved knowledge" value={query} onChange={e=>setQuery(e.target.value)} maxLength={300} required placeholder="What are you looking for?"/><label className="flex gap-2 text-xs"><input type="checkbox" checked={includeStale} onChange={e=>setIncludeStale(e.target.checked)}/>Include historical unverified copies (clearly labeled)</label><Button type="submit" size="sm" disabled={search.isPending||!query.trim()}>Search saved records</Button></form>
-      {search.isError&&<p role="alert" className="text-xs">{parseApiError(search.error)}</p>}
-      {search.data&&<div className="space-y-2"><p className="text-xs">{search.data.matching} matching records; up to 20 shown. {search.data.staleExcluded} stale matches excluded.</p>{search.data.hits.map(h=><article key={h.id} className="border-t pt-2"><Link href={h.href} className="text-sm font-medium underline break-words">{h.title}</Link><p className="text-xs text-muted-foreground">{h.kind} · {h.freshness}{h.capturedAt?" · "+new Date(h.capturedAt).toLocaleString():""}</p>{h.conflict&&<p className="text-xs font-medium">Similar source labels contain different versions; compare before merging.</p>}<p className="text-xs whitespace-pre-wrap break-words">{h.excerpt}</p></article>)}<p className="text-xs text-muted-foreground">{search.data.limitations}</p></div>}
-    </div>
+    <SavedKnowledgeSearch key={userId}/>
     {register.isError&&<p role="alert" className="text-sm">Could not verify source registry. <Button size="sm" onClick={()=>register.refetch()}>Retry</Button></p>}
     {data&&<>
       <details className="border rounded-lg p-3"><summary className="cursor-pointer text-sm font-medium">Connect authorized sources</summary><div className="mt-3"><Connect connections={data.connections} userId={userId}/></div></details>

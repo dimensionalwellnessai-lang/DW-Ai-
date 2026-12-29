@@ -1,13 +1,11 @@
 import { DWOrb } from "@/components/dw-orb";
 import { TogetherButton } from "@/components/together";
 import { Dumbbell } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useExecutionSummary } from "@/hooks/use-life-projections";
 import { Link, useLocation } from "wouter";
 import { CalendarDays, ListChecks, ClipboardList, BookOpen, FolderKanban, BriefcaseBusiness, CheckSquare, Target, BookOpenCheck, Activity, Utensils, ShoppingBag, Wallet, NotebookPen, Compass, Settings, Heart, Network } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
-import { apiRequest } from "@/lib/queryClient";
 import { isRouteEnabled } from "@/routes/registry";
-import type { ExecutionSummary } from "@shared/execution";
 
 export function LifeShortcuts(){
   const {user}=useAuth();
@@ -15,8 +13,8 @@ export function LifeShortcuts(){
 }
 function OwnerShortcuts({userId}:{userId:string}){
   const [,navigate]=useLocation();
-  const summary=useQuery<ExecutionSummary>({queryKey:["/api/execution","summary",userId],queryFn:async()=>(await apiRequest("GET","/api/execution/summary")).json(),refetchInterval:60000,retry:false});
-  const work=summary.data;
+  const summary=useExecutionSummary(userId);
+  const work=summary.isError||summary.data?.unknown?undefined:summary.data;
   const groups=[
     {title:"Plan & priorities",items:[
     {title:"Schedule",detail:"Today & upcoming",href:"/my-plan?view=agenda",Icon:CalendarDays},
@@ -37,7 +35,7 @@ function OwnerShortcuts({userId}:{userId:string}){
     {title:"Journal",detail:"Private reflections",href:"/journal",Icon:NotebookPen},
     ]},
     {title:"Knowledge, discovery & support",items:[
-    {title:"DW assignments",detail:work?work.awaitingApproval>0?work.awaitingApproval+" awaiting approval":work.blocked+work.cancelPending>0?work.blocked+work.cancelPending+" need attention":work.verifiedToday+" verified today":summary.isError?"Status unavailable":"Work & results",href:"/my-plan?view=assignments",Icon:BriefcaseBusiness},
+    {title:"DW assignments",detail:work?work.awaitingApproval>0?work.awaitingApproval+" awaiting approval":work.blocked+work.cancelPending>0?work.blocked+work.cancelPending+" need attention":work.verifiedToday+" verified today":summary.isError||summary.data?.unknown?"Status unavailable":"Work & results",href:"/my-plan?view=assignments",Icon:BriefcaseBusiness},
     {title:"Knowledge",detail:"Find saved information",href:"/my-plan?view=knowledge",Icon:BookOpenCheck},
     {title:"Discovery",detail:"The Current",href:"/feed",Icon:Compass},
     {title:"Relationships",detail:"Social connection",href:"/relationships",Icon:Heart},

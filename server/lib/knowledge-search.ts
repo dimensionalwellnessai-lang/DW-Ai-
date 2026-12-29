@@ -22,9 +22,12 @@ export async function searchKnowledgeIn(tx:KnowledgeTx,userId:string,query:strin
   const [records,links,assignments]=await Promise.all([tx.select().from(dwKnowledgeSources).where(eq(dwKnowledgeSources.userId,userId)),tx.select().from(dwKnowledgeLinks).where(eq(dwKnowledgeLinks.userId,userId)),tx.select({id:dwExecutionAssignments.id,spec:dwExecutionAssignments.spec,status:dwExecutionAssignments.status}).from(dwExecutionAssignments).where(eq(dwExecutionAssignments.userId,userId))]);
   const candidates:Candidate[]=[];
   const add=(kind:string,id:string,title:string,body:string,href:string,freshness:KnowledgeHit["freshness"]="saved",extra:Partial<Candidate>={})=>candidates.push({id:"app:"+kind+":"+id,kind,title,body,excerpt:"",href,freshness,...extra});
-  if(input.profile?.generatedDirection)add("direction","life","My saved direction",text(input.profile.generatedDirection,input.profile.currentCapacity),"/my-plan");
+  if(input.profile?.generatedDirection)add("direction","life","My saved direction",text(input.profile.generatedDirection,input.profile.currentCapacity),"/my-life");
   for(const g of input.goals)add("goal",g.id,g.title,text(g.description,String(g.progress??"")),"/goals");
-  for(const p of input.projects)add("project",p.id,p.name,text(p.description,p.status),"/projects");
+  for(const p of input.projects)add("project",p.id,p.name,text(p.description,p.status),"/plans/"+encodeURIComponent(p.id));
+  const projectById=new Map(input.projects.map(p=>[p.id,p]));
+  for(const m of input.milestones??[]){const parent=projectById.get(m.projectId);if(parent)add("milestone",m.id,m.title,text(parent.name,m.doneAt?"Recorded complete":"Open milestone",m.dueDate?new Date(m.dueDate).toISOString():""),"/plans/"+encodeURIComponent(parent.id));}
+  for(const r of input.routines??[])add("saved_routine",r.id,r.name,text(r.isActive===false?"Inactive routine":"Saved routine",JSON.stringify(r.steps??[]).slice(0,6000)),"/routines");
   for(const p of input.lifeProjects)add("life_project",p.id,p.name,text(p.description,p.nextAction,p.status),"/my-life");
   for(const t of input.tasks)add("task",t.id,t.title,text(t.description,t.status,t.dueDate,t.scheduledStart),"/tasks");
   for(const b of input.blocks)add("routine",b.id,b.title,text(b.startTime,b.endTime,"Saved schedule block"),"/my-plan?view=routines");
@@ -36,7 +39,7 @@ export async function searchKnowledgeIn(tx:KnowledgeTx,userId:string,query:strin
   // Deliberately exclude private reflections, chat transcripts, journals and
   // unapproved personal material. They stay in their existing private screens.
   for(const l of personal?.bundle.lessons??[])add("lesson",String(l.day),l.title,text(l.concept,l.practice,l.reflection,l.materials,l.date,l.resources.join("\n")),"/my-plan?view=learning");
-  for(const a of assignments)add("assignment",a.id,a.spec.title,text(a.spec.brief,a.status),"/my-plan?view=assignments");
+  for(const a of assignments)add("assignment",a.id,a.spec.title,text(a.spec.brief,a.status),"/my-plan?view=assignments&job="+encodeURIComponent(a.id));
   const byTarget=new Map(candidates.map(c=>[c.id,c]));
   for(const r of records){
     if(!r.snapshot)continue;

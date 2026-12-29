@@ -1,0 +1,33 @@
+import {describe,it,expect} from "vitest";
+import {rankHomeRail,validRailPin} from "../home-rail-policy";
+import {buildTransitionView} from "@shared/transitions";
+import {journeyView} from "@shared/transformation";
+import {begin,starter,change} from "@shared/together";
+const now=Date.parse("2026-12-29T16:00:00Z");
+const preferences={enabled:true,timeZone:"UTC",leadMinutes:15,notificationsEnabled:false};
+const view=(minutes:number)=>buildTransitionView([], [{id:"e",title:"Work",startTime:new Date(now+minutes*60000).toISOString(),endTime:new Date(now+(minutes+30)*60000).toISOString()}],[],preferences,new Date(now));
+const work={queued:0,running:0,awaitingApproval:1,blocked:0,verifiedToday:0,needsReview:0,needsRevision:0,cancelPending:0};
+describe("home card ordering",()=>{
+  it("prioritizes a verified upcoming commitment by default, not a generated reminder",()=>{
+    expect(rankHomeRail({now,transitions:view(10),journey:journeyView("active",2),execution:work})[0]).toBe("transition");
+  });
+  it("respects an explicit pin even when schedule is imminent",()=>{
+    expect(rankHomeRail({now,transitions:view(10),pin:"journey"})[0]).toBe("journey");
+    expect(validRailPin("bad")).toBe(false);
+  });
+  it("prioritizes an interrupted saved session without implying completion",()=>{
+    const session=begin(starter("clean"));
+    expect(rankHomeRail({now,session:{revision:1,session},transitions:view(120)})[0]).toBe("resume");
+    let complete=session;
+    while(complete.index<complete.plan.steps.length)complete=change(complete,"done",now);
+    expect(rankHomeRail({now,session:{revision:2,session:complete},pin:"resume"})).not.toContain("resume");
+  });
+  it("prioritizes approval, not an unverified register",()=>{
+    expect(rankHomeRail({now,execution:work})[0]).toBe("work");
+    expect(rankHomeRail({now,execution:{...work,unknown:true}})[0]).toBe("transition");
+  });
+  it("does not infer a need to catch up from paused or completed transformation",()=>{
+    expect(rankHomeRail({now,journey:journeyView("paused",5)})[0]).toBe("transition");
+    expect(rankHomeRail({now,journey:journeyView("completed",90)})[0]).toBe("transition");
+  });
+});

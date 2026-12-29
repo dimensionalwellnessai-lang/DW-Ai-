@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { STALE_TIME } from "@/lib/queryClient";
+import { reconcileAccountCache } from "@/lib/auth-cache";
 
 export interface AuthUser {
   id: string;
@@ -47,6 +48,7 @@ export function useAuth() {
         });
 
         if (response.status === 401) {
+          await reconcileAccountCache(queryClient,null);
           return null;
         }
 
@@ -55,6 +57,7 @@ export function useAuth() {
         }
 
         const data: AuthData = await response.json();
+        await reconcileAccountCache(queryClient,data.user?.id??null);
         return data;
       } catch {
         return null;
@@ -77,7 +80,8 @@ export function useAuth() {
         throw new Error(`Logout request failed with status ${res.status} ${res.statusText}`);
       }
       
-      // Clear auth cache and redirect
+      // Clear all previous account projections and redirect.
+      await reconcileAccountCache(queryClient,null);
       queryClient.setQueryData(["/api/auth/me"], null);
       invalidateAuth();
       

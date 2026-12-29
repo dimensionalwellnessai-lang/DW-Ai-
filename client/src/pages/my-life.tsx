@@ -13,6 +13,11 @@
 
 import { Link, useLocation, useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/use-auth";
+import { useOperatingCycle } from "@/hooks/use-life-projections";
+import { apiRequest } from "@/lib/queryClient";
+import { PlanWeekStatus, DWWorkStatus } from "@/components/life-plan-status";
+import { SavedKnowledgeSearch } from "@/components/knowledge-center";
 import { LIFE_AREA_LINKS, ORBIT_MODULES, type LifeDestination } from "@/config/navigation";
 import { TogetherButton } from "@/components/together";
 import { DWOrb } from "@/components/dw-orb";
@@ -34,7 +39,6 @@ import {
   ArrowRight,
   Search,
 } from "lucide-react";
-import type { Project } from "@shared/schema";
 
 // ─── Section definitions ──────────────────────────────────────────────────────
 
@@ -154,37 +158,23 @@ export default function MyLifePage() {
   const selectedArea = ORBIT_MODULES.find(m => m.id === params.get("area"));
   const [, setLocation] = useLocation();
 
-  const { data: goals = [], isSuccess: goalsLoaded } = useQuery<{ title?: string; isActive?: boolean | null; progress?: number | null; targetValue?: number | null }[]>({
-    queryKey: ["/api/goals"],
-    staleTime: 60_000,
-  });
-
-  const { data: habits = [], isSuccess: habitsLoaded } = useQuery<{ isActive?: boolean }[]>({
-    queryKey: ["/api/habits"],
-    staleTime: 60_000,
-  });
-
-  const { data: projects = [], isSuccess: projectsLoaded } = useQuery<Project[]>({
-    queryKey: ["/api/projects"],
-    staleTime: 60_000,
-  });
-
+  const { user } = useAuth();
+  const cycle = useOperatingCycle(user?.id);
+  const totals = cycle.isError ? undefined : cycle.data?.totals;
   const { data: onboardingData } = useQuery<{ profile: any | null }>({
-    queryKey: ["/api/onboarding/profile"],
-    staleTime: 300_000,
+    queryKey: ["/api/onboarding/profile", user?.id],
+    queryFn: async () => (await apiRequest("GET","/api/onboarding/profile")).json(),
+    enabled: !!user?.id, staleTime: 300_000,
   });
 
   const onboardingProfile = onboardingData?.profile ?? null;
+  const direction = !cycle.isError && cycle.data?.direction ? cycle.data.direction : onboardingProfile?.generatedDirection;
   const pendingSuggestions = (onboardingProfile?.suggestedStructure ?? []) as Array<{
     id: string; type: string; title: string; status: string;
   }>;
   const hasPendingSuggestions = pendingSuggestions.some((s) => s.status === "pending");
   const hasOnlyDeferredSuggestions =
     !hasPendingSuggestions && pendingSuggestions.some((s) => s.status === "deferred");
-
-  const activeGoals = goals.filter((g) => g.isActive !== false && (g.progress ?? 0) < (g.targetValue ?? 100)).length;
-  const activeHabits = habits.filter((h) => h.isActive !== false).length;
-  const activeProjects = projects.filter((p) => p.status === "active").length;
 
   return (
     <div className="w-full pb-28 max-w-lg mx-auto">
@@ -271,8 +261,8 @@ export default function MyLifePage() {
             <DWOrb size={64} state="idle" />
             <div className="min-w-0 flex-1 space-y-2">
               <h2 className="font-semibold text-base">Your direction</h2>
-              {typeof onboardingProfile?.generatedDirection === "string" && onboardingProfile.generatedDirection.trim() ? (
-                <p className="text-sm text-muted-foreground whitespace-pre-wrap break-words">{onboardingProfile.generatedDirection}</p>
+              {typeof direction === "string" && direction.trim() ? (
+                <p className="text-sm text-muted-foreground whitespace-pre-wrap break-words">{direction}</p>
               ) : null}
               <Link href="/life-blueprint" className="inline-flex items-center gap-1 text-sm text-primary min-h-11">View life map <ChevronRight className="h-4 w-4" aria-hidden="true"/></Link>
             </div>
@@ -283,16 +273,17 @@ export default function MyLifePage() {
               <h2 className="font-semibold text-base">This week</h2>
               <Link className="text-sm text-primary min-h-11 flex items-center" href="/calendar">Calendar</Link>
             </div>
+            <PlanWeekStatus />
             <DestinationList items={[{label:"Today's agenda",href:"/my-plan?view=agenda"},{label:"Routines and commitments",href:"/my-plan?view=routines"},{label:"Weekly review",href:"/weekly-review"}]} />
           </section>
           <Card>
             <CardContent className="py-4 px-4">
               <div className="flex items-center justify-around">
-                <StatPill label="Focus" value={goalsLoaded ? activeGoals : undefined} />
+                <StatPill label="Focus" value={totals?.activeGoals} />
                 <div className="w-px h-8 bg-border" />
-                <StatPill label="Projects" value={projectsLoaded ? activeProjects : undefined} />
+                <StatPill label="Projects" value={totals?.activeProjects} />
                 <div className="w-px h-8 bg-border" />
-                <StatPill label="Habits" value={habitsLoaded ? activeHabits : undefined} />
+                <StatPill label="Habits" value={totals?.activeHabits} />
               </div>
             </CardContent>
           </Card>
@@ -331,6 +322,7 @@ export default function MyLifePage() {
           <DestinationList items={[{label:"All shortcuts and life dimensions",href:"/zones"}]} />
         </section>}
         {currentView === "library" && <section className="space-y-4">
+          <SavedKnowledgeSearch key={user?.id ?? "guest"} />
           <Link href="/my-plan?view=knowledge" className="flex items-center gap-3 p-3 min-h-12 rounded-xl border border-border bg-card text-sm"><Search className="w-5 h-5 text-muted-foreground" aria-hidden="true" />Saved knowledge<ChevronRight className="ml-auto w-4 h-4 text-muted-foreground" aria-hidden="true" /></Link>
           <h2 className="font-semibold text-base">Plans & resources</h2>
           <DestinationList items={LIBRARY.filter(item => item.href !== "/my-plan?view=knowledge" && item.href !== "/journal" && item.href !== "/library")} />
@@ -344,8 +336,10 @@ export default function MyLifePage() {
             <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" aria-hidden="true" />
           </Link>
           <h2 className="font-semibold text-base">My life</h2>
+          <PlanWeekStatus review />
           <DestinationList items={REVIEW.filter(item => item.href === "/profile/progress" || item.href === "/journal")} />
           <h2 className="font-semibold text-base">DW’s responsibilities</h2>
+          <DWWorkStatus />
           <DestinationList items={REVIEW.filter(item => item.href !== "/weekly-review" && item.href !== "/profile/progress" && item.href !== "/journal")} />
         </section>}
       </div>

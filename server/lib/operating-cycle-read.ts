@@ -15,6 +15,8 @@ import {
   lifeSystemProjects,
   onboardingProfiles,
   projects,
+  projectMilestones,
+  routines,
   scheduleBlocks,
   tasks,
 } from "@shared/schema";
@@ -39,6 +41,8 @@ export async function readCycle(tx: Tx, userId: string, now = Date.now()): Promi
     blocks,
     userHabits,
     logs,
+    milestones,
+    savedRoutines,
   ] = await Promise.all([
     tx.select().from(lifeSystemPillars).where(eq(lifeSystemPillars.userId, userId)),
     tx.select().from(goals).where(eq(goals.userId, userId)).orderBy(desc(goals.createdAt)),
@@ -66,9 +70,16 @@ export async function readCycle(tx: Tx, userId: string, now = Date.now()): Promi
       .where(
         and(
           eq(habits.userId, userId),
-          gte(habitLogs.completedAt, new Date(now - 2 * 86400000))
+          gte(habitLogs.completedAt, new Date(now - 8 * 86400000))
         )
       ),
+    tx.select({
+      id: projectMilestones.id, projectId: projectMilestones.projectId,
+      title: projectMilestones.title, dueDate: projectMilestones.dueDate, doneAt: projectMilestones.doneAt,
+    }).from(projectMilestones).innerJoin(projects, eq(projectMilestones.projectId, projects.id))
+      .where(eq(projects.userId, userId)),
+    tx.select({id: routines.id, name: routines.name, steps: routines.steps, isActive: routines.isActive})
+      .from(routines).where(eq(routines.userId, userId)),
   ]);
   const personal=await readLifeOs(userId,tx);
   return {
@@ -76,6 +87,8 @@ export async function readCycle(tx: Tx, userId: string, now = Date.now()): Promi
     pillars,
     goals: userGoals,
     projects: userProjects,
+    milestones,
+    routines: savedRoutines,
     lifeProjects,
     insights,
     followups,

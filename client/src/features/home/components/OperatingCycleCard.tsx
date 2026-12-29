@@ -1,6 +1,7 @@
 import {JourneyPanel} from "@/components/journey";
 import { ProactiveCheckins } from "./ProactiveCheckins";
 import { useState } from "react";
+import { useOperatingCycle, deviceTimezone } from "@/hooks/use-life-projections";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { CalendarClock, Check, RefreshCw } from "lucide-react";
@@ -187,18 +188,8 @@ export function OperatingCycleCard({mode="all"}:{mode?:"all"|"routines"}={}) {
 }
 
 function UserOperatingCycleCard({ userId,mode }: { userId: string;mode:"all"|"routines" }) {
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  const cycle = useQuery<CycleSnapshot>({
-    queryKey: ["/api/operating-cycle", userId, timezone],
-    queryFn: async () =>
-      (
-        await apiRequest("GET", `/api/operating-cycle?timezone=${encodeURIComponent(timezone)}`)
-      ).json(),
-    refetchInterval: 60000,
-    refetchOnWindowFocus: true,
-    retry: false,
-    staleTime: 0,
-  });
+  const timezone = deviceTimezone();
+  const cycle = useOperatingCycle(userId, timezone);
   const [selection, setSelection] = useState("");
   const [approvedSource, setApprovedSource] = useState<CycleSource | null>(null);
   const complete = useMutation({

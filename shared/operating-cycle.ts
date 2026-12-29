@@ -85,6 +85,9 @@ export type CycleInput = {
     status?: string | null;
     nextAction?: string | null;
   }>;
+  /** Owned plan workspace milestones, joined through the existing projects table. */
+  milestones?: Array<{ id: string; projectId: string; title: string; dueDate: Date | string | null; doneAt: Date | string | null }>;
+  routines?: Array<{ id: string; name: string; steps?: unknown; isActive?: boolean | null }>;
   insights: Array<{ id: string; title: string; summary: string }>;
   followups: Array<{
     id: string;
@@ -472,6 +475,58 @@ export function activeSources(input: CycleInput): CycleSource[] {
     };
   });
 }
+/** A read-only Monday–Sunday local-week projection. A schedule is not an
+ * accomplishment. Milestones and habit-day logs have dated evidence; tasks
+ * have a saved completion state but no completion timestamp in the schema. */
+export function buildPlanWeek(input: CycleInput, now: number, timezone: string) {
+  const today = wallDay(now, timezone);
+  const monday = today - ((new Date(today).getUTCDay() + 6) % 7) * DAY;
+  const date = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const start = localDateMidnight(date(monday), timezone);
+  const end = localDateMidnight(date(monday + 7 * DAY), timezone);
+  const agenda = agendaFor(input, start, end, timezone);
+  const stamp = (value: Date | string | null | undefined) => value == null ? NaN : new Date(value).getTime();
+  const inWeek = (value: number) => value >= start && value < end;
+  // Filter by existing owner-scoped parent IDs as a second boundary.
+  const parents = new Map(input.projects.map(p => [p.id, p]));
+  const milestones = (input.milestones ?? []).flatMap(m => {
+    const p = parents.get(m.projectId);
+    if (!p) return [];
+    const due = stamp(m.dueDate), done = stamp(m.doneAt);
+    const recorded = Number.isFinite(done) && done <= now;
+    const completedThisWeek = recorded && inWeek(done);
+    const open = !m.doneAt;
+    if (!completedThisWeek && !(open && Number.isFinite(due) && due < end)) return [];
+    return [{
+      id: m.id, projectId: m.projectId, project: p.name, title: m.title,
+      dueDate: Number.isFinite(due) ? new Date(due).toISOString() : null,
+      doneAt: completedThisWeek ? new Date(done).toISOString() : null,
+      state: completedThisWeek ? "completed" as const : due < now ? "overdue" as const : "due" as const,
+    }];
+  }).sort((a,b) => (a.state === "completed" ? 1 : 0) - (b.state === "completed" ? 1 : 0) ||
+    (a.dueDate ?? a.doneAt ?? "").localeCompare(b.dueDate ?? b.doneAt ?? "") || a.id.localeCompare(b.id));
+  const habitIds = new Set(input.habits.map(h => h.id));
+  const loggedDays = new Set<string>();
+  for (const log of input.habitLogs) {
+    const when = stamp(log.completedAt);
+    if (habitIds.has(log.habitId) && inWeek(when) && when <= now)
+      loggedDays.add(JSON.stringify([log.habitId, date(wallDay(when,timezone))]));
+  }
+  // Count distinct tasks, never their calendar mirrors or recurring instances.
+  const scheduledTasks = new Set(agenda.items.flatMap(i => i.taskId ? [i.taskId] : []));
+  const markedDone = input.tasks.filter(t => scheduledTasks.has(t.id) && isTaskDone(t)).length;
+  return {
+    startDate: date(monday), endDate: date(monday + 6 * DAY),
+    scheduledOccurrences: agenda.items.length,
+    scheduledTasksMarkedDone: markedDone,
+    habitDaysLogged: loggedDays.size,
+    milestonesDue: milestones.filter(m => m.state === "due").length,
+    milestonesOverdue: milestones.filter(m => m.state === "overdue").length,
+    milestonesCompleted: milestones.filter(m => m.state === "completed").length,
+    milestones: milestones.slice(0, 30),
+    scheduleUncertain: agenda.uncertain.length > 0,
+  };
+}
 export function buildOperatingCycle(input: CycleInput, now: number, timezone: string) {
   const [start, end] = dayBounds(now, timezone);
   const agenda = agendaFor(input, start, end, timezone);
@@ -494,6 +549,12 @@ export function buildOperatingCycle(input: CycleInput, now: number, timezone: st
     capacity: input.profile?.currentCapacity ?? null,
     pillarCount: input.pillars.filter((p) => p.enabled !== false).length,
     agenda: agenda.items,
+    week: buildPlanWeek(input, now, timezone),
+    totals: {
+      activeGoals: input.goals.filter(g => g.isActive !== false && (g.progress ?? 0) < (g.targetValue ?? 100)).length,
+      activeProjects: input.projects.filter(p => p.isActive !== false && (p.status ?? "active") === "active").length,
+      activeHabits: input.habits.filter(h => h.isActive !== false).length,
+    },
     maintenance: input.habits
       .filter((h) => h.isActive !== false)
       .map((h) => ({

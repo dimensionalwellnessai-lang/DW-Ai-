@@ -1,5 +1,6 @@
+import {useTransitionProjection} from "@/hooks/use-life-projections";
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link,useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest, parseApiError } from "@/lib/queryClient";
@@ -73,10 +74,7 @@ export function AdaptiveTransitionCard() {
   const [prefError,setPrefError] = useState("");
   const [showNotes,setShowNotes] = useState(false);
   const [noteError,setNoteError] = useState("");
-  const query = useQuery<TransitionView>({
-    queryKey, enabled:!!user?.id, staleTime:15000, refetchInterval:60000, retry:false,
-    queryFn:async () => (await apiRequest("GET","/api/transitions")).json(),
-  });
+  const query = useTransitionProjection(user?.id);
   const prefs = useMutation({
     mutationFn: async (enabled:boolean) => (await apiRequest("PUT","/api/transitions/preferences",{enabled,timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"})).json(),
     onSuccess:async()=>{setPrefError("");await qc.invalidateQueries({queryKey});},
