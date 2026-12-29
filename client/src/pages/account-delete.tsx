@@ -20,6 +20,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { collectAccountExport } from "@/lib/account-export";
 import { usePageMeta } from "@/hooks/use-page-meta";
+import { useAuth } from "@/hooks/use-auth";
+import { clearDeletedAccountDeviceState } from "@/lib/account-device-state";
 
 
 export default function AccountDeletePage() {
@@ -27,11 +29,12 @@ export default function AccountDeletePage() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
   const [confirmed, setConfirmed] = useState(false);
   const [showFinalDialog, setShowFinalDialog] = useState(false);
 
   const deleteAccountMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (_ownerId: string) => {
       const response = await fetch("/api/auth/delete-account", {
         method: "DELETE",
         credentials: "include",
@@ -44,12 +47,12 @@ export default function AccountDeletePage() {
       
       return response.json();
     },
-    onSuccess: () => {
+    onSuccess: (_response, ownerId) => {
       queryClient.clear();
-      localStorage.clear();
+      try { clearDeletedAccountDeviceState(ownerId); } catch { /* Browser storage can be unavailable. */ }
       toast({
         title: "Account deleted",
-        description: "Your account and all data have been permanently deleted.",
+        description: "Your account has been deleted.",
       });
       setLocation("/login");
     },
@@ -111,7 +114,7 @@ export default function AccountDeletePage() {
 
   const handleFinalConfirm = () => {
     setShowFinalDialog(false);
-    deleteAccountMutation.mutate();
+    if (user?.id) deleteAccountMutation.mutate(user.id);
   };
 
   return (

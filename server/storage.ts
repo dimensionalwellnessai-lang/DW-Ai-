@@ -1187,6 +1187,17 @@ export class DatabaseStorage implements IStorage {
       // continuing to push to a deleted user's browsers.
       await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, id));
       await tx.delete(notificationPreferences).where(eq(notificationPreferences.userId, id));
+      await tx.delete(reminders).where(eq(reminders.userId, id));
+
+      // Invalidate this account's sessions on every device when using the
+      // PostgreSQL session store. Seed/test setups may never create the table.
+      const store = await tx.execute<{ present: boolean }>(
+        sql`select to_regclass('session') is not null as present`
+      );
+      if (store.rows[0]?.present) {
+        await tx.execute(sql`delete from "session" where sess->>'userId' = ${id}`);
+      }
+
 
       // Finally, delete the user
       await tx.delete(users).where(eq(users.id, id));

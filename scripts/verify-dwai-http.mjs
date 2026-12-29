@@ -43,12 +43,18 @@ function client() {
     request,
     async register() {
       csrf = (await request("/api/csrf-token")).token;
+      const email = `walkthrough-${randomUUID()}@example.test`;
       const result = await request("/api/auth/register", "POST", {
-        email: `walkthrough-${randomUUID()}@example.test`, password: "SyntheticOnlyPassw0rd!",
+        email, password: "SyntheticOnlyPassw0rd!",
       }, [200,201]);
       // Verify the real session cookie, not a test-auth bypass.
       const auth = await request("/api/auth/me");
       assert.ok(result.user?.id && auth.user?.id === result.user.id, "Registration session not confirmed");
+      return { id: auth.user.id, email };
+    },
+    async login(email) {
+      csrf = (await request("/api/csrf-token")).token;
+      return request("/api/auth/login", "POST", { email, password: "SyntheticOnlyPassw0rd!" });
     },
   };
 }
@@ -57,7 +63,7 @@ await anonymous.request("/api/life-os", "GET", undefined, 401);
 await anonymous.request("/api/knowledge", "GET", undefined, 401);
 const newcomer = client(), owner = client();
 await newcomer.register();
-await owner.register();
+const ownerAccount = await owner.register();
 for (const path of ["/", "/command-center", "/my-plan?view=agenda", "/my-plan?view=learning", "/my-plan?view=knowledge", "/my-plan?view=assignments", "/my-plan?view=health", "/my-plan?view=movement", "/my-plan?view=routines"]) {
   const html = await newcomer.request(path);
   assert.ok(typeof html === "string" && html.includes("<html"), "App shell unavailable");
@@ -144,7 +150,7 @@ if (process.env.DWAI_PRIVATE_FIXTURE) {
   const imported = await owner.request("/api/life-os");
   assert.equal(imported.profile.bundle.lessons.length, 90);
   assert.equal(imported.journey.completedDays, 0);
-  assert.ok(imported.profile.bundle.calendar.events.length > 300);
+  assert.equal(imported.profile.bundle.calendar?.events.length, bundle.calendar?.events.length);
   assert.ok(imported.journey.lesson.title === bundle.lessons.find(l=>l.day === imported.journey.lesson.day)?.title, "Lesson differs from imported source");
   const today = new Intl.DateTimeFormat("en-CA",{timeZone:bundle.timezone,year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   const agenda = await owner.request("/api/operating-cycle/agenda?date="+today+"&timezone="+encodeURIComponent(bundle.timezone));
@@ -153,4 +159,16 @@ if (process.env.DWAI_PRIVATE_FIXTURE) {
   assert.equal(await newcomer.request("/api/life-os/export"), null);
   console.log("PASS: owner-approved 90-lesson import, current lesson, schedule endpoint and private account separation");
 }
+// Delete only the disposable account registered for this run.
+const secondarySession = client();
+await secondarySession.login(ownerAccount.email);
+assert.equal((await secondarySession.request("/api/auth/me")).user.id, ownerAccount.id);
+const deleted = await owner.request("/api/auth/delete-account", "DELETE");
+assert.equal(deleted.success, true);
+await owner.request("/api/auth/me", "GET", undefined, 401);
+await owner.request("/api/life-os/together/export", "GET", undefined, 401);
+await secondarySession.request("/api/life-os/together/export", "GET", undefined, 401);
+assert.ok((await newcomer.request("/api/auth/me")).user.id);
+assert.equal((await newcomer.request("/api/knowledge")).sources.length, 0);
+console.log("PASS: synthetic account deletion ended both owner sessions and left the second account intact");
 console.log("HTTP WALKTHROUGH PASSED (not interactive browser, device, vendor or deployment verification).");
