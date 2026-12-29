@@ -38,6 +38,13 @@ The review uses synthetic accounts, loopback PostgreSQL, a compiled local app, a
 - Follow-up privacy check: the compiled HTTP walkthrough imported a fictional 90-lesson bundle and matching read-only calendar, then deleted an account with reminders and two live local sessions while preserving a separate account. Four focused account export and device-state tests passed.
 - The manual Android build workflow now uses the package's documented Node major. No hosted workflow was triggered.
 
+## First physical iPhone test
+
+- The iOS property list and Xcode project merge conflicts were resolved and both files parsed in the local source check. The project keeps the existing Debug and Release bundle IDs and the newer version/build settings. Select the signing team in Xcode and confirm the existing App Store Connect identifier before arranging distribution. Use a separate test bundle if the Debug ID would replace an installed app.
+- On a Mac with Xcode 26+, Node 22+, and CocoaPods, use the repository's `npm ci` and `npm run ios` to refresh the native packages and open the workspace. Choose the connected iPhone in Xcode and use a development build with Developer Mode enabled. The generated iOS web assets and pod configuration are refreshed by Capacitor sync.
+- For the authenticated walkthrough, use a debug-only connection to a private HTTPS DWAI test backend and a disposable database. The packaged shell currently expects its relative `/api` requests on the same origin; an Xcode build by itself does not provide the backend. Keep normal cookie, CSRF, and TLS behavior. Use a fictional account and a separate test calendar.
+- Real-device acceptance covers sign-in, calendar event → pause/reschedule → outcome in Review, airplane mode/reconnect, lock-screen reminders and quiet mode, camera/microphone permission denial and recovery, and VoiceOver. The local source check did not run Xcode, CocoaPods sync, device signing, or a phone install.
+
 ## Owners and dependencies for remaining review
 
 - **Physical test devices:** iOS and Android for voice, microphone/camera permissions, native reminders, assistive technologies and interrupted sessions. Use consenting testers with fictional records.
