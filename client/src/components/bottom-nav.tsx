@@ -52,7 +52,7 @@ export function BottomNav() {
           );
           const tourAttr = item.path ? tourDataMap[item.path] : undefined;
           const showAttentionDot =
-            item.path === "/zones" &&
+            item.id === "shortcuts" &&
             !isActive &&
             (hasUnfinishedHabits || hasPendingSetupSuggestions);
           const attentionLabel = !showAttentionDot
@@ -65,10 +65,10 @@ export function BottomNav() {
 
           return (
             <button
-              key={item.label}
+              key={item.id}
               onClick={() => item.path && setLocation(item.path)}
               className={cn(
-                "flex flex-col items-center justify-center w-14 h-12 rounded-xl transition-all duration-200 relative",
+                "flex flex-col items-center justify-center flex-1 min-w-0 h-12 rounded-xl transition-all duration-200 relative",
                 isActive
                   ? "text-primary"
                   : "text-muted-foreground hover:text-foreground",
@@ -104,7 +104,7 @@ export function BottomNav() {
                 )}
               </div>
               <span className={cn(
-                "text-[9px] font-medium mt-0.5 transition-all tracking-tight",
+                "text-[10px] font-medium mt-0.5 transition-all tracking-tight whitespace-nowrap leading-none",
                 isActive ? "font-semibold text-primary opacity-100" : "opacity-70"
               )}>
                 {item.label}

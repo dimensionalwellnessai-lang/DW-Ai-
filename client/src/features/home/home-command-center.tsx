@@ -1,5 +1,7 @@
 import { useAuth } from "@/hooks/use-auth";
 import { ownerStorageKey } from "@/lib/onboarding";
+import { TogetherButton } from "@/components/together";
+import { CommandCenterOrbit } from "@/components/home/command-center-orbit";
 import { LifeShortcuts } from "./components/LifeShortcuts";
 import { TransformationEntry } from "@/components/transformation-entry";
 import { AdaptiveTransitionCard } from "@/components/adaptive-transition-card";
@@ -163,11 +165,33 @@ function truncateDirection(value: string | null | undefined): string | null {
   return trimmed.length > 120 ? `${trimmed.slice(0, 117)}…` : trimmed;
 }
 
+function HomeRail({ title, testId, children }: { title: string; testId: string; children: ReactNode }) {
+  const railRef = useRef<HTMLDivElement>(null);
+  const move = (direction: number) => {
+    const rail = railRef.current;
+    if (rail) rail.scrollBy({ left: direction * rail.clientWidth * .88, behavior: "auto" });
+  };
+  return (
+    <section aria-label={title} data-testid={testId} className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-semibold text-sm">{title}</h2>
+        <div className="flex gap-1">
+          <button type="button" aria-label={`Previous card: ${title}`} className="w-11 h-11 rounded-full border border-border flex items-center justify-center" onClick={() => move(-1)}><ChevronRight className="h-4 w-4 rotate-180" /></button>
+          <button type="button" aria-label={`Next card: ${title}`} className="w-11 h-11 rounded-full border border-border flex items-center justify-center" onClick={() => move(1)}><ChevronRight className="h-4 w-4" /></button>
+        </div>
+      </div>
+      <div ref={railRef} className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 [&>*]:basis-[86%] [&>*]:shrink-0 [&>*]:snap-start [&>*]:min-w-0" tabIndex={0} aria-label={`${title} cards`}>
+        {children}
+      </div>
+    </section>
+  );
+}
+
 export default function HomeCommandCenter() {
   const { user } = useAuth();
   const done = !!user?.onboardingCompleted || isConversationalOnboardingDone(user?.id);
   const skipped = isConversationalOnboardingSkipped(user?.id);
-  usePageMeta("Dashboard", "Your command center with adaptive guidance from DW.");
+  usePageMeta("Home", "Your command center with adaptive guidance from DW.");
   const summary = useHomeSummary();
   const [, navigate] = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -772,10 +796,16 @@ export default function HomeCommandCenter() {
 
       <div className="flex-1 overflow-y-auto">
         <div className="w-full max-w-lg mx-auto px-4 pb-8 pt-3 space-y-4">
-          {/* Today's actual commitments precede the library of life tools. */}
-          <AdaptiveTransitionCard />
-          <TransformationEntry source="today" />
-          <LifeShortcuts />
+          <CommandCenterOrbit />
+          <div className="flex flex-wrap justify-center gap-2">
+            <TogetherButton />
+            <Button variant="ghost" size="sm" onClick={() => navigate("/my-plan?view=support")}>Support & quiet mode</Button>
+          </div>
+          {/* Today remains the first card; adjacent cards can be swiped or reached by keyboard. */}
+          <HomeRail title="For you, from DW" testId="home-dw-carousel">
+            <AdaptiveTransitionCard />
+            <TransformationEntry source="today" />
+          </HomeRail>
           <DashboardCommandBlocks
             state={dashboardState}
             onNavigate={handleDashboardNavigate}
@@ -842,11 +872,13 @@ export default function HomeCommandCenter() {
           {/* Agentic Companion — proactive layer (SPEC_14) */}
           {isFeatureEnabled("dwProactiveNotices") && <DwNoticed />}
 
-          {/* Agentic Companion — doorway cards (SPEC_14) */}
-          <ExploreCard />
-          <EntertainmentCard />
-          <CreatorsCard />
-          <CompanionshipCard />
+          <HomeRail title="Make time for what you enjoy" testId="home-explore-carousel">
+            <ExploreCard />
+            <EntertainmentCard />
+            <CreatorsCard />
+            <CompanionshipCard />
+          </HomeRail>
+          <LifeShortcuts />
         </div>
       </div>
 

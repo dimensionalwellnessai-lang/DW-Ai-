@@ -1,4 +1,4 @@
-import { useLocation } from "wouter";
+import { useLocation, Link } from "wouter";
 import { DWOrb } from "@/components/dw-orb";
 import { cn } from "@/lib/utils";
 import { ORBIT_MODULES as MODULES } from "@/config/navigation";
@@ -8,65 +8,41 @@ interface CommandCenterOrbitProps {
   className?: string;
 }
 
-export function CommandCenterOrbit({ size = 280, className }: CommandCenterOrbitProps) {
+/** Responsive, keyboard-accessible life navigation around DW. */
+export function CommandCenterOrbit({ size = 344, className }: CommandCenterOrbitProps) {
   const [, navigate] = useLocation();
-
-  const iconSize = 48;
-  const center = size / 2;
-  const radius = size / 2 - iconSize / 2 - 6;
-
   return (
-    <div className={cn("flex flex-col items-center", className)} data-testid="command-center-orbit">
-      <div className="relative" style={{ width: size, height: size }}>
-      <div
-        className="absolute rounded-full border border-border/30"
-        style={{ inset: iconSize / 2 + 2 }}
-        aria-hidden="true"
-      />
-
-      <div className="absolute inset-0 flex items-center justify-center">
-        <DWOrb
-          size={Math.round(size * 0.32)}
-          state="idle"
-          onTap={() => navigate("/talk")}
-          label="Talk to DW"
-        />
-      </div>
-
-      {MODULES.map((mod, i) => {
-        const angleDeg = (i * 360) / MODULES.length - 90;
-        const angle = (angleDeg * Math.PI) / 180;
-        const x = center + radius * Math.cos(angle) - iconSize / 2;
-        const y = center + radius * Math.sin(angle) - iconSize / 2;
-        const Icon = mod.icon;
-        return (
-          <button
-            key={mod.id}
-            type="button"
-            onClick={() => navigate(mod.href)}
-            className={cn(
-              "absolute flex flex-col items-center justify-center gap-0.5 rounded-full transition-transform active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-            )}
-            style={{ left: x, top: y, width: iconSize, height: iconSize }}
-            aria-label={mod.label}
-            data-testid={`orbit-module-${mod.id}`}
-          >
-            <span
-              className={cn(
-                "h-10 w-10 rounded-full flex items-center justify-center shadow-sm border border-border/40 bg-card",
-                mod.bg,
-              )}
+    <section className={cn("flex flex-col items-center", className)} aria-label="Your life orbit" data-testid="command-center-orbit">
+      <div className="relative w-full aspect-square" style={{ maxWidth: size, background: "radial-gradient(circle, hsl(var(--primary) / .13), transparent 68%)" }}>
+        <div className="absolute rounded-full border border-primary/20 inset-[13%]" aria-hidden="true" />
+        <div className="absolute rounded-full border border-border/40 inset-[25%]" aria-hidden="true" />
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 pointer-events-none">
+          <DWOrb size={88} state="idle" onTap={() => navigate("/talk")} label="Talk to DW" className="pointer-events-auto" />
+          <span className="text-xs font-medium text-foreground">DW</span>
+        </div>
+        {MODULES.map((mod, i) => {
+          const angle = (i * 2 * Math.PI) / MODULES.length - Math.PI / 2;
+          const Icon = mod.icon;
+          return (
+            <Link
+              key={mod.id}
+              href={mod.href}
+              className="absolute flex flex-col items-center justify-center gap-1 w-[78px] min-h-12 -translate-x-1/2 -translate-y-1/2 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary hover:bg-muted/40"
+              style={{ left: `${50 + 37 * Math.cos(angle)}%`, top: `${50 + 37 * Math.sin(angle)}%` }}
+              data-testid={`orbit-module-${mod.id}`}
             >
-              <Icon className={cn("h-4 w-4", mod.color)} />
-            </span>
-            <span className="absolute top-full mt-0.5 text-xs leading-none text-muted-foreground whitespace-nowrap">
-              {mod.label}
-            </span>
-          </button>
-        );
-      })}
-
+              <span className={cn("flex h-9 w-9 items-center justify-center rounded-full border border-border/60 bg-card shadow-sm", mod.bg)}>
+                <Icon className={cn("h-4 w-4", mod.color)} aria-hidden="true" />
+              </span>
+              <span className="text-[10px] font-medium leading-none text-foreground whitespace-nowrap">{mod.label}</span>
+            </Link>
+          );
+        })}
       </div>
-    </div>
+      <Link href="/my-life" className="text-sm font-medium text-primary py-2 px-4 rounded-lg focus-visible:ring-2 focus-visible:ring-primary" data-testid="orbit-master-plan">
+        Master Life Plan
+      </Link>
+      <Link href="/my-life?view=areas" className="text-xs text-muted-foreground min-h-8 flex items-center px-3">All life areas</Link>
+    </section>
   );
 }
