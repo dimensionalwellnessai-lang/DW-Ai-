@@ -14,12 +14,15 @@ import { useLocation } from "wouter";
  * so instead we render this consistent nav on all three to tie them
  * together while preserving every page's functionality.
  */
-export type CalendarViewMode = "day" | "week" | "month";
+export type CalendarViewMode = "agenda" | "day" | "week" | "month" | "events" | "manage";
 
 const VIEW_ROUTES: Record<CalendarViewMode, string> = {
+  agenda: "/my-plan?view=agenda",
   day: "/daily-schedule",
   week: "/week-schedule",
   month: "/calendar",
+  events: "/calendar/schedule",
+  manage: "/calendar/manage",
 };
 
 export function CalendarViewNav({ active }: { active: CalendarViewMode }) {
@@ -27,12 +30,12 @@ export function CalendarViewNav({ active }: { active: CalendarViewMode }) {
 
   return (
     <div
-      className="flex bg-muted rounded-lg p-0.5 gap-0.5"
+      className="flex flex-wrap bg-muted rounded-lg p-0.5 gap-0.5"
       role="tablist"
       aria-label="Calendar view"
       data-testid="calendar-view-nav"
     >
-      {(["day", "week", "month"] as CalendarViewMode[]).map((mode) => (
+      {(["agenda", "day", "week", "month", "events", "manage"] as CalendarViewMode[]).map((mode) => (
         <button
           key={mode}
           role="tab"
@@ -40,7 +43,7 @@ export function CalendarViewNav({ active }: { active: CalendarViewMode }) {
           onClick={() => {
             if (active !== mode) setLocation(VIEW_ROUTES[mode]);
           }}
-          className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+          className={`px-2.5 py-2 min-h-11 rounded-md text-xs font-medium transition-all ${
             active === mode
               ? "bg-background shadow-sm text-foreground"
               : "text-muted-foreground hover:text-foreground"

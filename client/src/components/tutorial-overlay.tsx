@@ -20,8 +20,18 @@ export function TutorialOverlay() {
   const tooltipRef = useRef<HTMLDivElement>(null);
 
   const retryCountRef = useRef(0);
+  const pendingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearPending=()=>{if(pendingRef.current!==null){clearTimeout(pendingRef.current);pendingRef.current=null;}};
+  const clearHighlight=()=>{
+    if(highlightedElementRef.current){
+      highlightedElementRef.current.style.removeProperty('position');
+      highlightedElementRef.current.style.removeProperty('z-index');
+      highlightedElementRef.current=null;
+    }
+  };
   
   const updateTargetPosition = useCallback(() => {
+    clearPending();
     if (!currentStep) {
       setTargetRect(null);
       retryCountRef.current = 0;
@@ -38,7 +48,7 @@ export function TutorialOverlay() {
       // Retry a few times to wait for menu/element to appear in DOM
       if (retryCountRef.current < 10) {
         retryCountRef.current++;
-        setTimeout(() => updateTargetPosition(), 100);
+        pendingRef.current=setTimeout(() => updateTargetPosition(), 100);
         return;
       }
       setTargetRect(null);
@@ -61,7 +71,8 @@ export function TutorialOverlay() {
 
     element.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
 
-    setTimeout(() => {
+    pendingRef.current=setTimeout(() => {
+      if (!element.isConnected) return;
       const rect = element.getBoundingClientRect();
       const padding = 8;
     
@@ -166,6 +177,9 @@ export function TutorialOverlay() {
       window.removeEventListener("resize", handleResize);
       window.removeEventListener("scroll", handleScroll, true);
       resizeObserver.disconnect();
+      clearPending();
+      clearHighlight();
+      retryCountRef.current=0;
     };
   }, [state.isActive, updateTargetPosition]);
 

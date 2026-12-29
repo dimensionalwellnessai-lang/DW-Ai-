@@ -39,7 +39,7 @@ function TransitionControls({ item, zone, queryKey, onPlan,support }: { item: Tr
       </div>
       {item.conflicts > 0 && <p className="text-xs text-muted-foreground" role="status">Overlapping activities detected. Check your plan before starting.</p>}
       <p className="text-sm text-muted-foreground">{support?supportCues[support.cue]+" You can choose rest or adjust your schedule.":"Save where you are, prepare what you need, then begin with one manageable action. You can choose rest or adjust your schedule."}</p>
-      {support?.feedback==="not_helpful"&&<p className="text-xs">You reported this cue wasn't helpful. <Link href="/my-plan?view=health" className="underline">Choose another cue</Link>; DW won't switch it without you.</p>}
+      {support?.feedback==="not_helpful"&&<p className="text-xs">You reported this cue wasn't helpful. <Link href="/my-plan?view=support" className="underline">Choose another cue</Link>; DW won't switch it without you.</p>}
       <label className="block text-xs font-medium" htmlFor="transition-continuation">Private continuation note</label>
       <Textarea id="transition-continuation" value={note} maxLength={500} onChange={e=>setNote(e.target.value)} placeholder="What did I finish? What is my next step when I return?" rows={2}/>
       <div className="flex flex-wrap gap-2">
@@ -68,6 +68,7 @@ export function AdaptiveTransitionCard() {
   const [, navigate] = useLocation();
   const qc = useQueryClient();
   const queryKey = ["/api/transitions", user?.id || ""];
+  const [expanded,setExpanded]=useState(false);
   const [selected, setSelected] = useState<"now"|"next"|"recent"|null>(null);
   const [prefError,setPrefError] = useState("");
   const [showNotes,setShowNotes] = useState(false);
@@ -98,20 +99,23 @@ export function AdaptiveTransitionCard() {
       <CardContent className="space-y-3 pt-4">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-semibold text-sm">Now &amp; next</h2>
-          <Button size="sm" variant="ghost" disabled={prefs.isPending} onClick={()=>prefs.mutate(!view.preferences.enabled)}>{view.preferences.enabled ? "Turn off advance support" : "Turn on advance support"}</Button>
+          <Link className="text-xs underline text-primary" href="/my-plan?view=agenda">View schedule</Link>
         </div>
-        {prefError && <p role="alert" className="text-xs text-destructive">{prefError}</p>}
-        <p className="text-xs text-muted-foreground">{view.preferences.enabled ? `Uses your existing ${view.preferences.leadMinutes}-minute reminder preference; ${view.preferences.notificationsEnabled ? "advance reminders are enabled in settings" : "enable pre-task notifications in Accountability settings for push delivery"}.` : "Turn on private, guided advance reminders without creating a separate schedule."}</p>
         {(["now","next","recent"] as const).map(kind=> {
           const item = view[kind];
-          return item ? <button key={kind} type="button" onClick={()=>setSelected(kind)} className="w-full flex items-center justify-between gap-3 rounded-lg p-2 text-left hover:bg-muted/40" aria-pressed={focus?.key===item.key}>
+          return item ? <button key={kind} type="button" onClick={()=>{setSelected(kind);setExpanded(true);}} className="w-full flex items-center justify-between gap-3 rounded-lg p-2 text-left hover:bg-muted/40" aria-pressed={focus?.key===item.key}>
             <span><span className="block text-xs text-muted-foreground">{kind==="now" ? "Scheduled now (not observed)" : kind==="next" ? "Next" : "Recent — no outcome reported"}</span><span className="text-sm break-words">{item.title}</span></span>
             <span className="shrink-0 text-xs text-muted-foreground">{scheduledTime(item,view.preferences.timeZone)}</span>
           </button> : null;
         })}
+        {!focus && <p className="text-sm text-muted-foreground">No unresolved timed task or calendar event. You can rest or review your existing plan.</p>}
+        <Button className="w-full" size="sm" variant="outline" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?"Hide transition details":focus?"Prepare or record outcome":"Transition preferences"}</Button>
+        <div hidden={!expanded} className="space-y-3">
+        {prefError && <p role="alert" className="text-xs text-destructive">{prefError}</p>}
+        <Button size="sm" variant="ghost" disabled={prefs.isPending} onClick={()=>prefs.mutate(!view.preferences.enabled)}>{view.preferences.enabled ? "Turn off advance support" : "Turn on advance support"}</Button>
+        <p className="text-xs text-muted-foreground">{view.preferences.enabled ? `Uses your existing ${view.preferences.leadMinutes}-minute reminder preference; ${view.preferences.notificationsEnabled ? "advance reminders are enabled in settings" : "enable pre-task notifications in Accountability settings for push delivery"}.` : "Turn on private, guided advance reminders without creating a separate schedule."}</p>
         {focus && <TransitionControls key={user.id+focus.key} item={focus} zone={view.preferences.timeZone} queryKey={queryKey} support={view.support} onPlan={()=>navigate("/calendar")}/>}
         {view.lastReported && <p className="text-xs text-muted-foreground" role="status">Latest reported scheduled outcome: {view.lastReported.title} — {view.lastReported.record.status}.</p>}
-        {!focus && <p className="text-sm text-muted-foreground">No unresolved timed task or calendar event. You can rest or review your existing plan.</p>}
         {view.excluded > 0 && <p className="text-xs text-muted-foreground">Some records need an explicit time zone or valid start/end before they can support transitions.</p>}
         {view.savedNotes.length > 0 && <>
           <Button variant="ghost" size="sm" onClick={()=>setShowNotes(v=>!v)}>{showNotes ? "Hide" : "Show"} saved continuation notes ({view.savedNotes.length})</Button>
@@ -125,6 +129,7 @@ export function AdaptiveTransitionCard() {
         </>}
         <Button className="w-full" variant="outline" size="sm" onClick={()=>navigate(transitionChatUrl())}>Help me transition with DW</Button>
         <Button className="w-full" variant="ghost" size="sm" onClick={()=>navigate("/accountability")}>Notification settings</Button>
+        </div>
       </CardContent>
     </Card>
   );

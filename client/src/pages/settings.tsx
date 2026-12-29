@@ -335,6 +335,7 @@ export function SettingsPage() {
 
       <div className="flex-1 overflow-auto">
         <main className="p-4 pb-24 max-w-2xl mx-auto space-y-4 page-enter" data-tour="settings">
+        {user && <Card><CardHeader><CardTitle className="text-base">Support preferences &amp; quiet mode</CardTitle><CardDescription>Choose how DW supports you, including when you need space.</CardDescription></CardHeader><CardContent><Button variant="outline" onClick={()=>setLocation("/my-plan?view=support")}>Manage DW support</Button></CardContent></Card>}
         <Card>
           <CardHeader>
             <div className="flex items-center gap-3">

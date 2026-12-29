@@ -80,7 +80,7 @@ function getPersonalizedWorkoutChallenges(bodyGoal: string | null): string[] {
   if (bodyGoal === "build_muscle") return [...base, "Progressive pushup challenge"];
   if (bodyGoal === "slim_fit") return [...base, "30-min cardio 5x/week"];
   if (bodyGoal === "endurance") return [...base, "Couch to 5K program"];
-  return [...base, "30-day movement streak"];
+  return [...base, "30-day movement practice"];
 }
 
 function getPersonalizedMentalChallenges(needs: string[]): string[] {

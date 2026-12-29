@@ -93,7 +93,7 @@ export function ProactiveCheckins({userId,timezone}: {userId:string;timezone:str
             {review.knowledge&&<p className="text-xs">{knowledgeSummaryText(review.knowledge)} <Link href="/my-plan?view=health" className="underline">System health</Link></p>}
             {review.execution&&<p className="text-xs">{executionSummaryText(review.execution)} <Link href="/my-plan?view=assignments" className="underline">Review DW assignments</Link></p>}
             {review.recoveryAttention&&<p className="text-xs">Some saved records need verification. <Link href="/my-plan?view=health" className="underline">Review recovery & approvals</Link></p>}
-            {review.support&&<p className="text-xs">Your selected cue: {supportCues[review.support.cue]} <Link href="/my-plan?view=health" className="underline">Adjust support</Link></p>}
+            {review.support&&<p className="text-xs">Your selected cue: {supportCues[review.support.cue]} <Link href="/my-plan?view=support" className="underline">Adjust support</Link></p>}
             {review.suggestedNext&&<p className="text-xs">Suggested next step: {review.suggestedNext}</p>}
             {review.scheduleWarnings>0&&<p className="text-xs text-muted-foreground">Some recurring schedule items need manual review.</p>}
           </div>:<p className="text-xs text-muted-foreground">Waiting for the first server review. DW checks approximately every 15 minutes while the server is running.</p>}

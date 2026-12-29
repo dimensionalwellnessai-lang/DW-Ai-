@@ -6,7 +6,7 @@ import { MessageCircle } from "lucide-react";
 export function FloatingAIWidget() {
   const [location, navigate] = useLocation();
 
-  const hiddenPages = ["/talk", "/welcome", "/enhanced-onboarding", "/app-tour", "/login", "/reset-password", "/life-system-import"];
+  const hiddenPages = ["/command-center", "/talk", "/welcome", "/enhanced-onboarding", "/app-tour", "/login", "/reset-password", "/life-system-import"];
   const shouldHide = hiddenPages.some(page => location === page || location.startsWith(page + "/") || location.startsWith(page + "?"));
 
   if (shouldHide) {

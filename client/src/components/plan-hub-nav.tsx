@@ -38,13 +38,17 @@ export function PlanHubNav() {
   const tabs: HubTab[] = [
     {
       id: "this-week",
-      label: "This Week",
+      label: "Weekly overview",
       to: "/my-plan",
       isActive: (p) => p === "/my-plan"&&!view,
       enabled: true,
     },
+    {id:"agenda",label:"Schedule",to:"/my-plan?view=agenda",isActive:p=>p==="/my-plan"&&view==="agenda",enabled:true},
+    {id:"routines",label:"Routines",to:"/my-plan?view=routines",isActive:p=>p==="/my-plan"&&view==="routines",enabled:true},
+    {id:"learning",label:"Becoming Me",to:"/my-plan?view=learning",isActive:p=>p==="/my-plan"&&view==="learning",enabled:true},
     {id:"movement",label:"Workouts",to:"/my-plan?view=movement",isActive:p=>p==="/my-plan"&&view==="movement",enabled:true},
-    {id:"health",label:"Recovery",to:"/my-plan?view=health",isActive:p=>p==="/my-plan"&&view==="health",enabled:true},
+    {id:"health",label:"System health",to:"/my-plan?view=health",isActive:p=>p==="/my-plan"&&view==="health",enabled:true},
+    {id:"support",label:"Support preferences",to:"/my-plan?view=support",isActive:p=>p==="/my-plan"&&view==="support",enabled:true},
     {id:"knowledge",label:"Knowledge",to:"/my-plan?view=knowledge",isActive:p=>p==="/my-plan"&&view==="knowledge",enabled:true},
     {id:"dw-assignments",label:"DW work",to:"/my-plan?view=assignments",isActive:p=>p==="/my-plan"&&view==="assignments",enabled:true},
     {

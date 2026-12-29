@@ -357,10 +357,10 @@ function HubView() {
     <div className="p-4 space-y-5 max-w-2xl mx-auto">
       <div className="rounded-xl border bg-gradient-to-br from-primary/10 to-transparent p-4">
         <h2 className="font-semibold flex items-center gap-2">
-          <Trophy className="w-4 h-4 text-primary" /> Level up together
+          <Trophy className="w-4 h-4 text-primary" /> Practice together
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
-          One themed challenge each month. Join the cohort, check in daily, and earn your badge.
+          One themed challenge each month. Join if it fits your goals, check in when you can, and reflect on what you learn.
         </p>
       </div>
 

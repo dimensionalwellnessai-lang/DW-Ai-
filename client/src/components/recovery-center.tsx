@@ -1,5 +1,7 @@
 import { supportModes,supportModeLabels,supportDomains,defaultInteraction,quietActive,type Interaction,type SupportDomain,type SupportMode } from "@shared/support-modes";
 import { useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
+import { supportPreferenceSchema } from "@shared/recovery";
 import { Link } from "wouter";
 import { useMutation,useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -11,7 +13,7 @@ const request=async(method:string,url:string,body?:unknown)=>(await apiRequest(m
 export const refreshRecovery=()=>Promise.all([root,root+"/support","/api/knowledge","/api/execution","/api/life-os","/api/operating-cycle","/api/operating-cycle/proactive","/api/transitions"].map(key=>queryClient.invalidateQueries({queryKey:[key]})));
 const field="w-full rounded-md border border-input bg-background p-2 text-sm";
 const labels={attention:"Needs attention",review:"Owner review",automatic:"Eligible for existing background recovery"};
-function Preferences({settings}:{settings:SupportPreference}){
+function Preferences({settings,expanded=false}:{settings:SupportPreference;expanded?:boolean}){
   const [draft,setDraft]=useState(settings);
   const [domain,setDomain]=useState<SupportDomain>("general");
   const interaction=draft.interaction??defaultInteraction;
@@ -25,7 +27,7 @@ function Preferences({settings}:{settings:SupportPreference}){
     <label className="block text-sm">Morning briefing<select className={field} value={draft.briefing} onChange={e=>setDraft(v=>({...v,briefing:e.target.value as SupportPreference["briefing"]}))}><option value="standard">Overview of my saved day</option><option value="compact">One useful next step, with important blockers</option></select></label>
     <label className="block text-sm">How did the saved cue work for you?<select className={field} disabled={draft.cue!==settings.cue} value={draft.feedback??""} onChange={e=>setDraft(v=>({...v,feedback:(e.target.value||null) as SupportPreference["feedback"]}))}><option value="">No feedback recorded</option><option value="helpful">Helpful</option><option value="not_helpful">Not helpful</option><option value="not_tried">I haven't tried it</option></select></label>
     <p className="text-xs text-muted-foreground">DW uses your explicit choice for future HQ prompts. Feedback is yours to change and never counts as completion or a diagnosis. A new cue starts with no feedback.</p>
-    <details id="support-preferences" className="rounded-lg border p-3" open={quietActive(interaction)||(typeof window!=="undefined"&&window.location.hash==="#support-preferences")}>
+    <details id="support-preferences" className="rounded-lg border p-3" open={expanded||quietActive(interaction)||(typeof window!=="undefined"&&window.location.hash==="#support-preferences")}>
       <summary className="cursor-pointer font-medium">Support preferences &amp; quiet mode</summary>
       <div className="space-y-3 mt-3">
         <p className="text-xs text-muted-foreground">Choose one or several support modes. These choices change communication, never permission to execute.</p>
@@ -45,6 +47,19 @@ function Preferences({settings}:{settings:SupportPreference}){
     {save.isError&&<p role="alert" className="text-xs text-destructive">{parseApiError(save.error)}</p>}
     {save.isSuccess&&<p role="status" className="text-xs">Saved. Your next background review will use this choice.</p>}
   </form>;
+}
+/** Focused view of the same owner-scoped settings and save mutation. */
+export function SupportPreferences(){
+  const {user}=useAuth();
+  return user?<OwnerSupportPreferences key={user.id} userId={user.id}/>:null;
+}
+function OwnerSupportPreferences({userId}:{userId:string}){
+  const q=useQuery({queryKey:[root+"/support",userId],queryFn:async()=>supportPreferenceSchema.parse(await request("GET",root+"/support")),retry:false});
+  return <section aria-label="Support preferences and quiet mode" className="space-y-3">
+    {q.isPending&&<p role="status">Loading your saved preferences…</p>}
+    {q.isError&&<p role="alert">Preferences unavailable. {parseApiError(q.error)} <Button variant="ghost" size="sm" onClick={()=>q.refetch()}>Retry</Button></p>}
+    {q.data&&!q.isError&&<Preferences key={q.data.revision} settings={q.data} expanded/>}
+  </section>;
 }
 const laneLabels={calendar:"Calendar",knowledge:"Knowledge",execution:"Assignments",journey:"Life plan",notifications:"Notifications"};
 function Evidence({run}:{run:RecoveryRun}){
@@ -83,6 +98,7 @@ export function RecoveryCenter({userId}:{userId:string}){
         {d.currentRun&&<Evidence run={d.currentRun}/>}
         {d.history.length?<details open={!d.currentRun}><summary className="cursor-pointer text-sm">{d.history.length} recent run receipts</summary><div className="mt-2 space-y-3">{d.history.map((run,i)=><details key={run.startedAt+":"+i} className="border-t pt-2" open={i===0}><summary className="cursor-pointer text-xs">{new Date(run.startedAt).toLocaleString()} · {run.state}</summary><Evidence run={run}/></details>)}</div></details>:<p className="text-xs text-muted-foreground">No recovery runs recorded yet. Existing HQ check-ins must be enabled and the server running.</p>}
       </div>
+      <Link href="/my-plan?view=support" className="text-sm underline text-primary">Support preferences &amp; quiet mode</Link>
       <Preferences key={d.settings.revision} settings={d.settings}/>
     </>}
   </section>;

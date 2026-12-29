@@ -9,7 +9,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/lib/theme-provider";
 import { SplashScreen, useSplashScreen } from "@/components/splash-screen";
 import { isRouteEnabled } from "@/routes/registry";
-import { TutorialProvider } from "@/contexts/tutorial-context";
+import { TutorialProvider, useTutorial } from "@/contexts/tutorial-context";
 import { TutorialOverlay } from "@/components/tutorial-overlay";
 import { SyncTray } from "@/components/sync-tray";
 import { BottomNav } from "@/components/bottom-nav";
@@ -446,6 +446,7 @@ function Router() {
       {isRouteEnabled("/calendar") && <Route path="/calendar/manage" component={CalendarPlansPage} />}
       {isRouteEnabled("/calendar/schedule") && <Route path="/calendar/schedule" component={CalendarSchedulePage} />}
 
+      {isRouteEnabled("/calendar") && <Route path="/calendar/month"><Redirect to="/calendar" /></Route>}
       {isRouteEnabled("/calendar") && <Route path="/calendar" component={CalendarMonthPage} />}
       {isRouteEnabled("/daily-schedule") && <Route path="/daily-schedule" component={DailySchedulePage} />}
       {isRouteEnabled("/week-schedule") && <Route path="/week-schedule" component={WeekSchedulePage} />}
@@ -510,7 +511,8 @@ function Router() {
       {isRouteEnabled("/expand-my-week") && <Route path="/expand-my-week" component={ExpandMyWeekPage} />}
       
       <Route path="/dev/routes" component={DevRoutesPage} />
-      {isRouteEnabled("/shared-attention") && <Route path="/shared-attention" component={SharedAttentionPage} />}
+      {/* Page enforces the feature flag itself, so old bookmarks get an honest unavailable screen. */}
+      <Route path="/shared-attention" component={SharedAttentionPage} />
       <Route path="/privacy-terms" component={PrivacyTermsPage} />
       <Route path="/support/report" component={SupportReportPage} />
       <Route path="/404" component={NotFound404Page} />
@@ -572,8 +574,14 @@ function AppContent() {
   const mainExperience = !authLoading && !isSetupPage && (!!user?.onboardingCompleted || isOnboardingComplete(user?.id));
   const support=useSupportExperience(user?.id,mainExperience);
   const allowPrompts=!user||(support.verified&&!support.quiet);
+  const {state:tutorialState,cancelAutomatic}=useTutorial();
+  useEffect(()=>{
+    if ((!mainExperience||!allowPrompts)&&tutorialState.isActive&&!tutorialState.explicit) cancelAutomatic();
+  },[mainExperience,allowPrompts,tutorialState.isActive,tutorialState.explicit,cancelAutomatic]);
   const showBottomNav = mainExperience;
-  const [usernameModalOpen, setUsernameModalOpen] = useState(false);
+  const [identityPromptOwner, setIdentityPromptOwner] = useState<string | null>(null);
+  const identitySurface = location === "/community" || location.startsWith("/community/");
+  const canPromptIdentity = !!user && mainExperience && allowPrompts && !demoActive && identitySurface && !user.username;
 
   // Initialize deep link service and connect it to wouter navigation
   useEffect(() => {
@@ -617,21 +625,20 @@ function AppContent() {
     };
   }, [user, mainExperience]);
 
-  // Prompt username setup for logged-in users without a username
-  // Show when they navigate to social-facing pages
+  // A public identity is only relevant to community participation, not private
+  // discovery. Dismiss on navigation, account change or quiet mode.
   useEffect(() => {
-    if (!user) return;
-    const hasUsername = !!(user as any).username;
-    if (hasUsername) return;
-    const socialPaths = ["/browse", "/feed"];
-    const isSocialPage = socialPaths.some(p => location.startsWith(p));
-    if (!isSocialPage) return;
-    const shownKey = "dw_username_prompt_shown";
-    if (sessionStorage.getItem(shownKey)) return;
-    sessionStorage.setItem(shownKey, "1");
-    const timer = setTimeout(() => setUsernameModalOpen(true), 800);
+    setIdentityPromptOwner(null);
+    if (!canPromptIdentity || !user) return;
+    const owner = user.id;
+    const shownKey = "dw_username_prompt_shown:" + owner;
+    try { if (sessionStorage.getItem(shownKey)) return; } catch { /* optional storage */ }
+    const timer = setTimeout(() => {
+      try { sessionStorage.setItem(shownKey, "1"); } catch { /* optional storage */ }
+      setIdentityPromptOwner(owner);
+    }, 800);
     return () => clearTimeout(timer);
-  }, [user, location]);
+  }, [user?.id, canPromptIdentity]);
 
   // Keep demoActive in sync on every navigation. The banner needs to appear when demo
   // is activated from the Login page or Settings (same-document localStorage writes),
@@ -658,10 +665,10 @@ function AppContent() {
 
   // Start interactive tour only when the user first arrives at home after onboarding
   useEffect(() => {
-    if (location === "/command-center") {
+    if (location === "/command-center" && mainExperience && allowPrompts) {
       startTourIfPending();
     }
-  }, [location]);
+  }, [location, mainExperience, allowPrompts]);
 
   const handleExitDemo = () => {
     exitDemoMode();
@@ -674,17 +681,16 @@ function AppContent() {
       <a href="#main-content" className="skip-to-main">Skip to main content</a>
       {demoActive && <DemoModeBanner onExit={handleExitDemo} />}
       <Toaster />
-      <TutorialOverlay />
+      {mainExperience&&(allowPrompts||tutorialState.explicit)&&<TutorialOverlay />}
       <SyncTray />
       {mainExperience && allowPrompts && <FloatingAIWidget />}
       {mainExperience && user && !demoActive && <TogetherHost key={user.id} owner={user.id}/>}
       {mainExperience && (!user||support.verified) && <ReminderBanner quiet={support.quiet} keepCustom={support.interaction.quiet.keepCustomReminders}/>}
       {mainExperience && allowPrompts && (user?.onboardingCompleted || !user) && <WhatsNewModal />}
       {mainExperience && allowPrompts && user && !demoActive && <AccountabilityCheckIn key={user.id} />}
-      <UsernameSetupModal
-        open={usernameModalOpen}
-        onClose={() => setUsernameModalOpen(false)}
-      />
+      {canPromptIdentity && user && identityPromptOwner===user.id && (
+        <UsernameSetupModal key={user.id} open onClose={()=>setIdentityPromptOwner(null)} />
+      )}
       <Suspense fallback={null}>
         <InteractiveTour
           open={isOpen}

@@ -1,5 +1,6 @@
 import { GuidedWorkout } from "@/components/guided-workout";
 import { KnowledgeCenter } from "@/components/knowledge-center";
+import { SupportPreferences } from "@/components/recovery-center";
 import { SystemHealth } from "@/components/system-health";
 import { LifeAgenda } from "@/components/life-agenda";
 import { OperatingCycleCard } from "@/features/home/components/OperatingCycleCard";
@@ -224,7 +225,7 @@ export default function MyPlanPage() {
   usePageMeta("My Plan", "Your unified weekly system.");
   const [, setLocation] = useLocation();
   const view=new URLSearchParams(useSearch()).get("view");
-  const focused=view==="movement"||view==="assignments"||view==="learning"||view==="agenda"||view==="routines"||view==="knowledge"||view==="health";
+  const focused=view==="movement"||view==="assignments"||view==="learning"||view==="agenda"||view==="routines"||view==="knowledge"||view==="health"||view==="support";
   const [bodyScanOpen, setBodyScanOpen] = useState(false);
   const [bodyScanDone, setBodyScanDone] = useState(hasCompletedBodyScan());
 
@@ -254,11 +255,11 @@ export default function MyPlanPage() {
 
   const hasPlan = plan && plan.days && Array.isArray(plan.days);
   if(focused)return <div className="flex flex-col min-h-screen bg-background">
-    <PageHeader title={view==="movement"?"Workouts":view==="assignments"?"DW assignments":view==="learning"?"Becoming Me":view==="agenda"?"Schedule":view==="knowledge"?"Knowledge":view==="health"?"System health":"Routines & habits"}/>
+    <PageHeader title={view==="movement"?"Workouts":view==="assignments"?"DW assignments":view==="learning"?"Becoming Me":view==="agenda"?"Schedule":view==="knowledge"?"Knowledge":view==="health"?"System health":view==="support"?"Support preferences":"Routines & habits"}/>
     <PlanHubNav/>
     <div className="px-4 pt-4 pb-24 space-y-3">
       <Link href="/command-center" className="text-xs underline text-primary">Back to your dashboard</Link>
-      {view==="movement"?<GuidedWorkout/>:view==="assignments"?<ExecutionCenter key="focused-assignments"/>:view==="learning"?<><Link className="underline" href="/my-plan?view=movement">Workout videos & timer</Link><TransformationEntry source="plan"/><PrivateLifeOs/><JourneyPanel/></>:view==="agenda"?<LifeAgenda/>:view==="knowledge"?<KnowledgeCenter/>:view==="health"?<SystemHealth/>:<>
+      {view==="movement"?<GuidedWorkout/>:view==="assignments"?<ExecutionCenter key="focused-assignments"/>:view==="learning"?<><Link className="underline" href="/my-plan?view=movement">Workout videos & timer</Link><TransformationEntry source="plan"/><PrivateLifeOs/><JourneyPanel/></>:view==="agenda"?<LifeAgenda/>:view==="knowledge"?<KnowledgeCenter/>:view==="health"?<SystemHealth/>:view==="support"?<SupportPreferences/>:<>
         <div className="flex flex-wrap gap-2">{isRouteEnabled("/routines")&&<Link className="rounded-md border p-2 text-sm" href="/routines">Saved routines</Link>}<Link className="rounded-md border p-2 text-sm" href="/habits">Manage habits</Link><Link className="rounded-md border p-2 text-sm" href="/my-plan?view=agenda">Routine schedule & instructions</Link></div>
         <OperatingCycleCard mode="routines"/>
       </>}

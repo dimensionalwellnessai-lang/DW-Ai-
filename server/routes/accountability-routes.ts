@@ -5,6 +5,7 @@ import { requireAuth } from "./_shared";
 import { sendPartnerInviteEmail } from "../email";
 import * as accountability from "../accountability";
 import { storage } from "../storage";
+import { hasMissedPreviousCheckIn } from "../lib/check-in-history";
 import {
   markSingleReminderCancelled,
   clearSingleReminderCancellation,
@@ -522,8 +523,7 @@ export function registerAccountabilityRoutes(app: Express): void {
       // Without trustworthy account history, do not infer a missed day.
       const account = await storage.getUser(userId);
       const firstDay = account?.onboardingCompletedAt ?? account?.createdAt;
-      const firstDate = firstDay ? new Date(firstDay).toISOString().split("T")[0] : null;
-      const missedYesterday = !!firstDate && firstDate <= yesterday && !yesterdayCheckIn;
+      const missedYesterday = hasMissedPreviousCheckIn(firstDay, now, !!yesterdayCheckIn);
 
       let needsCheckIn = false;
       let timeContext = "none";

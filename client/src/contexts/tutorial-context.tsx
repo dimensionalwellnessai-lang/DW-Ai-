@@ -1,5 +1,6 @@
-import { createContext, useContext, useState, useCallback, useEffect } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { getTutorialForPage, NAVIGATION_TUTORIAL, type PageTutorial, type TutorialStep } from "@/config/tutorials";
+import { useLocation } from "wouter";
 import { isE2ETestMode } from "@/lib/e2e-mode";
 
 const STORAGE_KEY = "dw_seen_tutorials";
@@ -11,6 +12,7 @@ interface TutorialState {
   currentStepIndex: number;
   tutorial: PageTutorial | null;
   isNavigationTutorial: boolean;
+  explicit: boolean;
   navigationSteps: TutorialStep[];
 }
 
@@ -21,6 +23,7 @@ interface TutorialContextValue {
   nextStep: () => void;
   prevStep: () => void;
   skipTutorial: () => void;
+  cancelAutomatic: () => void;
   completeTutorial: () => void;
   resetAllTutorials: () => void;
   hasSeenTutorial: (pageId: string) => boolean;
@@ -68,8 +71,23 @@ export function TutorialProvider({ children }: { children: React.ReactNode }) {
     currentStepIndex: 0,
     tutorial: null,
     isNavigationTutorial: false,
+    explicit: false,
     navigationSteps: []
   });
+
+  const [location] = useLocation();
+  const previousLocation = useRef(location);
+  // Contextual tours must not follow the user into another page. Navigation
+  // tours are deliberately cross-surface; a cancelled page tour is not marked
+  // complete, so it remains replayable.
+  useLayoutEffect(() => {
+    if (previousLocation.current === location) return;
+    previousLocation.current = location;
+    setState(prev => prev.isActive && !prev.isNavigationTutorial ? {
+      isActive: false, currentPageId: null, currentStepIndex: 0,
+      tutorial: null, isNavigationTutorial: false, explicit: false, navigationSteps: [],
+    } : prev);
+  }, [location]);
 
   const hasSeenTutorial = useCallback((pageId: string): boolean => {
     return getSeenTutorials().includes(pageId);
@@ -96,6 +114,7 @@ export function TutorialProvider({ children }: { children: React.ReactNode }) {
       currentStepIndex: 0,
       tutorial,
       isNavigationTutorial: false,
+      explicit: force,
       navigationSteps: []
     });
   }, [hasSeenTutorial]);
@@ -114,6 +133,7 @@ export function TutorialProvider({ children }: { children: React.ReactNode }) {
       currentStepIndex: skipOpenMenuStep ? 1 : 0,
       tutorial: null,
       isNavigationTutorial: true,
+      explicit: force,
       navigationSteps: NAVIGATION_TUTORIAL
     });
   }, []);
@@ -134,10 +154,17 @@ export function TutorialProvider({ children }: { children: React.ReactNode }) {
       currentStepIndex: 0,
       tutorial: null,
       isNavigationTutorial: false,
+      explicit: false,
       navigationSteps: []
     });
   }, [state.currentPageId, state.isNavigationTutorial]);
 
+  const cancelAutomatic = useCallback(() => {
+    setState(prev=>prev.isActive&&!prev.explicit?{
+      isActive:false,currentPageId:null,currentStepIndex:0,tutorial:null,
+      isNavigationTutorial:false,explicit:false,navigationSteps:[],
+    }:prev);
+  }, []);
   const skipTutorial = useCallback(() => {
     completeTutorial();
   }, [completeTutorial]);
@@ -184,6 +211,7 @@ export function TutorialProvider({ children }: { children: React.ReactNode }) {
         nextStep,
         prevStep,
         skipTutorial,
+        cancelAutomatic,
         completeTutorial,
         resetAllTutorials,
         hasSeenTutorial,

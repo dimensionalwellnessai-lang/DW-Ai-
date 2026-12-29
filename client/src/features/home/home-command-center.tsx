@@ -772,9 +772,10 @@ export default function HomeCommandCenter() {
 
       <div className="flex-1 overflow-y-auto">
         <div className="w-full max-w-lg mx-auto px-4 pb-8 pt-3 space-y-4">
-          <LifeShortcuts />
-          <TransformationEntry source="today" />
+          {/* Today's actual commitments precede the library of life tools. */}
           <AdaptiveTransitionCard />
+          <TransformationEntry source="today" />
+          <LifeShortcuts />
           <DashboardCommandBlocks
             state={dashboardState}
             onNavigate={handleDashboardNavigate}

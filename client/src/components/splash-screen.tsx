@@ -11,12 +11,12 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
   const [phase, setPhase] = useState<"closed" | "opening" | "open" | "fading">("closed");
 
   useEffect(() => {
-    const timer1 = setTimeout(() => setPhase("opening"), 300);
-    const timer2 = setTimeout(() => setPhase("open"), 1200);
-    const timer3 = setTimeout(() => setPhase("fading"), 3800);
+    const timer1 = setTimeout(() => setPhase("opening"), 100);
+    const timer2 = setTimeout(() => setPhase("open"), 300);
+    const timer3 = setTimeout(() => setPhase("fading"), 750);
     const timer4 = setTimeout(() => {
       onComplete();
-    }, 4500);
+    }, 1100);
 
     return () => {
       clearTimeout(timer1);
@@ -32,7 +32,7 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
         className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-background"
         initial={{ opacity: 1 }}
         animate={{ opacity: phase === "fading" ? 0 : 1 }}
-        transition={{ duration: 0.7 }}
+        transition={{ duration: 0.3 }}
         role="status"
         aria-label="Loading Dimensional Wellness AI"
         aria-live="polite"
@@ -47,7 +47,7 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
                 scaleY: phase === "closed" ? 0.5 : 0,
                 y: phase === "closed" ? 0 : -64
               }}
-              transition={{ duration: 0.8, ease: "easeOut" }}
+              transition={{ duration: 0.35, ease: "easeOut" }}
             />
             <motion.div
               className="absolute inset-0 bg-background z-10"
@@ -57,7 +57,7 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
                 scaleY: phase === "closed" ? 0.5 : 0,
                 y: phase === "closed" ? 0 : 64
               }}
-              transition={{ duration: 0.8, ease: "easeOut" }}
+              transition={{ duration: 0.35, ease: "easeOut" }}
             />
             <motion.img
               src={logoImage}
@@ -114,7 +114,13 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
 // The splash is a cold-start animation only. Inactivity while cooking,
 // reading, working out or transitioning must not unmount an active session.
 export function useSplashScreen() {
-  const [showSplash, setShowSplash] = useState(true);
-  const handleSplashComplete = useCallback(() => setShowSplash(false), []);
+  const [showSplash, setShowSplash] = useState(() => {
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return false;
+    try { return sessionStorage.getItem("dw:splash_seen") !== "1"; } catch { return true; }
+  });
+  const handleSplashComplete = useCallback(() => {
+    try { sessionStorage.setItem("dw:splash_seen","1"); } catch { /* optional storage */ }
+    setShowSplash(false);
+  }, []);
   return { showSplash, handleSplashComplete };
 }
