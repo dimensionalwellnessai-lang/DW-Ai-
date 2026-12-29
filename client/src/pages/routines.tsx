@@ -67,7 +67,7 @@ export default function RoutinesPage() {
 
   useEffect(() => {
     if (selectedRoutineParam) {
-      const decodedId = decodeURIComponent(selectedRoutineParam);
+      const decodedId = selectedRoutineParam;
       setHighlightedId(decodedId);
       
       setTimeout(() => {

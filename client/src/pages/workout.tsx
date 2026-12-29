@@ -402,7 +402,7 @@ export default function WorkoutPage() {
   
   useEffect(() => {
     if (selectedWorkoutParam) {
-      const decodedTitle = decodeURIComponent(selectedWorkoutParam);
+      const decodedTitle = selectedWorkoutParam;
       const matchingIndex = SAMPLE_WORKOUTS.findIndex(w => w.title === decodedTitle);
       
       if (matchingIndex !== -1) {

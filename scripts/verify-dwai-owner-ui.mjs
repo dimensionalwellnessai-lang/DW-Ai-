@@ -24,6 +24,7 @@ const cycle=()=>buildOperatingCycle(cycleInput,Date.now(),"America/Los_Angeles")
 const api={
   "/api/auth/me":{user:{id:"owner-review-fixture",email:"demo@example.test",firstName:"Demo",onboardingCompleted:true}},
   "/api/recovery/support":support,
+  "/api/wellness-preferences":{astrologyEnabled:false},
   "/api/csrf-token":{token:"offline-fixture-token"},
   "/api/operating-cycle":cycle(),
   "/api/transitions":{preferences:{enabled:false,timeZone:"America/Los_Angeles",leadMinutes:15,notificationsEnabled:false},now:null,next:{key:"synthetic-next",kind:"event",sourceId:"test",title:"Prepare dinner",start:new Date(Date.now()+600000).toISOString(),end:new Date(Date.now()+2400000).toISOString(),recurring:false,record:{key:"synthetic-next",status:"pending",note:null,revision:0},conflicts:0},recent:null,lastReported:null,savedNotes:[],excluded:0,asOf:new Date().toISOString()},
@@ -32,6 +33,7 @@ const api={
   "/api/whats-new/state":{seen:true},
   "/api/accountability/check-in-status":{missedYesterday:false},
   "/api/life-os/together":{revision:1,session:null},
+  "/api/calendar":[{id:"event-future",title:"Practice calendar handoff",description:"Set out a notebook.\nReview one practice example.",startTime:"2027-01-09T02:00:00.000Z",endTime:"2027-01-09T02:30:00.000Z",eventType:"custom",dimensionTags:[]}],
   "/api/operating-cycle/agenda":{date:"2026-12-28",timezone:"America/Los_Angeles",items:[],uncertain:[],calendar:null},
   "/api/goals":[],"/api/habits":[],"/api/tasks":[],"/api/meal-logs":[],"/api/calendar/events":[],"/api/calendar-events":[],"/api/reminders":[],"/api/notifications":[],"/api/schedule-blocks":[],"/api/dw/followups":[],"/api/mood/today":null,
 };
@@ -55,11 +57,15 @@ await context.route("**/*",async route=>{
 try{
   const page=await context.newPage();
   const errors=[];page.on("pageerror",e=>errors.push(e.message));
-  await page.goto(origin+"/command-center");
+  const isWellnessResponse=response=>response.url()===origin+"/api/wellness-preferences"&&response.ok();
+  await Promise.all([page.waitForResponse(isWellnessResponse),page.goto(origin+"/command-center")]);
   await page.getByTestId("transformation-entry-today").waitFor();
   const nav=page.getByRole("navigation",{name:"Life headquarters shortcuts"});
   await nav.waitFor();
   assert.ok(await page.getByRole("heading",{name:"Now & next",exact:true}).isVisible());
+  assert.match(await page.getByRole("link", { name:"Open calendar event" }).getAttribute("href"),
+    /^\/daily-schedule\?date=\d{4}-\d{2}-\d{2}&selected=test$/);
+
   const order=await page.evaluate(()=>{
     const transition=[...document.querySelectorAll("h2,h3")].find(el=>el.textContent==="Now & next");
     const journey=document.querySelector('[data-testid="transformation-entry-today"]');
@@ -69,6 +75,13 @@ try{
   });
   assert.ok(order,"Today comes first in the rail before journey and legacy Life OS shortcuts");
   assert.equal(await page.locator('[data-testid^="orbit-module-"]').count(),9);
+  assert.equal(await page.getByTestId("home-cosmic-shortcut").count(),0,"Cosmic stays off Home until enabled");
+  const homeDetails = page.getByText("Daily plan, check-in and discovery", { exact:true });
+  assert.equal(await page.getByTestId("section-feeling-chips").isVisible(), false);
+  await homeDetails.click();
+  assert.ok(await page.getByTestId("section-feeling-chips").isVisible());
+  assert.ok(await page.getByTestId("home-explore-carousel").isVisible());
+  await homeDetails.click();
   const tabs=page.getByTestId("nav-bottom").getByRole("button");
   assert.deepEqual(await tabs.allTextContents(),["Calendar","My Life","Home","DW","Explore"]);
   await page.setViewportSize({width:320,height:720});
@@ -150,20 +163,28 @@ try{
   await pin.selectOption("work");
   // Quiet is a fixture preference, not a write to a real account.
   support.interaction.quiet={enabled:true,until:null,keepScheduleReminders:false,keepCustomReminders:false};
+  api["/api/wellness-preferences"]={astrologyEnabled:true};
   await page.reload();
   await page.getByTestId("home-quiet-rail").waitFor();
   assert.equal(await page.getByTestId("home-dw-carousel").isVisible(),false);
+  const cosmicShortcut=page.getByTestId("home-cosmic-shortcut");
+  await cosmicShortcut.waitFor();
+  assert.equal(await cosmicShortcut.getAttribute("href"),"/cosmic","Opted-in Cosmic remains a manual shortcut in quiet mode");
   assert.ok(await page.getByRole("link",{name:"My schedule",exact:true}).isVisible());
   await page.getByText("Open my cards",{exact:true}).click();
   assert.ok(await page.getByTestId("home-dw-carousel").isVisible());
   support.interaction.quiet.enabled=false;
   api["/api/auth/me"]={user:{id:"second-owner-fixture",email:"second@example.test",firstName:"Second",onboardingCompleted:true}};
+  api["/api/wellness-preferences"]=null;
   api["/api/life-os/together"]={revision:0,session:null};
   api["/api/operating-cycle"]=buildOperatingCycle({...cycleInput,profile:null,projects:[],milestones:[],habitLogs:[],habits:[],goals:[]},Date.now(),"America/Los_Angeles");
-  await page.reload();
+  await Promise.all([page.waitForResponse(isWellnessResponse),page.reload()]);
   await pin.waitFor();
   assert.equal(await pin.inputValue(),"","Pin preference is owner scoped");
   assert.equal(await page.getByTestId("home-rail-card-resume").count(),0);
+  assert.equal(await cosmicShortcut.count(),0,"An account without preferences has no Cosmic shortcut");
+  await page.getByTestId("orbit-module-identity").click();
+  assert.equal(await page.getByRole("link",{name:"Cosmic Hub",exact:true}).getAttribute("href"),"/cosmic","My Identity still offers direct Cosmic access");
   await page.getByTestId("nav-shortcuts").click();
   await page.getByTestId("master-plan-week").getByText("Saved scheduled activities").waitFor();
   assert.equal(await page.getByText("Build a steady practice",{exact:true}).count(),0);
@@ -172,6 +193,12 @@ try{
   await page.getByTestId("home-dw-carousel").waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Desktop home does not overflow horizontally");
   await page.screenshot({animations:"disabled",path:resolve(out,"DWAI_Desktop_Home.png")});
+  await page.goto(origin + "/daily-schedule?date=2027-01-08&selected=event-future");
+  await page.getByRole("dialog").getByText("Practice calendar handoff", { exact:true }).waitFor();
+  await page.getByRole("dialog").getByRole("button", { name:"Do this with DW" }).click();
+  const guided = page.getByRole("dialog", { name:"Do it with DW" });
+  await guided.getByText("Set out a notebook.", { exact:true }).waitFor();
+  assert.ok(await guided.getByText("Review one practice example.", { exact:true }).isVisible());
   assert.equal(errors.length,0,errors.join("; "));
-  console.log("PASS: compiled mobile UI, nine orbit links, 320px single-line five-tab shell, carousel interaction, refreshed area context, Master Life Plan views, preserved Life OS shortcuts, direct quiet-mode settings, Shared Attention disabled fallback, weekly outcomes, saved search, ranked/pinned carousel, session resume, quiet visibility and owner-specific pin; all real network mutations blocked");
+  console.log("PASS: compiled mobile UI, nine orbit links, 320px single-line five-tab shell, carousel interaction, refreshed area context, Master Life Plan views, preserved Life OS shortcuts, direct quiet-mode settings, Shared Attention disabled fallback, weekly outcomes, saved search, ranked/pinned carousel, session resume, quiet visibility and owner-specific pin, optional Cosmic, calendar event handoff; all real network mutations blocked");
 } finally { await browser.close(); }

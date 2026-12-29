@@ -34,7 +34,8 @@ export function TogetherButton({
   kind,
   plan,
   label = "Do it with DW",
-}: Launch & { label?: string }) {
+  onOpen,
+}: Launch & { label?: string; onOpen?: () => void }) {
   const { user } = useAuth();
   return user ? (
     <Button
@@ -43,6 +44,7 @@ export function TogetherButton({
       variant="outline"
       onClick={(e) => {
         e.stopPropagation();
+        onOpen?.();
         openTogether({ kind, plan });
       }}
     >
@@ -119,6 +121,9 @@ function Workspace({
     gcTime: 0,
   });
   const s = q.data?.session;
+  const requestedActivity = initial.plan && draft && JSON.stringify(draft) !== JSON.stringify(s?.plan)
+    ? draft
+    : null;
   const m = useMutation({
     mutationFn: async ({ record }: { record: RecordState; exit: boolean }) =>
       (await apiRequest("PUT", path, record)).json() as Promise<RecordState>,
@@ -194,16 +199,34 @@ function Workspace({
             </Button>
           </div>
         ) : s && !editing ? (
-          <Runner
-            key={s.plan.title}
-            s={s}
-            busy={m.isPending||converse.isPending}
-            ask={ask}
-            save={save}
-            swap={() => {
-              if (!s.deadline) edit(true);
-            }}
-          />
+          <>
+            {requestedActivity && (
+              <div className="space-y-2 rounded-lg border p-3">
+                <p className="text-sm break-words">
+                  You opened {requestedActivity.title}. Your saved session is ready to continue below.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={m.isPending || converse.isPending || Boolean(s.deadline)}
+                  onClick={() => edit(true)}
+                >
+                  Prepare requested activity
+                </Button>
+                {s.deadline && <p className="text-xs">Pause your current timer to switch activities.</p>}
+              </div>
+            )}
+            <Runner
+              key={s.plan.title}
+              s={s}
+              busy={m.isPending||converse.isPending}
+              ask={ask}
+              save={save}
+              swap={() => {
+                if (!s.deadline) edit(true);
+              }}
+            />
+          </>
         ) : (
           <Setup
             owner={owner}

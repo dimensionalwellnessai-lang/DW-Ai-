@@ -22,10 +22,12 @@ export function rankHomeRail(input:{
   reducedCapacity?:boolean;
 }):RailId[] {
   const {now,transitions,journey,execution,session,pin,reducedCapacity}=input;
-  const focus=transitions?.now??transitions?.next;
-  const open=focus && !["completed","partial","skipped","rest"].includes(focus.record.status);
-  const imminent=!!open&&Number.isFinite(Date.parse(focus.start))&&
-    Date.parse(focus.start)<=now+Math.max(15,transitions?.preferences.leadMinutes??15)*60_000;
+  const leadMinutes = Math.max(15, transitions?.preferences.leadMinutes ?? 15);
+  const imminent = [transitions?.now, transitions?.next].some(item =>
+    item &&
+    !["completed", "partial", "skipped", "rest"].includes(item.record.status) &&
+    Date.parse(item.start) <= now + leadMinutes * 60_000
+  );
   const resume=hasSavedSession(session);
   const available:RailId[]=resume?["transition","journey","resume","work"]:["transition","journey","work"];
   const priorities:RailId[]=[

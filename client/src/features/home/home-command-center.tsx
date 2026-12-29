@@ -3,6 +3,7 @@ import { ownerStorageKey } from "@/lib/onboarding";
 import { TogetherButton } from "@/components/together";
 import { CommandCenterOrbit } from "@/components/home/command-center-orbit";
 import { AdaptiveHomeRail } from "./components/AdaptiveHomeRail";
+import { CosmicHomeShortcut } from "./components/CosmicHomeShortcut";
 import { HomeRail } from "./components/HomeRail";
 import { useSupportExperience } from "@/hooks/use-support-experience";
 import { LifeShortcuts } from "./components/LifeShortcuts";
@@ -166,14 +167,17 @@ function truncateDirection(value: string | null | undefined): string | null {
   return trimmed.length > 120 ? `${trimmed.slice(0, 117)}…` : trimmed;
 }
 
-function QuietHomeContent({quiet,children}:{quiet:boolean;children:ReactNode}){
-  const [open,setOpen]=useState(false);
-  useEffect(()=>{setOpen(false);},[quiet]);
-  return <details open={!quiet||open} onToggle={e=>{if(quiet)setOpen(e.currentTarget.open)}} className={quiet?"rounded-xl border p-3":""}>
-    <summary className={quiet?"text-sm cursor-pointer":"hidden"}>Open daily plan, check-in and discovery</summary>
-    <div className={quiet?"space-y-4 pt-3":"space-y-4"}>{children}</div>
-  </details>;
+function HomeDetails({ quiet, children }: { quiet: boolean; children: ReactNode }) {
+  return (
+    <details key={quiet ? "quiet" : "regular"} className="rounded-2xl border border-border/70">
+      <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        Daily plan, check-in and discovery
+      </summary>
+      <div className="space-y-4 px-3 pb-3">{children}</div>
+    </details>
+  );
 }
+
 export default function HomeCommandCenter() {
   const { user } = useAuth();
   const done = !!user?.onboardingCompleted || isConversationalOnboardingDone(user?.id);
@@ -685,6 +689,8 @@ export default function HomeCommandCenter() {
     return <InsightSnapshotCard summary={summary} />;
   };
 
+  const showSetupPriority = !suppressPrompts && (showOnboardingCard || showFinishSetupCard);
+  const priorityCard = renderPriorityCard();
   if (summary.isLoading) {
     return (
       <div className="flex flex-col h-full bg-background">
@@ -785,14 +791,18 @@ export default function HomeCommandCenter() {
 
       <div className="flex-1 overflow-y-auto">
         <div className="w-full max-w-lg mx-auto px-4 pb-8 pt-3 space-y-4">
-          <CommandCenterOrbit />
+          <div className="rounded-[2rem] dark:bg-[radial-gradient(ellipse_at_center,hsl(var(--primary)/0.10),transparent_72%)]">
+            <CommandCenterOrbit />
+          </div>
+          {showSetupPriority && <section data-testid="section-priority-card">{priorityCard}</section>}
+          <CosmicHomeShortcut ownerId={user?.id} />
+          <AdaptiveHomeRail reducedCapacity={dashboardState.mode === "reset"} />
           <div className="flex flex-wrap justify-center gap-2">
             <TogetherButton />
             <Button variant="ghost" size="sm" onClick={() => navigate("/my-plan?view=support")}>Support & quiet mode</Button>
           </div>
-          <AdaptiveHomeRail reducedCapacity={dashboardState.mode==="reset"}/>
           {/* Manual access stays available during quiet periods without unsolicited prompts. */}
-          <QuietHomeContent quiet={suppressPrompts}>
+          <HomeDetails quiet={suppressPrompts}>
           <DashboardCommandBlocks
             state={dashboardState}
             onNavigate={handleDashboardNavigate}
@@ -801,9 +811,7 @@ export default function HomeCommandCenter() {
 
           <OperatingCycleCard />
 
-          <section data-testid="section-priority-card">
-            {renderPriorityCard()}
-          </section>
+          {!showSetupPriority && <section data-testid="section-priority-card">{priorityCard}</section>}
 
           <section className="w-full" data-testid="section-feeling-chips">
             <p className="text-xs text-muted-foreground/70 text-center mb-2">How are you feeling right now?</p>
@@ -865,7 +873,7 @@ export default function HomeCommandCenter() {
             <CreatorsCard />
             <CompanionshipCard />
           </HomeRail>
-          </QuietHomeContent>
+          </HomeDetails>
           <LifeShortcuts />
         </div>
       </div>

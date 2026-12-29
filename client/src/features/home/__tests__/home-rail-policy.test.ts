@@ -11,6 +11,15 @@ describe("home card ordering",()=>{
   it("prioritizes a verified upcoming commitment by default, not a generated reminder",()=>{
     expect(rankHomeRail({now,transitions:view(10),journey:journeyView("active",2),execution:work})[0]).toBe("transition");
   });
+  it("keeps an upcoming commitment first after a current item is recorded complete", () => {
+    const upcoming = view(10);
+    const current = view(-10).now!;
+    const transitions = {
+      ...upcoming,
+      now: { ...current, record: { ...current.record, status: "completed" as const } },
+    };
+    expect(rankHomeRail({ now, transitions, execution: work })[0]).toBe("transition");
+  });
   it("respects an explicit pin even when schedule is imminent",()=>{
     expect(rankHomeRail({now,transitions:view(10),pin:"journey"})[0]).toBe("journey");
     expect(validRailPin("bad")).toBe(false);

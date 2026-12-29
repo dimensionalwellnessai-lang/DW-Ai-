@@ -26,6 +26,8 @@ import {
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
+import { CalendarTogetherButton } from "@/components/calendar-together-button";
+import { calendarActivityHref } from "@/lib/calendar-activity";
 import type { CalendarEvent } from "@shared/schema";
 import { format, parseISO, isBefore, startOfToday } from "date-fns";
 import { usePageMeta } from "@/hooks/use-page-meta";
@@ -48,12 +50,9 @@ interface DwLink {
 }
 
 function getDwLink(event: CalendarEvent): DwLink {
-  // Use stored linkedRoute if available
-  if (event.linkedRoute) {
-    const base = inferFromKeywords(event.title, event.eventType ?? "");
-    return { ...base, route: event.linkedRoute };
-  }
-  return inferFromKeywords(event.title, event.eventType ?? "");
+  const fallback = inferFromKeywords(event.title, event.eventType ?? "");
+  const route = calendarActivityHref(event);
+  return route ? { ...fallback, route, label: "Open linked activity" } : fallback;
 }
 
 function inferFromKeywords(title: string, type: string): DwLink {
@@ -61,7 +60,7 @@ function inferFromKeywords(title: string, type: string): DwLink {
 
   if (/meditat|breathwork|breath|mindful|calm|relax|body scan|stress|anxiety/.test(t)) {
     return {
-      route: "/talk-it-out",
+      route: "/talk",
       label: "Open in DW · Talk It Out",
       description: "DW can guide you through this session with voice, music, and personalized prompts.",
       steps: [
@@ -481,7 +480,7 @@ export default function CalendarSchedulePage() {
 
                 {/* Steps */}
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">How to approach this</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">General preparation ideas</p>
                   <ol className="space-y-2">
                     {detailDw.steps.map((step, i) => (
                       <li key={i} className="flex items-start gap-2.5">
@@ -493,6 +492,8 @@ export default function CalendarSchedulePage() {
                     ))}
                   </ol>
                 </div>
+
+                <CalendarTogetherButton event={selectedEvent} onOpen={() => setSelectedEvent(null)} />
 
                 {/* Open in DW CTA */}
                 <Button

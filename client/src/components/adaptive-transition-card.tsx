@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link,useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest, parseApiError } from "@/lib/queryClient";
+import { calendarDate, calendarDayHref } from "@/lib/calendar-activity";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -92,6 +93,9 @@ export function AdaptiveTransitionCard() {
   const view = query.data;
   const imminent = view.next && Date.parse(view.next.start) - Date.parse(view.asOf) <= view.preferences.leadMinutes * 60000;
   const focus = (selected ? view[selected] : null) || (imminent ? view.next : null) || view.now || view.next || view.recent;
+  const eventDate = focus?.kind === "event" && !focus.external && !focus.recurring
+    ? calendarDate(focus.start)
+    : null;
   return (
     <Card data-testid="adaptive-transition-card">
       <CardContent className="space-y-3 pt-4">
@@ -106,6 +110,11 @@ export function AdaptiveTransitionCard() {
             <span className="shrink-0 text-xs text-muted-foreground">{scheduledTime(item,view.preferences.timeZone)}</span>
           </button> : null;
         })}
+        {focus && eventDate && (
+          <Link className="inline-flex min-h-10 items-center text-sm text-primary underline" href={calendarDayHref(eventDate, focus.sourceId)}>
+            Open calendar event
+          </Link>
+        )}
         {!focus && <p className="text-sm text-muted-foreground">No unresolved timed task or calendar event. You can rest or review your existing plan.</p>}
         <Button className="w-full" size="sm" variant="outline" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?"Hide transition details":focus?"Prepare or record outcome":"Transition preferences"}</Button>
         <div hidden={!expanded} className="space-y-3">

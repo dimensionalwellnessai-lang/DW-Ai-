@@ -11,6 +11,8 @@ import {
 import type { CalendarEvent, CalendarEventTask } from "@shared/schema";
 import { PageHeader } from "@/components/page-header";
 import { CalendarViewNav } from "@/components/calendar-view-nav";
+import { CalendarTogetherButton } from "@/components/calendar-together-button";
+import { calendarActivityHref } from "@/lib/calendar-activity";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -302,7 +304,7 @@ function DaySheet({
             const cfg = eventConfig(evt.eventType);
             const Icon = cfg.icon;
             const dim = evt.dimensionTags?.[0];
-            const hasLink = !!evt.linkedRoute;
+            const activityHref = calendarActivityHref(evt);
             const isExpanded = expandedId === String(evt.id);
             return (
               <div
@@ -341,10 +343,11 @@ function DaySheet({
                 {isExpanded && (
                   <div className="px-4 pb-3 border-t border-black/[0.06] dark:border-white/[0.06]">
                     <EventTasksSection eventId={String(evt.id)} />
-                    {hasLink && (
+                    <CalendarTogetherButton event={evt} onOpen={onClose} />
+                    {activityHref && (
                       <button
                         className="mt-3 flex items-center gap-1 text-xs font-medium opacity-60 hover:opacity-100 transition-opacity"
-                        onClick={() => { onClose(); navigate(evt.linkedRoute!); }}
+                        onClick={() => { onClose(); navigate(activityHref); }}
                         data-testid={`event-nav-${evt.id}`}
                       >
                         Open in section

@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PageHeader } from "@/components/page-header";
 import { CalendarViewNav } from "@/components/calendar-view-nav";
+import { calendarActivityHref, calendarDate, calendarDayHref } from "@/lib/calendar-activity";
 import {
   Calendar,
   Clock,
@@ -123,38 +124,11 @@ export default function WeekSchedulePage() {
   const nextWeek = () => setWeekStart((d) => addDays(d, 7));
   const goToday = () => setWeekStart(startOfWeek(new Date(), { weekStartsOn: 0 }));
 
-  const handleDayClick = (day: Date) => {
-    // Navigate to daily-schedule with the day index (0=Sun, 6=Sat)
-    const dayIndex = day.getDay();
-    setLocation(`/daily-schedule?day=${dayIndex}`);
-  };
+  const handleDayClick = (day: Date) => setLocation(calendarDayHref(day));
 
-  const handleEventClick = (ev: CalendarEvent) => {
-    if (ev.linkedRoute) {
-      setLocation(
-        ev.linkedId
-          ? `${ev.linkedRoute}?selected=${ev.linkedId}`
-          : ev.linkedRoute
-      );
-      return;
-    }
-    // Fall back: go to daily-schedule focused on this event
-    // Guard against time-only strings (e.g. "09:00") that parseISO can't resolve to a full date
-    const looksLikeIsoDate =
-      typeof ev.startTime === "string" &&
-      (/\d{4}-\d{2}-\d{2}/.test(ev.startTime) || ev.startTime.includes("T"));
-    let dayIndex: number;
-    if (looksLikeIsoDate) {
-      try {
-        const parsed = parseISO(ev.startTime);
-        dayIndex = isNaN(parsed.getTime()) ? new Date().getDay() : parsed.getDay();
-      } catch {
-        dayIndex = new Date().getDay();
-      }
-    } else {
-      dayIndex = new Date().getDay();
-    }
-    setLocation(`/daily-schedule?day=${dayIndex}&selected=${ev.id}`);
+  const handleEventClick = (event: CalendarEvent) => {
+    const date = calendarDate(event.startTime) ?? new Date();
+    setLocation(calendarActivityHref(event) ?? calendarDayHref(date, event.id));
   };
 
   const weekLabel = `${format(weekStart, "MMM d")} – ${format(addDays(weekStart, 6), "MMM d, yyyy")}`;
@@ -296,8 +270,8 @@ export default function WeekSchedulePage() {
                       return (
                         <button
                           key={ev.id}
-                          className={`w-full flex items-center gap-2 py-1 rounded-md transition-colors text-left ${hasLink ? "hover:bg-accent/50 cursor-pointer" : "cursor-default"}`}
-                          onClick={() => hasLink && handleEventClick(ev)}
+                          className="w-full flex items-center gap-2 py-1 rounded-md transition-colors text-left hover:bg-accent/50"
+                          onClick={() => handleEventClick(ev)}
                           data-testid={`event-row-${ev.id}`}
                         >
                           <Icon className={`w-4 h-4 shrink-0 ${cfg.colorClass}`} />
@@ -308,9 +282,7 @@ export default function WeekSchedulePage() {
                             <Clock className="w-3 h-3" />
                             {formatShortTime(ev.startTime)}
                           </div>
-                          {hasLink && (
-                            <ChevronRight className="w-3 h-3 text-muted-foreground shrink-0" />
-                          )}
+                          <ChevronRight className="w-3 h-3 text-muted-foreground shrink-0" />
                         </button>
                       );
                     })}
