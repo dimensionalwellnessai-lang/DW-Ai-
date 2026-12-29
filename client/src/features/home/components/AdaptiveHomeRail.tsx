@@ -32,7 +32,9 @@ function OwnerRail({owner,reducedCapacity}:{owner:string;reducedCapacity:boolean
       ? <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground" role="status">Loading your schedule…</p>
       : <AdaptiveTransitionCard/>,
     journey:journey.isPending?<p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground" role="status">Loading your saved journey…</p>:<TransformationEntry source="today"/>,
-    resume:session?<section className="rounded-xl border bg-card p-4 space-y-2"><h3 className="font-semibold text-sm">Pick up where you left off</h3><p className="text-sm break-words">{session.plan.title}</p><p className="text-xs text-muted-foreground">Saved step {session.index+1} of {session.plan.steps.length} · not recorded complete</p><TogetherButton label="Resume with DW"/></section>:null,
+    resume:session?<section className="rounded-xl border bg-card p-4 space-y-2"><h3 className="font-semibold text-sm">Pick up where you left off</h3><p className="text-sm break-words">{session.plan.title}</p><p className="text-xs text-muted-foreground">{session.index < session.plan.steps.length
+      ? `Saved step ${session.index + 1} of ${session.plan.steps.length}`
+      : "Ready to report how it went"}</p><TogetherButton label="Resume with DW"/></section>:null,
     work:<DWWorkStatus compact/>,
   };
   const rail=<>

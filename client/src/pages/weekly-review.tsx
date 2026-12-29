@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/page-header";
+import { PlanWeekStatus } from "@/components/life-plan-status";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { isFeatureEnabled } from "@/config/featureFlags";
@@ -134,6 +135,7 @@ export default function WeeklyReviewPage() {
     return (
       <div className="bg-background">
         <PageHeader title="Weekly Review" />
+        {isLoggedIn && <div className="mx-auto max-w-lg px-4 pt-4"><PlanWeekStatus review /></div>}
         <div className="p-4 max-w-lg mx-auto text-center space-y-3 pt-8">
           <TrendingUp className="h-10 w-10 text-muted-foreground mx-auto" />
           <p className="text-muted-foreground">No plan specified. Open this page from your elevation plan.</p>
@@ -160,6 +162,7 @@ export default function WeeklyReviewPage() {
     return (
       <div className="bg-background">
         <PageHeader title="Weekly Review" />
+        {isLoggedIn && <div className="mx-auto max-w-lg px-4 pt-4"><PlanWeekStatus review /></div>}
         <div className="p-4 max-w-lg mx-auto text-center space-y-3 pt-8">
           <p className="text-muted-foreground">Could not load plan data. Please try again.</p>
           <Button variant="outline" onClick={() => navigate("/elevation-plan")}>
@@ -232,6 +235,7 @@ export default function WeeklyReviewPage() {
     <div className="bg-background">
       <PageHeader title="Weekly Review" />
       <div className="p-4 pb-28 max-w-lg mx-auto space-y-5">
+        {isLoggedIn && <PlanWeekStatus review />}
 
         {/* Plan title */}
         <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>

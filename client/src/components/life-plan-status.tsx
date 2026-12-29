@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useExecutionSummary, useOperatingCycle } from "@/hooks/use-life-projections";
 import { Button } from "@/components/ui/button";
 import type { CycleSnapshot } from "@shared/operating-cycle";
+import { guidedCalendarStatusLabels } from "@shared/guided-calendar-outcome";
 
 /** Same read-side data powers home operating cycle and Master Life Plan. */
 export function PlanWeekStatus({ review = false }: { review?: boolean }) {
@@ -33,6 +34,7 @@ function WeekDetails({week,review}:{week:CycleSnapshot["week"];review:boolean}) 
       ]).map(([name,value])=><div key={name} className="rounded-lg bg-muted/40 p-2"><dt className="text-muted-foreground">{name}</dt><dd className="text-lg font-semibold mt-1">{value}</dd></div>)}
     </dl>
     {review&&<p className="text-xs text-muted-foreground">Habit-days and milestones have dated records. Scheduled tasks show their current saved completion status, not the date they were completed. A plan is not proof of a completed activity.</p>}
+    {review && <GuidedCalendarWeek reports={week.guidedCalendarReports ?? []} />}
     {week.scheduleUncertain&&<p role="status" className="text-xs">Some schedule sources are incomplete or stale. Do not assume the remaining time is free.</p>}
     {items.length>0&&<ul className="divide-y divide-border">{items.slice(0,5).map(m=><li key={m.id}>
       <Link href={"/plans/"+encodeURIComponent(m.projectId)} className="flex items-center justify-between gap-2 py-3 text-sm">
@@ -43,6 +45,20 @@ function WeekDetails({week,review}:{week:CycleSnapshot["week"];review:boolean}) 
     <Link href="/plans" className="block text-sm text-primary underline py-2">All plans and milestones</Link>
   </>;
 }
+function GuidedCalendarWeek({ reports }: { reports: CycleSnapshot["week"]["guidedCalendarReports"] }) {
+  return <div className="space-y-2 border-t border-border pt-3" data-testid="guided-calendar-week">
+    <h4 className="font-medium text-sm">Activities with DW</h4>
+    {!reports.length ? <p className="text-xs text-muted-foreground">No guided calendar outcomes reported this week.</p> :
+      <ul className="divide-y divide-border">
+        {reports.map(report => <li key={report.occurrenceKey} className="space-y-1 py-2 text-sm">
+          {report.calendarAvailable ? <Link className="break-words font-medium text-primary underline" href={"/daily-schedule?selected=" + encodeURIComponent(report.eventId)}>{report.title}</Link>
+            : <span className="break-words font-medium">{report.title}</span>}
+          <p className="text-xs text-muted-foreground">{guidedCalendarStatusLabels[report.status]} · {report.localDate}</p>
+        </li>)}
+      </ul>}
+  </div>;
+}
+
 /** Separate work owned by DW from commitments owned by the user. */
 export function DWWorkStatus({ compact = false }: { compact?: boolean }) {
   const { user } = useAuth();

@@ -1,8 +1,10 @@
 import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
-import { rm, readFile, copyFile } from "fs/promises";
+import { cp, rm, readFile, copyFile, writeFile } from "fs/promises";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { poseRuntimePath } from "../client/src/lib/local-pose";
 
 const require = createRequire(import.meta.url);
 
@@ -41,6 +43,20 @@ async function buildAll() {
 
   console.log("building client...");
   await viteBuild();
+  // Give the service worker a new public cache when the compiled shell changes.
+  const html = await readFile("dist/public/index.html");
+  const shellVersion = createHash("sha256").update(html).digest("hex").slice(0, 12);
+  const workerPath = "dist/public/sw.js";
+  const worker = await readFile(workerPath, "utf8");
+  await writeFile(workerPath, worker.replace("dw-cache-v3", `dw-cache-v3-${shellVersion}`));
+
+
+  const visionWasm = join(dirname(require.resolve("@mediapipe/tasks-vision")), "wasm");
+  const visionAssets = join("dist/public", poseRuntimePath);
+  await cp(visionWasm, visionAssets, { recursive: true });
+  if (process.env.DWAI_POSE_MODEL_PATH) {
+    await copyFile(process.env.DWAI_POSE_MODEL_PATH, join(visionAssets, "pose.task"));
+  }
 
   console.log("building server...");
   const pkg = JSON.parse(await readFile("package.json", "utf-8"));

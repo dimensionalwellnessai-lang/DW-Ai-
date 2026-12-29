@@ -179,7 +179,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 export function AIWorkspace() {
   usePageMeta("Talk to DW", "Talk with your AI wellness coach for guidance, planning, and support.");
   const { toast } = useToast();
-  const { logout } = useAuth();
+  const { logout, user: authUser, isLoading: authLoading } = useAuth();
   const [location, setLocation] = useLocation();
   useTutorialStart("chat", 1500);
   const { state: tutorialState, hasSeenNavigationTutorial, startNavigationTutorial, requiresMenuOpen } = useTutorial();
@@ -1021,7 +1021,7 @@ export function AIWorkspace() {
           userProfile: userProfile || undefined,
           lifeSystemContext: lifeContext,
           energyContext,
-          cosmicConsent: getCosmicConsent(),
+          cosmicConsent: !authLoading && !authUser ? getCosmicConsent() : undefined,
           documentIds: documentIds || [],
         }),
         signal: abortController.signal,

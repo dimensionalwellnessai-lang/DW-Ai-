@@ -36,32 +36,31 @@ export interface AuthData {
 export function useAuth() {
   const queryClient = useQueryClient();
 
-  const { data, isLoading, error, refetch } = useQuery<AuthData | null>({
+  const { data, isLoading, isError, isFetching, error, refetch } = useQuery<AuthData | null>({
     queryKey: ["/api/auth/me"],
     retry: false,
     staleTime: STALE_TIME.AUTH,
     refetchOnWindowFocus: true,
-    queryFn: async (): Promise<AuthData | null> => {
-      try {
-        const response = await fetch("/api/auth/me", {
-          credentials: "include",
-        });
+    refetchOnReconnect: "always",
+    networkMode: "always",
+    queryFn: async ({ signal }): Promise<AuthData | null> => {
+      const response = await fetch("/api/auth/me", { credentials: "include", signal });
 
-        if (response.status === 401) {
-          await reconcileAccountCache(queryClient,null);
-          return null;
-        }
-
-        if (!response.ok) {
-          return null;
-        }
-
-        const data: AuthData = await response.json();
-        await reconcileAccountCache(queryClient,data.user?.id??null);
-        return data;
-      } catch {
+      if (response.status === 401) {
+        signal.throwIfAborted();
+        await reconcileAccountCache(queryClient, null);
         return null;
       }
+
+      if (!response.ok) {
+        throw new Error("Could not verify your session. Try again when connected.");
+      }
+
+      const session: AuthData = await response.json();
+      signal.throwIfAborted();
+      if (!session.user?.id) throw new Error("The server returned an invalid session.");
+      await reconcileAccountCache(queryClient, session.user.id);
+      return session;
     },
   });
 
@@ -97,6 +96,9 @@ export function useAuth() {
     user: data?.user ?? null,
     isAuthenticated: !!data?.user,
     isLoading,
+    isFetching,
+    sessionUnavailable: isError,
+    hasKnownSession: data !== undefined,
     error,
     refetch,
     invalidateAuth,

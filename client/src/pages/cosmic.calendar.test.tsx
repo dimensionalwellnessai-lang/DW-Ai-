@@ -31,6 +31,10 @@ const hoisted = vi.hoisted(() => ({
   apiRequest: vi.fn(),
 }));
 
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ user: { id: "cosmic-calendar-fixture" } }),
+}));
+
 vi.mock("@/lib/queryClient", () => ({
   apiRequest: hoisted.apiRequest,
   queryClient: { invalidateQueries: vi.fn() },

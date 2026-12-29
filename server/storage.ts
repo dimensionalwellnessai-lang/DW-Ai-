@@ -4642,8 +4642,9 @@ export class DatabaseStorage implements IStorage {
     if (!data.plaidTransactionId) {
       return this.createTransaction(data);
     }
+    const scopedTransaction = and(eq(transactions.userId, data.userId), eq(transactions.plaidTransactionId, data.plaidTransactionId));
     const existing = await db.select().from(transactions)
-      .where(eq(transactions.plaidTransactionId, data.plaidTransactionId))
+      .where(scopedTransaction)
       .limit(1);
     if (existing.length > 0) {
       const before = existing[0];
@@ -4678,7 +4679,7 @@ export class DatabaseStorage implements IStorage {
           goalId: nextGoalId,
           appliedRuleId: nextAppliedRuleId,
         })
-        .where(eq(transactions.plaidTransactionId, data.plaidTransactionId))
+        .where(scopedTransaction)
         .returning();
 
       // Diff old vs new credit so the goal balance stays correct when the

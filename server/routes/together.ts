@@ -1,11 +1,29 @@
 import {z} from "zod";
 import {answerGuided} from "../lib/together-conversation";
 import type { Express } from "express";
-import { eq, sql } from "drizzle-orm";
-import { togetherSessions } from "@shared/schema";
-import { recordSchema } from "@shared/together";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { calendarEvents, guidedCalendarReports, togetherSessions } from "@shared/schema";
+import { recordSchema, reportGuidedCalendar } from "@shared/together";
+import {
+  guidedCalendarKey,
+  guidedCalendarSource,
+  guidedCalendarStatuses,
+  type GuidedCalendarSource,
+} from "@shared/guided-calendar-outcome";
 import { db } from "../db";
 import { requireAuth } from "./_shared";
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function readOwnedCalendarSource(tx: Tx, userId: string, source: GuidedCalendarSource) {
+  const [event] = await tx.select().from(calendarEvents).where(and(
+    eq(calendarEvents.id, source.eventId),
+    eq(calendarEvents.userId, userId),
+  )).for("share");
+  if (!event) return undefined;
+  const current = guidedCalendarSource(event);
+  return current && guidedCalendarKey(current) === guidedCalendarKey(source) ? event : undefined;
+}
+
 export function registerTogether(app: Express) {
   const path = "/api/life-os/together";
   app.get(path, requireAuth, async (req, res) => {
@@ -18,6 +36,27 @@ export function registerTogether(app: Express) {
       res.json(row ?? { revision: 0, session: null });
     } catch {
       res.status(503).json({ error: "Session unavailable." });
+    }
+  });
+  app.get(path + "/export", requireAuth, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const owner = req.session.userId!;
+    try {
+      const [saved, calendarReports] = await Promise.all([
+        db.select({ revision: togetherSessions.revision, session: togetherSessions.session })
+          .from(togetherSessions).where(eq(togetherSessions.userId, owner)),
+        db.select({
+          eventId: guidedCalendarReports.eventId,
+          occurrenceKey: guidedCalendarReports.occurrenceKey,
+          title: guidedCalendarReports.title,
+          status: guidedCalendarReports.status,
+          reportedAt: guidedCalendarReports.reportedAt,
+        }).from(guidedCalendarReports).where(eq(guidedCalendarReports.userId, owner))
+          .orderBy(desc(guidedCalendarReports.reportedAt)),
+      ]);
+      res.json({ ...(saved[0] ?? { revision: 0, session: null }), calendarReports });
+    } catch {
+      res.status(503).json({ error: "Guided activities export unavailable." });
     }
   });
   app.get(path+"/conversation-readiness",requireAuth,(_req,res)=>res.json({providerEnabled:process.env.DWAI_GUIDED_CONVERSATION_AI==="1"&&process.env.DWAI_CHAT_LOCAL_ONLY!=="1",local:true,cameraUnderstanding:false}));
@@ -45,6 +84,54 @@ export function registerTogether(app: Express) {
       return res.json({...next,reply});
     }catch{return res.status(503).json({error:"Conversation could not be verified. Your step is not marked complete."});}
   });
+  app.post(path + "/calendar-outcome", requireAuth, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const request = z.object({
+      revision: z.number().int().nonnegative(),
+      status: z.enum(guidedCalendarStatuses),
+    }).strict().safeParse(req.body);
+    if (!request.success) return res.status(400).json({ error: "Choose an outcome and the current session." });
+
+    const userId = req.session.userId!;
+    const { revision, status } = request.data;
+    try {
+      const result = await db.transaction(async tx => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
+        const [saved] = await tx.select().from(togetherSessions).where(eq(togetherSessions.userId, userId));
+        const source = saved?.session?.plan.calendarSource;
+        if (!source) return { error: "No saved session with a calendar activity.", code: 409 as const };
+
+        const current = { revision: saved.revision, session: saved.session };
+        const next = reportGuidedCalendar(current, revision, status, Date.now());
+        if (!next) return { error: "Your session changed. Reload before reporting an outcome.", code: 409 as const };
+        if (next === current) return { next };
+
+        const event = await readOwnedCalendarSource(tx, userId, source);
+        if (!event) return { error: "This calendar activity changed or is unavailable. Your session is still saved.", code: 409 as const };
+
+        const receipt = next.session!.calendarReceipt!;
+        const values = {
+          userId,
+          occurrenceKey: guidedCalendarKey(source),
+          eventId: event.id,
+          title: event.title,
+          status: receipt.status,
+          reportedAt: new Date(receipt.reportedAt),
+        };
+        await tx.insert(guidedCalendarReports).values(values).onConflictDoUpdate({
+          target: [guidedCalendarReports.userId, guidedCalendarReports.occurrenceKey],
+          set: { title: values.title, status: values.status, reportedAt: values.reportedAt },
+        });
+        await tx.update(togetherSessions).set({...next, updatedAt: values.reportedAt})
+          .where(eq(togetherSessions.userId, userId));
+        return { next };
+      });
+      if (result.error) return res.status(result.code).json({ error: result.error });
+      return res.json(result.next);
+    } catch {
+      return res.status(503).json({ error: "Calendar outcome save unconfirmed. Reload before reporting again." });
+    }
+  });
   app.put(path, requireAuth, async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     const parsed = recordSchema.safeParse(req.body);
@@ -52,22 +139,31 @@ export function registerTogether(app: Express) {
     const userId = req.session.userId!,
       { revision, session } = parsed.data;
     try {
-      const ok = await db.transaction(async (tx) => {
+      const result = await db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
         const [prior] = await tx
           .select()
           .from(togetherSessions)
           .where(eq(togetherSessions.userId, userId));
-        if ((prior?.revision ?? 0) !== revision) return false;
-        const next = { revision: revision + 1, session, updatedAt: new Date() };
+        if ((prior?.revision ?? 0) !== revision) return { error: "Session changed. Reload before continuing." };
+        const source = session?.plan.calendarSource;
+        const previousSource = prior?.session?.plan.calendarSource;
+        const sameSource = source && previousSource && guidedCalendarKey(source) === guidedCalendarKey(previousSource);
+        if (source && !sameSource && !await readOwnedCalendarSource(tx, userId, source)) {
+          return { error: "This calendar activity changed or is unavailable. Reload your calendar." };
+        }
+        // Only the dedicated report endpoint can set a receipt.
+        const calendarReceipt = sameSource ? prior?.session?.calendarReceipt : undefined;
+        const next = { revision: revision + 1, session: session && { ...session, calendarReceipt } };
+        const updated = { ...next, updatedAt: new Date() };
         await tx
           .insert(togetherSessions)
-          .values({ userId, ...next })
-          .onConflictDoUpdate({ target: togetherSessions.userId, set: next });
-        return true;
+          .values({ userId, ...updated })
+          .onConflictDoUpdate({ target: togetherSessions.userId, set: updated });
+        return { next };
       });
-      if (!ok) return res.status(409).json({ error: "Session changed. Reload before continuing." });
-      res.json({ revision: revision + 1, session });
+      if (result.error) return res.status(409).json({ error: result.error });
+      res.json(result.next);
     } catch {
       res.status(503).json({ error: "Session save unconfirmed." });
     }

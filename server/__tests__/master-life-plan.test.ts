@@ -39,6 +39,23 @@ describe("Master Life Plan read-side evidence",()=>{
     const s=buildPlanWeek({...empty(),externalCalendar:{capturedAt:"2026-12-24T00:00:00Z",coverageStart:"2026-12-24T00:00:00Z",coverageEnd:"2026-12-25T00:00:00Z",stale:true,sources:[],eventCount:0,assistantOnly:0}},now,zone);
     expect(s.scheduleUncertain).toBe(true);
   });
+  it("shows only this week's explicit guided reports, including when the source was removed", () => {
+    const input = empty();
+    input.events = [
+      { id: "saved-event", title: "Renamed or moved", startTime: "2026-12-30T20:00:00Z", endTime: "2026-12-30T20:30:00Z" },
+      { id: "elapsed-event", title: "Unknown outcome", startTime: "2026-12-29T20:00:00Z", endTime: "2026-12-29T20:30:00Z" },
+    ];
+    input.guidedCalendarReports = [
+      { occurrenceKey: "past", eventId: "saved-event", title: "Last week", status: "completed", reportedAt: "2026-12-28T07:59:00Z" },
+      { occurrenceKey: "partial", eventId: "saved-event", title: "Guided practice", status: "partial", reportedAt: "2026-12-28T08:00:00Z" },
+      { occurrenceKey: "later", eventId: "removed-event", title: "Guided reading", status: "continue_later", reportedAt: "2026-12-29T00:00:00Z" },
+      { occurrenceKey: "future", eventId: "saved-event", title: "Future update", status: "completed", reportedAt: "2026-12-31T20:00:00Z" },
+    ];
+    expect(buildPlanWeek(input, now, zone).guidedCalendarReports).toMatchObject([
+      { title: "Guided reading", status: "continue_later", calendarAvailable: false, localDate: "2026-12-28" },
+      { title: "Guided practice", status: "partial", calendarAvailable: true, localDate: "2026-12-28" },
+    ]);
+  });
   it("respects local week boundaries across offset and daylight savings",()=>{
     const input=empty();
     input.habits=[{id:"h",title:"Habit"}];

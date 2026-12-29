@@ -1,3 +1,4 @@
+import type { GuidedCalendarReport } from "./guided-calendar-outcome";
 /** DW's zero-provider operating cycle: project the existing life system into a
  * reviewable agenda and next-action proposals, without inventing user facts.
  * The server revalidates every scheduled action against current persisted data.
@@ -85,6 +86,7 @@ export type CycleInput = {
     status?: string | null;
     nextAction?: string | null;
   }>;
+  guidedCalendarReports?: GuidedCalendarReport[];
   /** Owned plan workspace milestones, joined through the existing projects table. */
   milestones?: Array<{ id: string; projectId: string; title: string; dueDate: Date | string | null; doneAt: Date | string | null }>;
   routines?: Array<{ id: string; name: string; steps?: unknown; isActive?: boolean | null }>;
@@ -515,6 +517,16 @@ export function buildPlanWeek(input: CycleInput, now: number, timezone: string) 
   // Count distinct tasks, never their calendar mirrors or recurring instances.
   const scheduledTasks = new Set(agenda.items.flatMap(i => i.taskId ? [i.taskId] : []));
   const markedDone = input.tasks.filter(t => scheduledTasks.has(t.id) && isTaskDone(t)).length;
+  const localEvents = new Set(input.events.filter(event => !event.external).map(event => event.id));
+  const guidedCalendarReports = (input.guidedCalendarReports ?? [])
+    .filter(report => inWeek(stamp(report.reportedAt)) && stamp(report.reportedAt) <= now)
+    .sort((a, b) => stamp(b.reportedAt) - stamp(a.reportedAt) || a.occurrenceKey.localeCompare(b.occurrenceKey))
+    .map(report => ({
+      ...report,
+      reportedAt: new Date(stamp(report.reportedAt)).toISOString(),
+      localDate: date(wallDay(stamp(report.reportedAt), timezone)),
+      calendarAvailable: localEvents.has(report.eventId),
+    }));
   return {
     startDate: date(monday), endDate: date(monday + 6 * DAY),
     scheduledOccurrences: agenda.items.length,
@@ -524,6 +536,7 @@ export function buildPlanWeek(input: CycleInput, now: number, timezone: string) 
     milestonesOverdue: milestones.filter(m => m.state === "overdue").length,
     milestonesCompleted: milestones.filter(m => m.state === "completed").length,
     milestones: milestones.slice(0, 30),
+    guidedCalendarReports,
     scheduleUncertain: agenda.uncertain.length > 0,
   };
 }

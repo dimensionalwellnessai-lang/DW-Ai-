@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq,sql } from "drizzle-orm";
 import { db } from "../db";
 import { lifeOsProfiles as profiles,operatingCyclePreferences } from "@shared/schema";
 import { snapshotInfo,type LifeOsProfile,type CalendarMapping,type CalendarSyncState } from "@shared/life-os";
@@ -20,8 +20,17 @@ export function serverCalendarInfo(profile:LifeOsProfile|undefined,now=Date.now(
 type Tx=Parameters<Parameters<typeof db.transaction>[0]>[0];
 const locked=(tx:Tx,userId:string)=>tx.select().from(profiles).where(eq(profiles.userId,userId)).for("update").then(r=>r[0]);
 export async function calendarConnectionStatus(userId:string){
-  const [row]=await db.select({sync:profiles.calendarSync,credential:profiles.calendarCredential}).from(profiles).where(eq(profiles.userId,userId));
-  return {available:liveCalendarAvailable(),connected:!!row?.credential,sync:row?.sync??null};
+  const [row]=await db.select({
+    sync:profiles.calendarSync,
+    connected:sql<boolean>`${profiles.calendarCredential} is not null`,
+    hasSourceSnapshot:sql<boolean>`jsonb_typeof(${profiles.bundle}->'calendar') = 'object'`,
+  }).from(profiles).where(eq(profiles.userId,userId));
+  return {
+    available:liveCalendarAvailable(),
+    connected:row?.connected??false,
+    hasSourceSnapshot:row?.hasSourceSnapshot??false,
+    sync:row?.sync??null,
+  };
 }
 export async function connectLifeCalendar(userId:string,revision:number,credential:string){
   return db.transaction(async tx=>{

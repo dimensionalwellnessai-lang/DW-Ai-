@@ -20,6 +20,7 @@ import { aiCall } from "../ai-engine";
 import { openai } from "../openai";
 import { computeTodaySnapshot, computeCalendarEvents, currentTransits, moonPhaseInfo, withCache } from "../ephemeris";
 import { birthCharts } from "@shared/schema";
+import { omitUnknownChartAngles } from "@shared/cosmic-chart-limits";
 
 // In-memory cache of TTS-generated meditation audio, keyed by slug.
 // Each library item is generated once on first request, then served from
@@ -283,7 +284,7 @@ function buildPersonalReading(
     if (moon) parts.push(`${moon} Moon`);
     if (asc) parts.push(`${asc} Rising`);
     return (
-      `For your ${parts.join(" / ")}, today's ${snapshot.moonPhase} in ${snapshot.moonSign} ` +
+      `For your estimated ${parts.join(" / ")}, today's ${snapshot.moonPhase} in ${snapshot.moonSign} ` +
       `highlights ${snapshot.energyWord.toLowerCase()} themes — pay attention to where the ` +
       `transiting Moon meets your natal placements.`
     );
@@ -320,7 +321,7 @@ async function generatePersonalReading(
     `Write a calm, faith-neutral, personal "what today means for you" reading in 2–3 sentences for ${snapshot.date}. ` +
     `Today's sky: ${snapshot.moonPhase} in ${snapshot.moonSign}, Sun in ${snapshot.sunSign}, energy word "${snapshot.energyWord}". ` +
     (chartBits
-      ? `The person's natal chart: ${chartBits}. Speak directly to them ("you") and connect today's transits to their placements. `
+      ? `The person's approximate natal placements: ${chartBits}. Speak directly to them ("you") and connect today's estimated transits to their placements as prompts for reflection. `
       : `The person has not shared birth details, so keep it gently universal and invite them to add birth details for a more personal reading. `) +
     `Avoid deterministic prediction and any medical claims. No emoji. Plain prose only.`;
 
@@ -354,7 +355,9 @@ async function loadUserPlacements(userId: string): Promise<NatalPlacement[] | nu
     .from(birthCharts)
     .where(eq(birthCharts.userId, userId))
     .limit(1);
-  return (chart?.placements ?? null) as NatalPlacement[] | null;
+  if (!chart || !Array.isArray(chart.placements)) return null;
+  const birthPlace = [chart.birthCity, chart.birthState, chart.birthCountry].filter(Boolean).join(", ");
+  return omitUnknownChartAngles(chart.placements as NatalPlacement[], chart.birthTime, birthPlace);
 }
 
 function startOfTodayUtc(): Date {

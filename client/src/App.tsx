@@ -248,7 +248,7 @@ function wasSetupSkipped(): boolean {
 
 function FirstRunGuard({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, isFetching, hasKnownSession, sessionUnavailable, refetch } = useAuth();
   const setupComplete = !!user?.onboardingCompleted || isOnboardingComplete(user?.id);
 
   // Explicit auth routes must be reachable on a fresh device, before setup.
@@ -256,6 +256,19 @@ function FirstRunGuard({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
   if (isLoading) return <PageLoadingFallback />;
+  if (sessionUnavailable && !hasKnownSession && !isDemoMode()) {
+    return (
+      <section className="mx-auto max-w-md space-y-4 p-6" aria-labelledby="connection-title">
+        <h1 id="connection-title" className="text-xl font-semibold">Can’t verify your session</h1>
+        <p role="status" className="text-sm text-muted-foreground">
+          Check your connection and try again to open your saved plan.
+        </p>
+        <button type="button" className="min-h-11 rounded-md border px-4" disabled={isFetching} onClick={() => void refetch()}>
+          {isFetching ? "Checking connection…" : "Try again"}
+        </button>
+      </section>
+    );
+  }
   
   // /paywall is accessible after onboarding redirect — don't gate it (allow query params too)
   if (location.startsWith("/paywall") || location.startsWith("/upgrade")) {
@@ -570,10 +583,10 @@ function AppContent() {
   const search = useSearch();
   const isSetupPage = isSetupSurface(location);
   const { isOpen, completeTour, skipTour, startTourIfPending } = useInteractiveTour();
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, hasKnownSession, sessionUnavailable } = useAuth();
   const mainExperience = !authLoading && !isSetupPage && (!!user?.onboardingCompleted || isOnboardingComplete(user?.id));
   const support=useSupportExperience(user?.id,mainExperience);
-  const allowPrompts=!user||(support.verified&&!support.quiet);
+  const allowPrompts = !sessionUnavailable && (!user || (support.verified && !support.quiet));
   const {state:tutorialState,cancelAutomatic}=useTutorial();
   useEffect(()=>{
     if ((!mainExperience||!allowPrompts)&&tutorialState.isActive&&!tutorialState.explicit) cancelAutomatic();
@@ -680,6 +693,11 @@ function AppContent() {
     <div className="app-shell">
       <a href="#main-content" className="skip-to-main">Skip to main content</a>
       {demoActive && <DemoModeBanner onExit={handleExitDemo} />}
+      {sessionUnavailable && hasKnownSession && !demoActive && (
+        <p role="status" className="border-b bg-muted px-4 py-2 text-center text-sm text-muted-foreground">
+          Connection interrupted. Some changes may need to be retried when you reconnect.
+        </p>
+      )}
       <Toaster />
       {mainExperience&&(allowPrompts||tutorialState.explicit)&&<TutorialOverlay />}
       <SyncTray />

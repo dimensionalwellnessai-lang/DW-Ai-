@@ -9,6 +9,7 @@ import {
   dwFollowups,
   dwInsights,
   goals,
+  guidedCalendarReports,
   habits,
   habitLogs,
   lifeSystemPillars,
@@ -43,6 +44,7 @@ export async function readCycle(tx: Tx, userId: string, now = Date.now()): Promi
     logs,
     milestones,
     savedRoutines,
+    calendarReports,
   ] = await Promise.all([
     tx.select().from(lifeSystemPillars).where(eq(lifeSystemPillars.userId, userId)),
     tx.select().from(goals).where(eq(goals.userId, userId)).orderBy(desc(goals.createdAt)),
@@ -80,6 +82,16 @@ export async function readCycle(tx: Tx, userId: string, now = Date.now()): Promi
       .where(eq(projects.userId, userId)),
     tx.select({id: routines.id, name: routines.name, steps: routines.steps, isActive: routines.isActive})
       .from(routines).where(eq(routines.userId, userId)),
+    tx.select({
+      occurrenceKey: guidedCalendarReports.occurrenceKey,
+      eventId: guidedCalendarReports.eventId,
+      title: guidedCalendarReports.title,
+      status: guidedCalendarReports.status,
+      reportedAt: guidedCalendarReports.reportedAt,
+    }).from(guidedCalendarReports).where(and(
+      eq(guidedCalendarReports.userId, userId),
+      gte(guidedCalendarReports.reportedAt, new Date(now - 8 * 86400000)),
+    )),
   ]);
   const personal=await readLifeOs(userId,tx);
   return {
@@ -88,6 +100,7 @@ export async function readCycle(tx: Tx, userId: string, now = Date.now()): Promi
     goals: userGoals,
     projects: userProjects,
     milestones,
+    guidedCalendarReports: calendarReports,
     routines: savedRoutines,
     lifeProjects,
     insights,

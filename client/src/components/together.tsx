@@ -3,7 +3,8 @@ import { useState, useEffect, useRef } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, parseApiError } from "@/lib/queryClient";
+import { guidedCalendarStatusLabels, type GuidedCalendarStatus } from "@shared/guided-calendar-outcome";
 import { togetherEvent, openTogether } from "@/lib/together";
 import {
   agendaPlan,
@@ -11,6 +12,7 @@ import {
   kinds,
   starter,
   planSchema,
+  isSameGuidedActivity,
   begin,
   change,
   left,
@@ -121,7 +123,7 @@ function Workspace({
     gcTime: 0,
   });
   const s = q.data?.session;
-  const requestedActivity = initial.plan && draft && JSON.stringify(draft) !== JSON.stringify(s?.plan)
+  const requestedActivity = initial.plan && draft && s && !isSameGuidedActivity(s.plan, draft)
     ? draft
     : null;
   const m = useMutation({
@@ -157,6 +159,22 @@ function Workspace({
   function ask(message:string,allowModel:boolean){
     if(!q.data||q.isFetching||stale||lock.current)return;
     lock.current=true;converse.mutate({message,allowModel});
+  }
+  const report = useMutation({
+    mutationFn: async ({ revision, status }: { revision: number; status: GuidedCalendarStatus }) =>
+      (await apiRequest("POST", path + "/calendar-outcome", { revision, status })).json() as Promise<RecordState>,
+    onSuccess: (next, { status }) => {
+      client.setQueryData(key, next);
+      if (status === "continue_later") close();
+    },
+    onError: error => { conflict(true); E(parseApiError(error)); },
+    onSettled: () => { lock.current = false; },
+  });
+  function saveCalendarOutcome(status: GuidedCalendarStatus) {
+    if (!q.data || q.isFetching || stale || lock.current) return;
+    lock.current = true;
+    E("");
+    report.mutate({ revision: q.data.revision, status });
   }
   function dismiss() {
     if (lock.current) return;
@@ -208,7 +226,7 @@ function Workspace({
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={m.isPending || converse.isPending || Boolean(s.deadline)}
+                  disabled={m.isPending || converse.isPending || report.isPending || Boolean(s.deadline)}
                   onClick={() => edit(true)}
                 >
                   Prepare requested activity
@@ -219,7 +237,8 @@ function Workspace({
             <Runner
               key={s.plan.title}
               s={s}
-              busy={m.isPending||converse.isPending}
+              busy={m.isPending || converse.isPending || report.isPending}
+              reportOutcome={saveCalendarOutcome}
               ask={ask}
               save={save}
               swap={() => {
@@ -407,12 +426,14 @@ function Runner({
   save,
   swap,
   ask,
+  reportOutcome,
 }: {
   s: Session;
   busy: boolean;
   save: (s: Session | null, exit?: boolean) => void;
   swap: () => void;
   ask: (message:string,allowModel:boolean)=>void;
+  reportOutcome: (outcome: GuidedCalendarStatus) => void;
 }) {
   const [now, tick] = useState(Date.now),
     [message, M] = useState(""),
@@ -495,6 +516,20 @@ function Runner({
           max={s.plan.steps.length}
         />
       </div>
+      {s.plan.calendarSource && (
+        <fieldset disabled={busy} className="space-y-2 rounded-lg border p-3">
+          <legend className="text-sm font-medium">Report how it went</legend>
+          <p className="text-xs text-muted-foreground">Your report appears in Weekly Review.</p>
+          {s.calendarReceipt && (
+            <p className="text-sm" role="status">Saved: {guidedCalendarStatusLabels[s.calendarReceipt.status]}</p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={() => reportOutcome("completed")}>I finished</Button>
+            <Button size="sm" variant="outline" onClick={() => reportOutcome("partial")}>I made partial progress</Button>
+            <Button size="sm" variant="ghost" onClick={() => reportOutcome("continue_later")}>Continue later</Button>
+          </div>
+        </fieldset>
+      )}
       {step ? (
         <>
           <div className="bg-muted rounded-xl p-4 space-y-2">
@@ -597,7 +632,7 @@ function Runner({
               <p className="text-xs">These timestamps persist with your session. Use kitchen timers for safety-critical cooking; background alerts are not guaranteed.</p>
             </div>
           </details>}
-          <LocalControls prompt={prompt} onCommand={command} />
+          <LocalControls prompt={prompt} onCommand={command} move={step.move} />
           <details>
             <summary>Commands and help</summary>
             <p>

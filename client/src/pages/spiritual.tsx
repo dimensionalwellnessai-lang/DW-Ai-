@@ -27,6 +27,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ttsService } from "@/lib/tts-service";
 import { useMeditationVoicePref } from "@/lib/meditation-voice-pref";
 import { WearableInfluenceBadge } from "@/components/wearable-influence-badge";
+import { useAuth } from "@/hooks/use-auth";
 
 // ─── Types (mirror server schema) ─────────────────────────────────────────────
 export type MeditationItem = {
@@ -915,8 +916,15 @@ function PrayTab() {
 function CosmicTab() {
   // Personal data is user-aware: pulls the user's stored natal placements and
   // pairs them with today's transits + a daily reading anchored to their chart.
+  const { user, isLoading: authLoading } = useAuth();
   const { data: personal, isLoading: loadingPersonal } = useQuery<CosmicPersonal>({
-    queryKey: ["/api/cosmic/personal"],
+    queryKey: ["/api/cosmic/personal", user?.id],
+    enabled: !authLoading && !!user?.id,
+    queryFn: async ({ signal }) => {
+      const response = await fetch("/api/cosmic/personal", { credentials: "include", signal });
+      if (!response.ok) throw new Error("Could not load the personal Cosmic snapshot.");
+      return response.json();
+    },
   });
 
   const { data: collective, isLoading } = useQuery<CollectiveEnergy>({
@@ -935,7 +943,7 @@ function CosmicTab() {
           <CardTitle className="text-lg flex items-center gap-2">
             <Star className="h-4 w-4" /> Personal
           </CardTitle>
-          <CardDescription>Your chart, today's transits, and a personal reading.</CardDescription>
+          <CardDescription>Approximate natal placements and transits for personal reflection.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {loadingPersonal && <Skeleton className="h-32" />}

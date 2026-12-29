@@ -11,7 +11,9 @@ export function validRailPin(value:unknown):value is RailId {
 }
 export function hasSavedSession(record:RecordState|undefined) {
   const s=record?.session;
-  return !!s && s.index<s.plan.steps.length;
+  if (!s) return false;
+  if (s.plan.calendarSource) return s.calendarReceipt?.status !== "completed";
+  return s.index < s.plan.steps.length;
 }
 /** Contextual ordering, not a new plan or permission to act.
  * An explicit user pin overrides the default ranking. An

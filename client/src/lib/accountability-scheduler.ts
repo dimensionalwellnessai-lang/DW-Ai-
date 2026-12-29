@@ -24,6 +24,7 @@ import { ensurePushSubscription, isWebPushSupported } from "@/lib/push-subscript
 import {
   isCapacitor,
   rescheduleNativeReminders,
+  cancelAllNativeReminders,
   cancelNativeRemindersForItem,
   cancelSingleNativeReminder,
 } from "@/lib/capacitor-notifications";
@@ -414,6 +415,7 @@ export async function planReminders(): Promise<{
       plannedReminders.clear();
       notifySnapshot();
     }
+    if (isCapacitor()) await cancelAllNativeReminders();
     return { scheduled: 0, skipped: 0 };
   }
 
@@ -424,10 +426,7 @@ export async function planReminders(): Promise<{
     plannedReminders.clear();
     skippedReminders.clear();
     notifySnapshot();
-    if (isCapacitor()) await rescheduleNativeReminders([], {
-      preTaskEnabled:false,postTaskEnabled:false,preTaskMinutes:15,
-      quietHoursEnabled:false,quietHoursStart:"22:00",quietHoursEnd:"08:00",
-    }).catch(()=>{});
+    if (isCapacitor()) await cancelAllNativeReminders();
     return {scheduled:0,skipped:0};
   }
   const adaptiveZone = transitionState.preferences.enabled ? transitionState.preferences.timeZone : null;
@@ -564,7 +563,7 @@ export async function planReminders(): Promise<{
   // Native Capacitor path — schedule with the OS so reminders fire even when
   // the app is killed. The browser Notification API and its permission state
   // do not apply here; @capacitor/local-notifications uses its own native
-  // permission flow handled inside rescheduleNativeReminders(). To honour
+  // permission flow. Only explicit opt-in requests permission. To honour
   // individual skips, we filter out skipped pre/post reminders item-by-item
   // before handing off.
   if (isCapacitor()) {

@@ -419,6 +419,24 @@ describe("POST /api/chat/smart — request validation", () => {
 });
 
 describe("POST /api/chat/smart — adaptive DW mode integration", () => {
+  it("does not let a request grant Cosmic consent absent from the account", async () => {
+    const r = await fetch(`${baseUrl}/api/chat/smart`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        message: "I need a calm moment",
+        cosmicConsent: { useAstrologyInGuidance: true, useNumerologyInGuidance: true },
+      }),
+    });
+
+    expect(r.status).toBe(200);
+    expect(buildCompanionContext).toHaveBeenCalledWith(TEST_USER_ID, { useAstrologyInGuidance: false });
+    expect(detectIntentAndRespond.mock.calls[0][2].cosmicConsent).toEqual({
+      useAstrologyInGuidance: false,
+      useNumerologyInGuidance: false,
+    });
+  });
+
   it("returns a real DW response for a signed-out guest without loading account data", async () => {
     mockUserId = undefined;
     const r = await fetch(`${baseUrl}/api/chat/smart`, {

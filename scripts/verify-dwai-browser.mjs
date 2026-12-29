@@ -17,8 +17,8 @@ const browser = await chromium.launch({
 let phase="initialization";
 const password="SyntheticPassw0rd!";
 const errors=[];
-async function context(width=390,height=844){
-  const c=await browser.newContext({viewport:{width,height},timezoneId:"America/Los_Angeles",serviceWorkers:"block",extraHTTPHeaders:{"x-forwarded-proto":"https"}});
+async function context(width=390,height=844,serviceWorkers="block"){
+  const c=await browser.newContext({viewport:{width,height},timezoneId:"America/Los_Angeles",serviceWorkers,extraHTTPHeaders:{"x-forwarded-proto":"https"}});
   await c.route("**/*",r=>new URL(r.request().url()).origin===origin.origin?r.continue():r.abort());
   return c;
 }
@@ -80,7 +80,29 @@ async function noOverflow(p){const w=await p.evaluate(()=>({viewport:innerWidth,
 const email="uat-"+randomUUID()+"@example.test";
 try{
  phase="1 new user registration, onboarding, journey";
- const phone=await context();const p=await pageFor(phone);
+ const phone=await context();
+ if(process.env.DWAI_POSE_MODEL_PATH){
+   await phone.addInitScript(()=>{
+     // Synthetic camera input, actual video frames and WebAssembly inference.
+     navigator.mediaDevices.getUserMedia=async ()=>{
+       const canvas=document.createElement("canvas");
+       canvas.width=320;canvas.height=240;
+       const drawing=canvas.getContext("2d");
+       if(!drawing)throw Error("Synthetic canvas unavailable");
+       const stream=canvas.captureStream(12);
+       let frame=0;
+       const draw=()=>{
+         if(stream.getVideoTracks()[0].readyState==="ended"){clearInterval(loop);return;}
+         drawing.fillStyle=frame++ % 2 ? "#364153" : "#33515d";
+         drawing.fillRect(0,0,canvas.width,canvas.height);
+       };
+       const loop=setInterval(draw,80);
+       draw();
+       return stream;
+     };
+   });
+ }
+ const p=await pageFor(phone);
  await login(p,email);await visible(p.getByRole("navigation",{name:"Life headquarters shortcuts"}));await noOverflow(p);
  const id=(await api(p,"/api/auth/me")).user.id;
  assert.equal((await api(p,"/api/life-os")).profile,null);
@@ -194,6 +216,51 @@ try{
  await recovery.getByRole("button",{name:"Save my preferences"}).click();
  await p.waitForFunction(async()=>(await(await fetch("/api/recovery/support")).json()).cue==="small_step");
  console.log("PASS 4: private continuation note, explicit preparation and rest, unchanged calendar, owner-selected recovery cue");
+ phase="4b reschedule, resume and record one calendar outcome";
+ const calendarTitle="Synthetic guided calendar activity";
+ const event=await api(p,"/api/calendar","POST",{
+   title:calendarTitle,description:"Supported mini squat · 1 × 6\nhttps://www.youtube.com/watch?v=Ubh9yjgBR8s",
+   startTime:start,endTime:end,allDay:false,
+ });
+ await p.goto(origin.origin+"/daily-schedule?selected="+encodeURIComponent(event.id));
+ await p.getByRole("dialog").getByRole("button",{name:"Do this with DW"}).click();
+ await dialog.getByRole("button",{name:"Prepare requested activity"}).click();
+ await dialog.getByRole("button",{name:"Replace saved session and start"}).click();
+ await dialog.getByRole("button",{name:"Done with this step"}).click();
+ await visible(dialog.getByText(/Step 2 of /));
+ await dialog.getByRole("button",{name:"Continue later",exact:true}).click();
+ await dialog.waitFor({state:"hidden"});
+ const savedIndex=(await api(p,"/api/life-os/together")).session.index;
+ await api(p,"/api/calendar/"+encodeURIComponent(event.id),"PATCH",{
+   startTime:new Date(Date.parse(start)+300_000).toISOString(),endTime:new Date(Date.parse(end)+300_000).toISOString(),
+ });
+ await hq(p);
+ await p.getByRole("button",{name:"Resume with DW",exact:true}).click();
+ await visible(dialog.getByText(new RegExp("Step "+(savedIndex+1)+" of ")));
+ await dialog.getByRole("button",{name:"I made partial progress"}).click();
+ await visible(dialog.getByText("Saved: Reported partial progress", {exact:true}));
+ if(process.env.DWAI_POSE_MODEL_PATH){
+   const next=dialog.getByRole("button",{name:"Done with this step"});
+   await next.click();
+   await visible(dialog.getByText(/Step 3 of /));
+   await dialog.getByRole("button",{name:"Open camera mirror"}).click();
+   await dialog.getByRole("button",{name:"Use camera coach for this move"}).click();
+   await visible(dialog.getByText("Step back or turn sideways so the camera can see the joints."));
+   await dialog.getByRole("button",{name:"Close camera"}).click();
+   assert.equal(await dialog.getByLabel("Local mirror").count(),0);
+   console.log("PASS camera runtime: compiled local model and fake camera ran; no pose or rep was invented");
+ }
+ await dialog.getByRole("button",{name:"I finished",exact:true}).click();
+ await visible(dialog.getByText("Saved: Reported complete", {exact:true}));
+ await p.keyboard.press("Escape");
+ await dialog.waitFor({state:"hidden"});
+ await p.goto(origin.origin+"/my-life?view=review");
+ const report=p.getByTestId("guided-calendar-week").getByRole("listitem").filter({hasText:calendarTitle});
+ await visible(report.getByText(/Reported complete/));
+ assert.equal(await report.count(),1);
+ console.log("PASS 4b: rescheduled one-off, resumed the saved step, explicit partial and completed outcomes appear once in Review");
+ await hq(p);
+ await shortcut(p,"System health","health");
  phase="5 approval, verified local receipt and owner isolation";
  await back(p);await shortcut(p,"DW assignments","assignments");
  await p.getByText("Create an assignment",{exact:true}).click();
@@ -243,6 +310,24 @@ try{
  await noOverflow(p);
  assert.equal(errors.length,0,"Uncaught page errors during acceptance");
  console.log("PASS 6: natural chat intent, private preference readback, UI quiet mode, mobile layout");
+ phase="7 offline startup and reconnection";
+ const offlineContext=await context(390,844,"allow");
+ const offlinePage=await pageFor(offlineContext);
+ await offlineContext.addInitScript(()=>{
+   localStorage.setItem("dw_terms_accepted","true");
+   sessionStorage.setItem("dw:splash_seen","1");
+ });
+ await offlinePage.goto(origin.origin+"/login");
+ await offlinePage.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
+ await offlineContext.setOffline(true);
+ await offlinePage.goto(origin.origin+"/my-life");
+ await visible(offlinePage.getByRole("heading",{name:"Can’t verify your session"}));
+ assert.match(offlinePage.url(),/my-life$/,"Offline startup should keep the requested route");
+ await offlineContext.setOffline(false);
+ await offlinePage.waitForURL(/voice-onboarding|onboarding/);
+ await offlineContext.close();
+ assert.equal(errors.length,0,"Uncaught page errors during acceptance");
+ console.log("PASS 7: cached public shell opened on an offline deep link, identity stayed unconfirmed, reconnect recovered the authorized route flow");
  console.log("BROWSER ACCEPTANCE PASSED — simulated user actions, local Chromium only; no real device, live connector or paid generation implied.");
 }catch(e){
  // Selector names in fixture-related failures could disclose private content.

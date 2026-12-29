@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ids, moves, timed, fromNotes, type Move } from "./guided-workout";
+import { guidedCalendarKey, guidedCalendarReceiptSchema, guidedCalendarSourceSchema, type GuidedCalendarStatus } from "./guided-calendar-outcome";
 
 export const activities = {
   cook: "Cook",
@@ -31,11 +32,23 @@ export const planSchema = z
     kind: z.enum(kinds as [Activity, ...Activity[]]),
     title: z.string().trim().min(1).max(300),
     steps: z.array(step).min(1).max(100),
+    calendarSource: guidedCalendarSourceSchema.optional(),
   })
   .strict()
   .refine((p) => JSON.stringify(p).length < 40000);
 export type Plan = z.infer<typeof planSchema>;
 export type Launch = { kind?: Activity; plan?: Plan };
+
+export function isSameGuidedActivity(saved: Plan, requested: Plan): boolean {
+  if (saved.calendarSource && requested.calendarSource) {
+    return guidedCalendarKey(saved.calendarSource) === guidedCalendarKey(requested.calendarSource);
+  }
+  if (saved.calendarSource || requested.calendarSource) return false;
+  // JSONB can return old saved plans with a different object key order.
+  const parsed = planSchema.safeParse(saved);
+  const draft = planSchema.safeParse(requested);
+  return parsed.success && draft.success && JSON.stringify(parsed.data) === JSON.stringify(draft.data);
+}
 export const sessionSchema = z
   .object({
     plan: planSchema,
@@ -48,6 +61,7 @@ export const sessionSchema = z
     conversation:z.array(z.object({question:z.string().max(1000),answer:z.string().max(3000),source:z.enum(["local","provider"])}).strict()).max(12).optional(),
     timers:z.array(z.object({id:z.string().uuid(),label:z.string().trim().min(1).max(80),deadline:z.number().int().positive()}).strict()).max(8).optional(),
     effort: z.enum(["easy", "right", "hard"]).optional(),
+    calendarReceipt: guidedCalendarReceiptSchema.optional(),
   })
   .strict()
   .refine(
@@ -106,6 +120,28 @@ export function change(
     remaining: s.plan.steps[s.index + 1]?.seconds ?? 0,
   };
 }
+/** Reporting an outcome never changes step marks or completes the calendar. */
+export function reportGuidedCalendar(
+  record: RecordState,
+  expectedRevision: number,
+  status: GuidedCalendarStatus,
+  now: number,
+): RecordState | null {
+  const session = record.session;
+  if (!session?.plan.calendarSource) return null;
+  const receipt = session.calendarReceipt;
+  if (receipt?.revision === expectedRevision + 1 && receipt.status === status) return record;
+  if (record.revision !== expectedRevision) return null;
+  const revision = record.revision + 1;
+  return {
+    revision,
+    session: {
+      ...change(session, "pause", now),
+      calendarReceipt: { revision, status, reportedAt: new Date(now).toISOString() },
+    },
+  };
+}
+
 const aliases: Record<string, Activity> = {
   cook: "cook",
   "make dinner": "cook",

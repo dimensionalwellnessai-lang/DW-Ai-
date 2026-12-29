@@ -11,7 +11,7 @@ import {
 } from "@/hooks/use-accountability-prefs-sync";
 import { usePrefSync } from "@/hooks/use-pref-sync";
 import { ensurePushSubscription, unsubscribePushSubscription } from "@/lib/push-subscription";
-import { cancelAllNativeReminders, isCapacitor, scheduleNativeTestReminder } from "@/lib/capacitor-notifications";
+import { cancelAllNativeReminders, ensureNativePermission, isCapacitor, scheduleNativeTestReminder } from "@/lib/capacitor-notifications";
 import type { NotificationPreferences } from "@shared/schema";
 import { Button } from "@/components/ui/button";
 import {
@@ -138,7 +138,12 @@ export function SettingsPage() {
   const coachModesEnabled = isFeatureEnabled("COACH_MODES");
   const { isEnabled: learningEnabled, updateProfile: updateLearningProfile } = useLearningProfile();
   const { coachMode, setCoachModeAsync, isUpdating: isCoachModeUpdating } = useCoachMode();
-  const { consent: cosmicConsent, update: updateCosmicConsent } = useCosmicConsent();
+  const {
+    consent: cosmicConsent,
+    update: updateCosmicConsent,
+    disabled: cosmicConsentDisabled,
+    unavailable: cosmicConsentUnavailable,
+  } = useCosmicConsent();
 
   // Per-field save status driving the inline `<SyncIndicator />`s on this
   // page. Mirrors the pattern used by accountability preferences so users get
@@ -451,6 +456,7 @@ export function SettingsPage() {
                 <Switch
                   id="cosmic-astrology-toggle"
                   checked={cosmicConsent.useAstrologyInGuidance}
+                  disabled={cosmicConsentDisabled}
                   onCheckedChange={v => handleCosmicConsentToggle("useAstrologyInGuidance", v)}
                   aria-label="Use cosmic insights in guidance"
                   data-testid="switch-cosmic-astrology"
@@ -469,6 +475,7 @@ export function SettingsPage() {
                 <Switch
                   id="cosmic-numerology-toggle"
                   checked={cosmicConsent.useNumerologyInGuidance}
+                  disabled={cosmicConsentDisabled}
                   onCheckedChange={v => handleCosmicConsentToggle("useNumerologyInGuidance", v)}
                   aria-label="Use numerology in guidance"
                   data-testid="switch-cosmic-numerology"
@@ -479,6 +486,7 @@ export function SettingsPage() {
             <p className="text-xs text-muted-foreground">
               When enabled, DW may reference your chart or numbers where relevant — always alongside practical guidance, never as a replacement.
             </p>
+            {cosmicConsentUnavailable && <p role="status" className="text-xs text-muted-foreground">Guidance preferences are unavailable. Reload to try again.</p>}
           </CardContent>
         </Card>
 
@@ -1182,7 +1190,15 @@ function AccountabilityRemindersSection({
 
   const handleMasterToggle = async (checked: boolean) => {
     if (checked) {
-      // Going from off → on: make sure we have permission + a push sub.
+      if (native && !await ensureNativePermission()) {
+        toast({
+          title: "Device permission needed",
+          description: "Allow notifications for DWAI in your device settings to receive reminders.",
+          variant: "destructive",
+        });
+        return;
+      }
+      // Web delivery also needs a subscription for this browser.
       if (!native) {
         if (!isSupported) {
           toast({

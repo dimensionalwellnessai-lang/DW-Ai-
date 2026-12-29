@@ -83,6 +83,7 @@ interface DisplayScheduleEvent {
   linkedId?: string | null;
   linkedRoute?: string | null;
   systemType?: SystemType | null;
+  isRecurring?: boolean | null;
   scheduledTime: string;
   source: "db" | "local";
 }
@@ -181,6 +182,7 @@ export default function DailySchedulePage() {
       linkedType: e.linkedType,
       linkedId: e.linkedId,
       linkedRoute: e.linkedRoute,
+      isRecurring: e.isRecurring,
       source: "db" as const,
       scheduledTime: displayTime(e.startTime).padStart(5, "0"),
     })),

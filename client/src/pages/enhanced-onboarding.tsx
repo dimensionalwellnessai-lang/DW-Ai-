@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { loadBirthDataFor } from "@/lib/birth-data-storage";
 import { persistBirthData } from "@/lib/birth-data-sync";
 import { usePageMeta } from "@/hooks/use-page-meta";
+import { loadNumerologyProfile, saveNumerologyProfile } from "@/lib/cosmic-profile-storage";
 
 const GOAL_HABIT_MAP: Record<string, { title: string; frequency: string }> = {
   health: { title: "30-minute workout", frequency: "daily" },
@@ -68,12 +69,12 @@ export default function EnhancedOnboardingPage() {
           zodiacSystem: "tropical",
         }, ownerId);
       }
-      const existingNumerology = JSON.parse(localStorage.getItem("dw_cosmic_numerology") || "null");
-      if (!existingNumerology?.birthDate) {
-        localStorage.setItem("dw_cosmic_numerology", JSON.stringify({
-          fullName: data.name ?? "",
-          birthDate: data.birthDate,
-        }));
+      if (!loadNumerologyProfile(ownerId)) {
+        try {
+          saveNumerologyProfile(ownerId, { fullName: data.name ?? "", birthDate: data.birthDate });
+        } catch {
+          // Optional profile setup must not interrupt onboarding if storage is unavailable.
+        }
       }
     }
 

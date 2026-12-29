@@ -87,6 +87,7 @@ export default function WellnessPreferencesPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/wellness-preferences'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/cosmic/consent'] });
       toast({
         title: "Preferences saved",
         description: "Your wellness preferences have been updated.",

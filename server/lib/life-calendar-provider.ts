@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { dayBounds,isTimezone,localDateMidnight } from "@shared/operating-cycle";
-import { calendarSnapshotSchema,type CalendarSnapshot,type CalendarMapping } from "@shared/life-os";
+import { calendarSnapshotSchema,googleCalendarOccurrenceKey,type CalendarSnapshot,type CalendarMapping } from "@shared/life-os";
 import { exchangeCalendarToken,unseal } from "./journey-calendar";
 
 export const calendarReadScopes=["https://www.googleapis.com/auth/calendar.events.readonly","https://www.googleapis.com/auth/calendar.calendarlist.readonly"];
@@ -50,10 +50,21 @@ export async function fetchCalendarSnapshot(token:string,mapping:CalendarMapping
   const listed=await listReadableCalendars(token,send,signal),byId=new Map(listed.map(c=>[c.id,c]));
   if(mapping.some(m=>!byId.has(m.calendarId)))throw Error("A selected calendar is unavailable");
   const [start]=dayBounds(now-7*86400000,zone),[,end]=dayBounds(now+90*86400000,zone);
-  const events:CalendarSnapshot["events"]=[],seen=new Map<string,number>();
-  const matchOld=new Map<string,CalendarSnapshot["events"]>();
-  const key=(source:string,title:string,a:string,b:string)=>JSON.stringify([source,title,Date.parse(a),Date.parse(b)]);
-  for(const e of old.events){const k=key(e.calendar,e.title,e.start,e.end);matchOld.set(k,[...(matchOld.get(k)??[]),e]);}
+  type SnapshotEvent = CalendarSnapshot["events"][number];
+  const seen = new Map<string, SnapshotEvent & { providerKeys: string[] }>();
+  const previousByProvider = new Map<string, SnapshotEvent>();
+  const previousPrimary = new Map<string, string>();
+  const unboundPrevious = new Map<string, SnapshotEvent[]>();
+  const fingerprint = (e: SnapshotEvent) => JSON.stringify([e.calendar,e.title,Date.parse(e.start),Date.parse(e.end)]);
+  for (const e of old.events) {
+    const keys = e.providerKeys ?? (googleCalendarOccurrenceKey.test(e.id) ? [e.id] : []);
+    for (const key of keys) previousByProvider.set(key, e);
+    if (keys.length) previousPrimary.set(e.id, keys.includes(e.id) ? e.id : keys[0]);
+    if (!keys.length) {
+      const match = fingerprint(e);
+      unboundPrevious.set(match, [...(unboundPrevious.get(match) ?? []), e]);
+    }
+  }
   const identities=new Set<string>();
   for(let i=0;i<mapping.length;i+=4){
     const batch=await Promise.all(mapping.slice(i,i+4).map(async m=>{
@@ -76,20 +87,47 @@ export async function fetchCalendarSnapshot(token:string,mapping:CalendarMapping
       const title=(raw.summary?.trim()||"Busy (details unavailable)").slice(0,300);
       const id="google:"+createHash("sha256").update(JSON.stringify([m.calendarId,raw.id])).digest("hex");
       if(identities.has(id))throw Error("Duplicate provider occurrence");identities.add(id);
-      // Preserve old exact-match IDs where unique so existing transition notes remain attached.
-      const prior=matchOld.get(key(m.source,title,stamp(a),stamp(b)));
       const note=m.ownerAction?raw.description?.trim():undefined;
       const description=note&&note.length>6000?note.slice(0,5930)+"\n[Source description truncated; open the original calendar for the rest.]":note;
-      const next={id:prior?.length===1?prior[0].id:id,calendar:m.source,title,start:stamp(a),end:stamp(b),ownerAction:m.ownerAction,...(description?{description}:{}),...(allDay?{allDay:true}:{})};
+      const existingKey=raw.iCalUID?JSON.stringify([raw.iCalUID,a,b]):id;
+      const existing=seen.get(existingKey);
+      const next={id,providerKeys:[id,...(existing?.providerKeys??[])],calendar:m.source,title,start:stamp(a),end:stamp(b),ownerAction:m.ownerAction,...(description?{description}:{}),...(allDay?{allDay:true}:{})};
       // An identical invitation on two selected calendars is one activity; prefer
-      // the owner-facing copy. Never fuzzy-merge separate events by title.
-      const duplicate=raw.iCalUID?JSON.stringify([raw.iCalUID,a,b]):id;
-      const existing=seen.get(duplicate);
-      if(existing!==undefined){if(next.ownerAction&&!events[existing].ownerAction)events[existing]=next;continue;}
-      seen.set(duplicate,events.length);events.push(next);
-      if(events.length>2000)throw Error("Calendar exceeds supported snapshot size");
+      // the owner-facing copy and retain each provider identity for future reads.
+      seen.set(existingKey, existing && (!next.ownerAction || existing.ownerAction)
+        ? { ...existing, providerKeys: [...existing.providerKeys, id] }
+        : next);
+      if (seen.size > 2000) throw Error("Calendar exceeds supported snapshot size");
     }
   }
+  const exactCounts = new Map<string, number>();
+  const providerCounts = new Map<string, number>();
+  const candidates = [...seen.values()].map(e => {
+    const exact = fingerprint(e);
+    exactCounts.set(exact, (exactCounts.get(exact) ?? 0) + 1);
+    const previousIds = new Set(e.providerKeys.flatMap(key => {
+      const previous = previousByProvider.get(key);
+      return previous ? [previous.id] : [];
+    }));
+    for (const id of previousIds) providerCounts.set(id, (providerCounts.get(id) ?? 0) + 1);
+    return { e, exact, previousIds };
+  });
+  const providerIds = new Set(candidates.map(({ e }) => e.id));
+  const events = candidates.map(({ e, exact, previousIds }) => {
+    // A prior invitation can split if only one calendar copy is rescheduled.
+    // Keep its ID on the group containing the previous primary provider copy.
+    const [previousId] = previousIds;
+    const primary = previousPrimary.get(previousId);
+    if (previousIds.size === 1 && (previousId === e.id || !providerIds.has(previousId)) &&
+        (providerCounts.get(previousId) === 1 || (primary && e.providerKeys.includes(primary)))) {
+      return { ...e, id: previousId };
+    }
+    const legacy = unboundPrevious.get(exact);
+    if (!previousIds.size && exactCounts.get(exact) === 1 && legacy?.length === 1 && !providerIds.has(legacy[0].id)) {
+      return { ...e, id: legacy[0].id };
+    }
+    return e;
+  });
   return calendarSnapshotSchema.parse({capturedAt:stamp(now),coverageStart:stamp(start),coverageEnd:stamp(end),sources:old.sources,
     ...(mapping.some(m=>m.ownerAction)?{blockingCalendarIds:mapping.filter(m=>m.ownerAction).map(m=>m.calendarId)}:{}),events:events.sort((a,b)=>Date.parse(a.start)-Date.parse(b.start)||a.id.localeCompare(b.id))});
 }

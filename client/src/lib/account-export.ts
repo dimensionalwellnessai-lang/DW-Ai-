@@ -11,7 +11,7 @@ export const ACCOUNT_EXPORT_SECTIONS = {
   challenges: "/api/challenges",
   transformation: "/api/transformation",
   privateLifeOs: "/api/life-os/export",
-  together: "/api/life-os/together",
+  together: "/api/life-os/together/export",
   dwExecution: "/api/execution/export",
   dwKnowledge: "/api/knowledge/export",
   dwRecovery: "/api/recovery/export",

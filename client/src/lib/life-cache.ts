@@ -14,6 +14,7 @@ export function lifeProjectionKeys(method: string, url: string): string[] {
   const execution = match("/api/execution");
   const journey = match("/api/transformation") || match("/api/journey") || ["/api/life-os/outcome","/api/life-os/import"].includes(path);
   const results = new Set<string>();
+  if (path === "/api/life-os/together/calendar-outcome") results.add("/api/operating-cycle");
   if (planning || externalSchedule || execution) {
     results.add("/api/operating-cycle");
     results.add("/api/transitions");

@@ -11,8 +11,11 @@ import {
   sessionSchema,
   agendaPlan,
   feedback,
+  reportGuidedCalendar,
+  isSameGuidedActivity,
 } from "@shared/together";
 import { video } from "@shared/guided-workout";
+import { guidedCalendarKey, guidedCalendarSource } from "@shared/guided-calendar-outcome";
 it("handles direct invitations and leaves unrelated chat alone", () => {
   expect(intent("DW, cook with me!")).toEqual({ kind: "cook" });
   expect(intent("Can you work out with me?")).toEqual({ kind: "workout" });
@@ -48,4 +51,50 @@ it("preserves movement order and keeps user-specific notes separate from generic
   expect(w.steps.map((s) => s.seconds)).toEqual([0, 0, 45, 0]);
   expect(planSchema.safeParse({ ...w, steps: [] }).success).toBe(false);
   expect(sessionSchema.safeParse({ ...begin(w), index: 4 }).success).toBe(false);
+});
+
+it("uses a stable one-off calendar source across moves and an exact anchor for recurring events", () => {
+  const event = { id: "own-event", startTime: "2026-12-28T17:00:00Z" };
+  const moved = { ...event, startTime: "2026-12-29T19:00:00-08:00" };
+  expect(guidedCalendarKey(guidedCalendarSource(event)!)).toBe(
+    guidedCalendarKey(guidedCalendarSource(moved)!),
+  );
+  expect(guidedCalendarSource({ ...moved, isRecurring: true })?.occurrenceStart).toBe(
+    "2026-12-30T03:00:00.000Z",
+  );
+  expect(guidedCalendarSource({ ...moved, isRecurring: true, startTime: "19:00" })).toBeUndefined();
+  expect(guidedCalendarKey(guidedCalendarSource({ ...event, isRecurring: true })!)).not.toBe(
+    guidedCalendarKey(guidedCalendarSource({ ...moved, isRecurring: true })!),
+  );
+});
+
+it("explicit reporting pauses a calendar session without adding marks and permits safe retry and continuation", () => {
+  const source = { eventId: "owned-event", occurrenceStart: null };
+  const original = { revision: 2, session: change(begin({ ...starter("pray"), calendarSource: source }), "start", 1_000) };
+  expect(original.session.calendarReceipt).toBeUndefined();
+  const paused = reportGuidedCalendar(original, 2, "continue_later", 61_000)!;
+  expect(paused).toMatchObject({
+    revision: 3,
+    session: {
+      index: 0, marks: [], deadline: null, remaining: 60,
+      calendarReceipt: { revision: 3, status: "continue_later" },
+    },
+  });
+  expect(reportGuidedCalendar(paused, 2, "continue_later", 62_000)).toBe(paused);
+  expect(reportGuidedCalendar(paused, 2, "completed", 62_000)).toBeNull();
+  const partial = reportGuidedCalendar(paused, 3, "partial", 62_000)!;
+  expect(reportGuidedCalendar(partial, 4, "completed", 63_000)?.session).toMatchObject({
+    index: 0, marks: [], calendarReceipt: { status: "completed" },
+  });
+  expect(reportGuidedCalendar({ revision: 0, session: begin(starter("ready")) }, 0, "completed", 1_000)).toBeNull();
+});
+
+it("resumes the saved steps for a moved or renamed event instead of proposing a replacement", () => {
+  const calendarSource = { eventId: "one-off", occurrenceStart: null };
+  const saved = { ...starter("ready"), calendarSource };
+  const reopened = { ...starter("study"), calendarSource, title: "New calendar title" };
+  expect(isSameGuidedActivity(saved, reopened)).toBe(true);
+  expect(isSameGuidedActivity(saved, { ...reopened, calendarSource: { ...calendarSource, eventId: "different" } })).toBe(false);
+  const generic = starter("ready");
+  expect(isSameGuidedActivity(generic, { steps: generic.steps, title: generic.title, kind: generic.kind })).toBe(true);
 });

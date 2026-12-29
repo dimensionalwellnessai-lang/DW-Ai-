@@ -3915,7 +3915,7 @@ export const transactions = pgTable("transactions", {
   appliedRuleId: varchar("applied_rule_id"),
   createdAt: timestamp("created_at").defaultNow(),
 }, (t) => [
-  uniqueIndex("transactions_plaid_txn_idx").on(t.plaidTransactionId),
+  uniqueIndex("transactions_owner_plaid_txn_idx").on(t.userId, t.plaidTransactionId),
   index("transactions_goal_idx").on(t.goalId),
 ]);
 
@@ -5146,3 +5146,19 @@ export const togetherSessions = pgTable("dw_together_sessions", {
   session: jsonb("session").$type<import("./together").Session>(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+
+// Latest explicit guided report for each owned calendar occurrence. Retain it
+// after a session is replaced or an appointment is removed from the calendar.
+export const guidedCalendarReports = pgTable("dw_guided_calendar_reports", {
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  occurrenceKey: text("occurrence_key").notNull(),
+  eventId: varchar("event_id").notNull(),
+  title: text("title").notNull(),
+  status: text("status").$type<import("./guided-calendar-outcome").GuidedCalendarStatus>().notNull(),
+  reportedAt: timestamp("reported_at", { withTimezone: true }).notNull(),
+}, t => [
+  primaryKey({ columns: [t.userId, t.occurrenceKey] }),
+  index("dw_guided_calendar_reports_week").on(t.userId, t.reportedAt),
+  check("dw_guided_calendar_report_status", sql`${t.status} IN ('completed', 'partial', 'continue_later')`),
+]);

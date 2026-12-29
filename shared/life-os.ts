@@ -18,12 +18,18 @@ const lesson = z.object({
   practice:text(5000),reflection:text(2500),materials:text(3000).optional(),
   resources:z.array(https).max(15),resourceNote:text(2000).optional()
 }).strict();
+export const googleCalendarOccurrenceKey = /^google:[a-f0-9]{64}$/;
 const event=z.object({id:text(300),calendar:text(150),title:text(300),start:stamp,end:stamp,
-  ownerAction:z.boolean(),allDay:z.boolean().optional(),description:z.string().max(6000).optional()}).strict().refine(e=>Date.parse(e.start)<Date.parse(e.end),"Invalid event interval");
+  ownerAction:z.boolean(),allDay:z.boolean().optional(),description:z.string().max(6000).optional(),
+  providerKeys:z.array(z.string().regex(googleCalendarOccurrenceKey)).min(1).max(30).optional()}).strict().refine(e=>Date.parse(e.start)<Date.parse(e.end),"Invalid event interval");
 export const calendarSnapshotSchema=z.object({capturedAt:stamp,coverageStart:stamp,coverageEnd:stamp,
   sources:z.array(text(150)).min(1).max(30),blockingCalendarIds:z.array(text(300)).min(1).max(30).optional(),events:z.array(event).max(2000)}).strict()
   .refine(c=>Date.parse(c.coverageStart)<Date.parse(c.coverageEnd)&&Date.parse(c.coverageEnd)-Date.parse(c.coverageStart)<=370*86400000,"Invalid coverage")
-  .refine(c=>new Set(c.sources).size===c.sources.length&&new Set(c.events.map(e=>e.id)).size===c.events.length&&c.events.every(e=>c.sources.includes(e.calendar)&&Date.parse(e.end)>Date.parse(c.coverageStart)&&Date.parse(e.start)<Date.parse(c.coverageEnd)),"Invalid source IDs or coverage");
+  .refine(c=>new Set(c.sources).size===c.sources.length&&new Set(c.events.map(e=>e.id)).size===c.events.length&&c.events.every(e=>c.sources.includes(e.calendar)&&Date.parse(e.end)>Date.parse(c.coverageStart)&&Date.parse(e.start)<Date.parse(c.coverageEnd)),"Invalid source IDs or coverage")
+  .refine(c=>{
+    const keys=c.events.flatMap(e=>e.providerKeys??[]);
+    return new Set(keys).size===keys.length;
+  },"Duplicate calendar provider identities");
 export const lifeOsBundleSchema=z.object({
   schemaVersion:z.literal(1),source:z.object({title:text(200),revision:text(500),workbookUrl:https,masterUrl:https}).strict(),
   timezone:zone,lessons:z.array(lesson).length(90),

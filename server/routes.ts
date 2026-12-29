@@ -2,6 +2,7 @@ import {prepareChatSupport,isLocalChatRequest} from "./lib/chat-preflight";
 import {passiveSupport,permitsTool} from "@shared/support-modes";
 import { parseKnowledgeCommand } from "@shared/knowledge";
 import { parseExecutionCommand } from "@shared/execution";
+import { resolveCosmicGuidanceConsent } from "@shared/cosmic-guidance";
 import { handleExecutionMessage } from "./lib/execution-chat";
 import { generateCookSessionRecipe } from "./openai";
 import { getSavedInterests } from "./lib/saved-interests";
@@ -2423,10 +2424,9 @@ export async function registerRoutes(
         : message;
 
       const snapshot = await getUserContextSnapshot(userId);
+      const guidanceConsent = resolveCosmicGuidanceConsent(snapshot.spirit.cosmicConsent, cosmicConsent);
       const companion = await buildCompanionContext(userId, {
-        useAstrologyInGuidance: cosmicConsent && typeof cosmicConsent === "object"
-          ? Boolean(cosmicConsent.useAstrologyInGuidance)
-          : snapshot.spirit.cosmicConsent.useAstrologyInGuidance,
+        useAstrologyInGuidance: guidanceConsent.useAstrologyInGuidance,
       });
       const userContext = {
         ...toUserLifeContext(snapshot, {
@@ -2436,12 +2436,7 @@ export async function registerRoutes(
         }),
         companionContextPrompt: companionContextPromptBlock(companion),
         profile: clientProfile || null,
-        cosmicConsent: cosmicConsent && typeof cosmicConsent === "object"
-          ? {
-              useAstrologyInGuidance: Boolean(cosmicConsent.useAstrologyInGuidance),
-              useNumerologyInGuidance: Boolean(cosmicConsent.useNumerologyInGuidance),
-            }
-          : snapshot.spirit.cosmicConsent,
+        cosmicConsent: guidanceConsent,
       };
 
       // Strip any non-standard roles (e.g. 'insight') that OpenAI rejects
@@ -4845,7 +4840,7 @@ Return ONLY this exact JSON structure, no other text:
   app.get("/api/calendar/ical-token", requireAuth, (req, res) => {
     const token = makeIcalToken(req.session.userId!);
     const base = process.env.APP_BASE_URL || `https://${req.hostname}`;
-    res.json({ url: `${base}/api/ical/${token}.ics` });
+    res.set("Cache-Control", "private, no-store").json({ url: `${base}/api/ical/${token}.ics` });
   });
 
   // Public endpoint: Apple/Google Calendar subscribes to this URL

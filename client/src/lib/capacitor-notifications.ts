@@ -124,12 +124,11 @@ export async function rescheduleNativeReminders(
   prefs: SchedulePrefs,
 ): Promise<{ scheduled: number; skipped: number }> {
   if (!isCapacitor()) return { scheduled: 0, skipped: 0 };
-  const granted = await ensureNativePermission();
-  if (!granted) return { scheduled: 0, skipped: 0 };
+  const module = await loadModule().catch(() => null);
+  if (!module) return { scheduled: 0, skipped: 0 };
+  const { LocalNotifications } = module;
 
-  const { LocalNotifications } = await loadModule();
-
-  // Cancel previous batch
+  // Clearing a schedule must work even when notification permission changed.
   const previous = readScheduledIds();
   if (previous.length > 0) {
     try {
@@ -138,8 +137,18 @@ export async function rescheduleNativeReminders(
       });
     } catch (err) {
       console.error("[capacitor-notifications] cancel failed:", err);
+      return { scheduled: 0, skipped: 0 };
     }
+    writeScheduledIds([]);
   }
+
+  if (!items.length || (!prefs.preTaskEnabled && !prefs.postTaskEnabled)) {
+    return { scheduled: 0, skipped: 0 };
+  }
+  // Scheduler refresh is passive. Only explicit permission and test actions
+  // can request a device grant, including after syncing prefs from elsewhere.
+  const permission = await LocalNotifications.checkPermissions().catch(() => null);
+  if (permission?.display !== "granted") return { scheduled: 0, skipped: 0 };
 
   const now = Date.now();
   const toSchedule: LocalNotificationSchema[] = [];

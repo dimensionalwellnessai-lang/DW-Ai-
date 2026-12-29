@@ -36,3 +36,9 @@ describe("account cache boundary",()=>{
     expect(q.getQueryData(["/api/goals"])).toBeUndefined();
   });
 });
+
+
+it("refreshes weekly projections only when an explicit guided report is recorded", () => {
+  expect(lifeProjectionKeys("POST", "/api/life-os/together/calendar-outcome")).toContain("/api/operating-cycle");
+  expect(lifeProjectionKeys("PUT", "/api/life-os/together")).toEqual([]);
+});

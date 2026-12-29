@@ -1,11 +1,25 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createElement, type ReactNode } from "react";
 import {
   useCosmicConsent,
   getCosmicConsent,
   COSMIC_CONSENT_KEY,
   type CosmicConsent,
 } from "../hooks/use-cosmic-consent";
+
+const auth = vi.hoisted(() => ({ user: null as { id: string } | null, isLoading: false }));
+vi.mock("../hooks/use-auth", () => ({ useAuth: () => auth }));
+
+const request = vi.fn();
+
+function renderConsent() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderHook(useCosmicConsent, {
+    wrapper: ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children),
+  });
+}
 
 // ─── localStorage mock ─────────────────────────────────────────────────────────
 
@@ -22,19 +36,19 @@ vi.stubGlobal("localStorage", localStorageMock);
 
 // ─── helpers ───────────────────────────────────────────────────────────────────
 
-function clearStore() {
+beforeEach(() => {
   localStorageMock.clear();
-}
+  auth.user = null;
+  auth.isLoading = false;
+  request.mockReset();
+  vi.stubGlobal("fetch", request);
+});
 
 // ─── tests ─────────────────────────────────────────────────────────────────────
 
 describe("useCosmicConsent", () => {
-  beforeEach(() => {
-    clearStore();
-  });
-
   it("returns default off values when localStorage is empty", () => {
-    const { result } = renderHook(() => useCosmicConsent());
+    const { result } = renderConsent();
     expect(result.current.consent).toEqual<CosmicConsent>({
       useAstrologyInGuidance: false,
       useNumerologyInGuidance: false,
@@ -45,13 +59,13 @@ describe("useCosmicConsent", () => {
     const saved: CosmicConsent = { useAstrologyInGuidance: true, useNumerologyInGuidance: false };
     localStorageMock.setItem(COSMIC_CONSENT_KEY, JSON.stringify(saved));
 
-    const { result } = renderHook(() => useCosmicConsent());
+    const { result } = renderConsent();
     expect(result.current.consent.useAstrologyInGuidance).toBe(true);
     expect(result.current.consent.useNumerologyInGuidance).toBe(false);
   });
 
   it("update() changes consent state and persists to localStorage", () => {
-    const { result } = renderHook(() => useCosmicConsent());
+    const { result } = renderConsent();
 
     act(() => {
       result.current.update("useAstrologyInGuidance", true);
@@ -64,7 +78,7 @@ describe("useCosmicConsent", () => {
   });
 
   it("update() of one field does not affect the other", () => {
-    const { result } = renderHook(() => useCosmicConsent());
+    const { result } = renderConsent();
 
     act(() => {
       result.current.update("useNumerologyInGuidance", true);
@@ -78,7 +92,7 @@ describe("useCosmicConsent", () => {
     const saved: CosmicConsent = { useAstrologyInGuidance: true, useNumerologyInGuidance: true };
     localStorageMock.setItem(COSMIC_CONSENT_KEY, JSON.stringify(saved));
 
-    const { result } = renderHook(() => useCosmicConsent());
+    const { result } = renderConsent();
 
     act(() => {
       result.current.update("useAstrologyInGuidance", false);
@@ -87,13 +101,49 @@ describe("useCosmicConsent", () => {
     expect(result.current.consent.useAstrologyInGuidance).toBe(false);
     expect(result.current.consent.useNumerologyInGuidance).toBe(true);
   });
+
+  it("loads separate account consent and never falls back to guest consent on failure", async () => {
+    localStorageMock.setItem(COSMIC_CONSENT_KEY, JSON.stringify({ useNumerologyInGuidance: true }));
+    auth.user = { id: "first-account" };
+    request.mockResolvedValueOnce(Response.json({ useAstrologyInGuidance: true }));
+
+    const { result, rerender } = renderConsent();
+    expect(result.current.disabled).toBe(true);
+    await waitFor(() => expect(result.current.consent.useAstrologyInGuidance).toBe(true));
+    expect(result.current.consent.useNumerologyInGuidance).toBe(false);
+
+    auth.user = { id: "second-account" };
+    request.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    rerender();
+    expect(result.current.consent).toEqual({ useAstrologyInGuidance: false, useNumerologyInGuidance: false });
+    await waitFor(() => expect(result.current.unavailable).toBe(true));
+    expect(result.current.consent.useNumerologyInGuidance).toBe(false);
+
+    auth.user = null;
+    rerender();
+    expect(result.current.consent.useNumerologyInGuidance).toBe(true);
+    expect(result.current.consent.useAstrologyInGuidance).toBe(false);
+  });
+
+  it("saves a single account field without rewriting guest preferences", async () => {
+    auth.user = { id: "first-account" };
+    request.mockResolvedValueOnce(Response.json({ useNumerologyInGuidance: true }));
+    request.mockResolvedValueOnce(Response.json({ useAstrologyInGuidance: true, useNumerologyInGuidance: true }));
+
+    const { result } = renderConsent();
+    await waitFor(() => expect(result.current.consent.useNumerologyInGuidance).toBe(true));
+    await act(() => result.current.update("useAstrologyInGuidance", true));
+
+    expect(request).toHaveBeenLastCalledWith("/api/cosmic/consent", expect.objectContaining({
+      method: "PATCH",
+      body: JSON.stringify({ useAstrologyInGuidance: true }),
+    }));
+    await waitFor(() => expect(result.current.consent.useAstrologyInGuidance).toBe(true));
+    expect(localStorageMock.getItem(COSMIC_CONSENT_KEY)).toBeNull();
+  });
 });
 
 describe("getCosmicConsent (read-only helper)", () => {
-  beforeEach(() => {
-    clearStore();
-  });
-
   it("returns defaults when localStorage is empty", () => {
     const consent = getCosmicConsent();
     expect(consent).toEqual<CosmicConsent>({
@@ -118,5 +168,12 @@ describe("getCosmicConsent (read-only helper)", () => {
       useAstrologyInGuidance: false,
       useNumerologyInGuidance: false,
     });
+  });
+
+  it("does not treat old shared consent as a guest opt-in", () => {
+    const legacy = JSON.stringify({ useAstrologyInGuidance: true, useNumerologyInGuidance: true });
+    localStorageMock.setItem("dw_cosmic_consent", legacy);
+    expect(getCosmicConsent()).toEqual({ useAstrologyInGuidance: false, useNumerologyInGuidance: false });
+    expect(localStorageMock.getItem("dw_cosmic_consent")).toBe(legacy);
   });
 });

@@ -1,5 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import type { Move } from "@shared/guided-workout";
+import { supportsPose } from "@/lib/local-pose";
+
+const LocalPoseCoach = lazy(() => import("./local-pose-coach"));
 type Recognition = {
   processLocally: boolean;
   continuous: boolean;
@@ -16,15 +20,23 @@ type Recognition = {
 export function LocalControls({
   prompt,
   onCommand,
+  move,
 }: {
   prompt: string;
   onCommand: (message: string) => void;
+  move?: Move;
 }) {
   const [listen, L] = useState(false),
     [read, R] = useState(false),
     [mirror, M] = useState(false),
     [error, E] = useState("");
+  const [coachedMove, setCoachedMove] = useState<Move>();
+  const coaching = supportsPose(move) && coachedMove === move;
   const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (!mirror) setCoachedMove(undefined);
+  }, [mirror]);
+  useEffect(() => setCoachedMove(undefined), [move]);
   const handler = useRef(onCommand);
   handler.current = onCommand;
   useEffect(() => {
@@ -166,8 +178,7 @@ export function LocalControls({
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Device support varies. Say “DW, pause” or “DW, done.” The mirror is for self-checks only. No
-        audio or video is saved or uploaded.
+        Device support varies. Say “DW, pause” or “DW, done.” Audio and video stay on this device.
       </p>
       {mirror && (
         <video
@@ -178,6 +189,19 @@ export function LocalControls({
           muted
           ref={video}
         />
+      )}
+      {mirror && supportsPose(move) && (
+        <>
+          <Button size="sm" variant="outline" aria-pressed={coaching} onClick={() => setCoachedMove(coaching ? undefined : move)}>
+            {coaching ? "Turn off camera coach" : "Use camera coach for this move"}
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            Camera coaching estimates reps on your device. The first use may download a public model from Google.
+          </p>
+          {coaching && <Suspense fallback={<p role="status">Loading the on-device coach…</p>}>
+            <LocalPoseCoach video={video} move={move} />
+          </Suspense>}
+        </>
       )}
       {error && <p role="status">{error}</p>}
     </div>

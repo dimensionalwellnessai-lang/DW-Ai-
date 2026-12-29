@@ -6,13 +6,13 @@ const mapping:CalendarMapping[]=[{source:"Life",calendarId:"life@example.test",o
 const old:CalendarSnapshot={capturedAt:iso(now),coverageStart:iso(now-86400000),coverageEnd:iso(now+86400000*90),sources:["Life","HQ"],events:[{id:"old-known-id",calendar:"Life",title:"Study",start:"2027-03-13T20:00:00Z",end:"2027-03-13T21:00:00Z",ownerAction:true}]};
 const calendars={items:[{id:mapping[0].calendarId,summary:"Personal calendar",primary:true,accessRole:"owner",timeZone:"America/Los_Angeles"},{id:mapping[1].calendarId,summary:"HQ",accessRole:"writer",timeZone:"America/Los_Angeles"},{id:"unselected",summary:"Other",accessRole:"reader",timeZone:"UTC"}]};
 const timed={id:"study",iCalUID:"study@fixture",summary:"Study",description:"Read chapter one. Bring notebook.",start:{dateTime:"2027-03-13T12:00:00-08:00"},end:{dateTime:"2027-03-13T13:00:00-08:00"}};
-function provider(fail=false){
+function provider(fail=false, changed=timed, otherEvents: typeof timed[] = []){
   return vi.fn<typeof fetch>(async(input)=>{
     const u=new URL(String(input));
     if(u.pathname.endsWith("/calendarList"))return Response.json(calendars);
     if(u.pathname.includes("life%40example.test")){
       if(u.searchParams.get("pageToken"))return Response.json({items:[{id:"all",summary:"All-day commitment",start:{date:"2027-03-14"},end:{date:"2027-03-15"}},{id:"transparent",transparency:"transparent",start:{date:"2027-03-14"},end:{date:"2027-03-15"}}]});
-      return Response.json({items:[timed,{id:"cancelled",status:"cancelled"},{...timed,id:"declined",attendees:[{self:true,responseStatus:"declined"}]}],nextPageToken:"next"});
+      return Response.json({items:[changed,...otherEvents,{id:"cancelled",status:"cancelled"},{...timed,id:"declined",attendees:[{self:true,responseStatus:"declined"}]}],nextPageToken:"next"});
     }
     if(u.pathname.includes("hq%40example.test"))return fail?new Response("",{status:403}):Response.json({items:[{...timed,id:"duplicate"},{...timed,id:"assistant",iCalUID:"assistant@fixture",summary:"Assistant work"}]});
     throw Error("Unselected calendar");
@@ -39,5 +39,29 @@ describe("consented read-only calendar snapshots",()=>{
     const send=vi.fn<typeof fetch>(async()=>Response.json({items:calendars.items,nextPageToken:"repeat"}));
     await expect(listReadableCalendars("token",send)).rejects.toThrow();
     expect(snapshotInfo({revision:2,bundle:{calendar:old} as any,outcomes:{},calendarSync:{generation:"g",mapping,error:"failed"}},now)?.stale).toBe(true);
+  });
+  it("retains the imported identity after a known occurrence moves, including when invitation copies diverge", async () => {
+    const first = await fetchCalendarSnapshot("token", mapping, old, "America/Los_Angeles", now, provider());
+    const original = first.events.find(e => e.id === "old-known-id")!;
+    expect(original.providerKeys).toHaveLength(2);
+    const moved = {
+      ...timed, summary: "Study, moved",
+      start: { dateTime: "2027-03-14T12:00:00-07:00" },
+      end: { dateTime: "2027-03-14T13:00:00-07:00" },
+    };
+    const next = await fetchCalendarSnapshot("token", mapping, first, "America/Los_Angeles", now, provider(false, moved));
+    expect(next.events.find(e => e.id === "old-known-id")).toMatchObject({
+      title: moved.summary, start: "2027-03-14T19:00:00.000Z", ownerAction: true,
+    });
+    expect(next.events.find(e => e.title === "Study" && !e.ownerAction)?.id).not.toBe("old-known-id");
+  });
+  it("keeps distinct same-time events separate and never reuses an already bound ID by title", async () => {
+    const separate = { ...timed, id: "another-study", iCalUID: "another@fixture" };
+    const ambiguous = await fetchCalendarSnapshot("token", mapping, old, "America/Los_Angeles", now, provider(false, timed, [separate]));
+    expect(ambiguous.events.filter(e => e.title === "Study")).toHaveLength(2);
+    expect(ambiguous.events.find(e => e.id === "old-known-id")).toBeUndefined();
+    const bound = await fetchCalendarSnapshot("token", mapping, old, "America/Los_Angeles", now, provider());
+    const retained = await fetchCalendarSnapshot("token", mapping, bound, "America/Los_Angeles", now, provider(false, separate));
+    expect(retained.events.find(e => e.title === "Study" && e.ownerAction)?.id).not.toBe("old-known-id");
   });
 });

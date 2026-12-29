@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   Sheet,
   SheetContent,
@@ -38,7 +38,7 @@ import {
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { CosmicCalendarView } from "@/components/cosmic-calendar-view";
-import { useCosmicConsent, loadConsent, saveConsent } from "@/hooks/use-cosmic-consent";
+import { useCosmicConsent, type CosmicConsent } from "@/hooks/use-cosmic-consent";
 import { useAuth } from "@/hooks/use-auth";
 import { getMercuryRetrogradeWindows, isMercuryRetrogradeWindow } from "@shared/cosmic-ephemeris";
 import {
@@ -59,10 +59,20 @@ import { TTSButton } from "@/components/tts-button";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { loadBirthDataFor, saveBirthDataFor } from "@/lib/birth-data-storage";
 import { persistBirthData } from "@/lib/birth-data-sync";
-
-// ─── Storage keys ──────────────────────────────────────────────────────────────
-// Birth chart storage is owner-scoped and lives in lib/birth-data-storage.
-const NUMEROLOGY_KEY = "dw_cosmic_numerology";
+import {
+  hasLegacyNumerologyProfile,
+  loadNumerologyProfile,
+  recoverNumerologyProfile,
+  saveNumerologyProfile,
+  type NumerologyData,
+} from "@/lib/cosmic-profile-storage";
+import {
+  APPROXIMATE_CHART_NOTE,
+  APPROXIMATE_SIDEREAL_NOTE,
+  hasBirthTime,
+  hasChartAngleInputs,
+  missingChartAngleNote,
+} from "@shared/cosmic-chart-limits";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 type HouseSystem = "whole-sign" | "placidus";
@@ -74,16 +84,6 @@ interface BirthData {
   birthPlace: string;
   houseSystem: HouseSystem;
   zodiacSystem: ZodiacSystem;
-}
-
-interface NumerologyData {
-  fullName: string;
-  birthDate: string;
-}
-
-interface CosmicConsent {
-  useAstrologyInGuidance: boolean;
-  useNumerologyInGuidance: boolean;
 }
 
 interface PlanetPlacement {
@@ -155,9 +155,10 @@ function getSign(degree: number, system: ZodiacSystem): string {
 function calculatePlacements(
   birthDate: string,
   birthTime: string,
+  birthPlace: string,
   zodiacSystem: ZodiacSystem,
 ): PlanetPlacement[] {
-  const date = new Date(birthDate + "T" + (birthTime || "12:00"));
+  const date = new Date(birthDate + "T" + (hasBirthTime(birthTime) ? birthTime : "12:00"));
   const y = date.getFullYear();
   const dayOfYear = Math.floor(
     (date.getTime() - new Date(y, 0, 0).getTime()) / 86400000,
@@ -192,8 +193,9 @@ function calculatePlacements(
   return [
     makeEntry("Sun", sunDeg),
     makeEntry("Moon", moonDeg),
-    makeEntry("Ascendant", ascDeg),
-    makeEntry("Midheaven", mcDeg),
+    ...(hasChartAngleInputs(birthTime, birthPlace)
+      ? [makeEntry("Ascendant", ascDeg), makeEntry("Midheaven", mcDeg)]
+      : []),
     makeEntry("Mercury", mercuryDeg),
     makeEntry("Venus", venusDeg),
     makeEntry("Mars", marsDeg),
@@ -438,17 +440,6 @@ export function useBirthData(): [BirthData | null, BirthDataSetter] {
   return [birthData, setBirthData];
 }
 
-function loadNumerologyData(): NumerologyData | null {
-  try { return JSON.parse(localStorage.getItem(NUMEROLOGY_KEY) ?? "null"); } catch { return null; }
-}
-function saveNumerologyData(data: NumerologyData) {
-  try {
-    localStorage.setItem(NUMEROLOGY_KEY, JSON.stringify(data));
-  } catch {
-    // Storage may be unavailable
-  }
-}
-
 // ─── Sub-components ────────────────────────────────────────────────────────────
 
 // Types matching the /api/cosmic/* response shapes
@@ -475,15 +466,22 @@ interface CosmicTodaySnapshot {
 }
 
 export function CalendarTab() {
+  const { user, isLoading: authLoading } = useAuth();
   const { data: todayData, isLoading: todayLoading } = useQuery<CosmicTodaySnapshot>({
-    queryKey: ["/api/cosmic/today"],
+    queryKey: ["/api/cosmic/today", user?.id ?? null],
+    enabled: !authLoading,
+    queryFn: async ({ signal }) => {
+      const response = await fetch("/api/cosmic/today", { credentials: "include", signal });
+      if (!response.ok) throw new Error("Could not load the sky snapshot.");
+      return response.json();
+    },
     staleTime: 30 * 60 * 1000,
   });
 
   return (
     <div className="space-y-4">
       {/* Today snapshot card */}
-      {todayLoading ? (
+      {authLoading || todayLoading ? (
         <Skeleton className="h-20 w-full rounded-xl" />
       ) : todayData ? (
         <Card className="bg-primary/5 border-primary/20">
@@ -491,6 +489,7 @@ export function CalendarTab() {
             <span className="text-2xl" aria-hidden="true">{todayData.moonPhaseEmoji}</span>
             <div className="flex-1">
               <p className="font-semibold text-sm" data-testid="text-today-phase">{todayData.moonPhase} in {todayData.moonSign}</p>
+              <p className="text-xs text-muted-foreground">Estimated sky snapshot</p>
               <p className="text-xs text-muted-foreground mt-0.5">{MOON_PHASE_GUIDANCE[todayData.moonPhase] ?? ""}</p>
               {todayData.hasChart && todayData.personalReading ? (
                 <p className="text-xs text-foreground mt-1" data-testid="text-personal-reading">
@@ -507,7 +506,7 @@ export function CalendarTab() {
           <CardContent className="p-4 flex items-start gap-3">
             <span className="text-2xl" aria-hidden="true">{MOON_PHASE_EMOJI[getCurrentMoonPhase()]}</span>
             <div>
-              <p className="font-semibold text-sm">{getCurrentMoonPhase()}</p>
+              <p className="font-semibold text-sm">Estimated moon phase: {getCurrentMoonPhase()}</p>
               <p className="text-xs text-muted-foreground mt-0.5">{MOON_PHASE_GUIDANCE[getCurrentMoonPhase()]}</p>
             </div>
           </CardContent>
@@ -525,10 +524,12 @@ export function CalendarTab() {
 function InsightsTab({
   birthData,
   numerologyData,
+  consent,
   onViewNumerologyProfile,
 }: {
   birthData: BirthData | null;
   numerologyData: NumerologyData | null;
+  consent: CosmicConsent;
   onViewNumerologyProfile?: () => void;
 }) {
   const moonPhase = getCurrentMoonPhase();
@@ -549,7 +550,6 @@ function InsightsTab({
   const personalMonth = numerologyData?.birthDate ? calcPersonalMonth(numerologyData.birthDate) : null;
   const personalDay = numerologyData?.birthDate ? calcPersonalDay(numerologyData.birthDate) : null;
 
-  const { consent } = useCosmicConsent();
   const astrologyConsent = consent?.useAstrologyInGuidance ?? false;
   const numerologyConsent = consent?.useNumerologyInGuidance ?? false;
   const activationAlerts = getCurrentActivationAlerts(moonPhase, astrologyConsent);
@@ -561,7 +561,7 @@ function InsightsTab({
       const contextParts: string[] = [];
       if (astrologyConsent && sunSign) contextParts.push(`Sun sign: ${sunSign}`);
       // Moon phase is publicly observable — not personal birth data, no consent required
-      contextParts.push(`Moon phase: ${moonPhase}`);
+      contextParts.push(`Estimated moon phase: ${moonPhase}`);
       if (numerologyConsent && lifePath !== null) contextParts.push(`Life Path number: ${lifePath}`);
       if (numerologyConsent && personalYear !== null) contextParts.push(`Personal Year: ${personalYear}`);
       if (numerologyConsent && personalMonth !== null) contextParts.push(`Personal Month: ${personalMonth}`);
@@ -618,10 +618,10 @@ Max 90 words. Do not create goals, habits, schedule blocks, or logs.`;
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-sm flex items-center gap-2">
               <Moon className="h-4 w-4 text-blue-400" />
-              Moon Energy Today
+              Estimated Moon Phase
             </CardTitle>
             <TTSButton
-              text={`${moonPhase} moon. ${MOON_PHASE_GUIDANCE[moonPhase]}`}
+              text={`Estimated moon phase: ${moonPhase}. ${MOON_PHASE_GUIDANCE[moonPhase]}`}
               alwaysShow
               size="sm"
               variant="ghost"
@@ -893,12 +893,13 @@ function AstrologyProfileTab({
   };
 
   const placements = birthData
-    ? calculatePlacements(birthData.birthDate, birthData.birthTime, birthData.zodiacSystem)
+    ? calculatePlacements(birthData.birthDate, birthData.birthTime, birthData.birthPlace, birthData.zodiacSystem)
     : null;
 
   const sunSign = placements?.find(p => p.planet === "Sun")?.sign ?? null;
   const moonSign = placements?.find(p => p.planet === "Moon")?.sign ?? null;
   const ascSign = placements?.find(p => p.planet === "Ascendant")?.sign ?? null;
+  const missingInputs = birthData ? missingChartAngleNote(birthData.birthTime, birthData.birthPlace) : null;
 
   if (editing || !birthData) {
     return (
@@ -922,7 +923,7 @@ function AstrologyProfileTab({
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="cosmic-birth-time">Birth Time <span className="text-muted-foreground text-xs">(optional)</span></Label>
+              <Label htmlFor="cosmic-birth-time">Birth Time <span className="text-muted-foreground text-xs">(leave blank if unknown)</span></Label>
               <Input
                 id="cosmic-birth-time"
                 type="time"
@@ -931,7 +932,7 @@ function AstrologyProfileTab({
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="cosmic-birth-place">Birth Place <span className="text-muted-foreground text-xs">(optional)</span></Label>
+              <Label htmlFor="cosmic-birth-place">Birth Place <span className="text-muted-foreground text-xs">(leave blank if unknown)</span></Label>
               <Input
                 id="cosmic-birth-place"
                 type="text"
@@ -1032,7 +1033,7 @@ function AstrologyProfileTab({
           <p className="text-xs text-muted-foreground pt-1">
             {birthData.zodiacSystem === "tropical" ? "Western/Tropical" : "Vedic/Sidereal"} ·{" "}
             <span className="inline-flex items-center gap-1">
-              {birthData.houseSystem === "whole-sign" ? "Whole Sign" : "Placidus"} houses
+              House preference: {birthData.houseSystem === "whole-sign" ? "Whole Sign" : "Placidus"}
               <button
                 type="button"
                 onClick={() => handleHouseSystemToggle(birthData.houseSystem === "whole-sign" ? "placidus" : "whole-sign")}
@@ -1042,8 +1043,10 @@ function AstrologyProfileTab({
                 Switch to {birthData.houseSystem === "whole-sign" ? "Placidus" : "Whole Sign"}
               </button>
             </span>
-            {birthData.birthTime ? "" : " · Birth time not set (some placements are approximate)"}
           </p>
+          <p className="text-xs text-muted-foreground">{APPROXIMATE_CHART_NOTE}</p>
+          {birthData.zodiacSystem === "sidereal" && <p className="text-xs text-muted-foreground">{APPROXIMATE_SIDEREAL_NOTE}</p>}
+          {missingInputs && <p className="text-xs text-muted-foreground">{missingInputs}</p>}
         </CardHeader>
       </Card>
 
@@ -1207,14 +1210,20 @@ function NatalChartWheel({ placements }: { placements: PlanetPlacement[] }) {
 function NumerologyProfileTab({
   onViewInsights,
   sharedBirthDate,
+  ownerId,
+  numData,
+  onSave,
 }: {
   onViewInsights?: () => void;
   sharedBirthDate?: string;
+  ownerId: string | null;
+  numData: NumerologyData | null;
+  onSave: (data: NumerologyData) => void;
 }) {
-  const [numData, setNumData] = useState<NumerologyData | null>(loadNumerologyData);
   const [editing, setEditing] = useState(!numData);
   const [fullName, setFullName] = useState(numData?.fullName ?? "");
   const [birthDate, setBirthDate] = useState(numData?.birthDate ?? sharedBirthDate ?? "");
+  const [error, setError] = useState<string | null>(null);
 
   // Prefill birth date from the shared cosmic birth data so users don't type it
   // twice — only when the numerology profile doesn't already have one.
@@ -1224,12 +1233,24 @@ function NumerologyProfileTab({
     }
   }, [sharedBirthDate, numData?.birthDate, birthDate]);
 
-  const handleSave = () => {
+  const handleSave = (recover = false) => {
     if (!birthDate) return;
-    const data: NumerologyData = { fullName, birthDate };
-    saveNumerologyData(data);
-    setNumData(data);
-    setEditing(false);
+    const data: NumerologyData = { fullName: fullName.trim(), birthDate };
+    setError(null);
+    try {
+      if (recover) {
+        if (!recoverNumerologyProfile(ownerId, data)) {
+          setError("These details did not match the earlier profile. You can still save them as a new profile.");
+          return;
+        }
+      } else {
+        saveNumerologyProfile(ownerId, data);
+      }
+      onSave(data);
+      setEditing(false);
+    } catch {
+      setError("Could not save this profile on your device. Check that browser storage is available and try again.");
+    }
   };
 
   if (editing || !numData) {
@@ -1264,13 +1285,24 @@ function NumerologyProfileTab({
               />
             </div>
             <div className="flex gap-2 pt-2">
-              <Button onClick={handleSave} disabled={!birthDate} data-testid="button-save-numerology">
+              <Button onClick={() => handleSave()} disabled={!birthDate} data-testid="button-save-numerology">
                 Save Profile
               </Button>
               {numData && (
                 <Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
               )}
             </div>
+            {!numData && hasLegacyNumerologyProfile() && (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  An earlier profile was saved on this device. To recover yours, enter the same birth date and birth name. Leave the name blank if you saved it without one.
+                </p>
+                <Button variant="outline" onClick={() => handleSave(true)} disabled={!birthDate}>
+                  Recover earlier profile
+                </Button>
+              </div>
+            )}
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           </CardContent>
         </Card>
       </div>
@@ -1464,58 +1496,16 @@ function NumerologyProfileTab({
 }
 
 // ─── Consent section ───────────────────────────────────────────────────────────
-function ConsentSection() {
-  const { isAuthenticated } = useAuth();
-  const queryClient = useQueryClient();
-
-  // For authenticated users, fetch consent from the server
-  const { data: serverConsent } = useQuery<CosmicConsent>({
-    queryKey: ["/api/cosmic/consent"],
-    enabled: isAuthenticated,
-    staleTime: 60 * 1000,
-    queryFn: async () => {
-      const res = await fetch("/api/cosmic/consent", { credentials: "include" });
-      if (!res.ok) return loadConsent();
-      return res.json() as Promise<CosmicConsent>;
-    },
-  });
-
-  // Local state seeded from server (auth) or localStorage (guest)
-  const [consent, setConsent] = useState<CosmicConsent>(loadConsent);
-
-  // Sync local state and localStorage when server data loads
-  useEffect(() => {
-    if (serverConsent) {
-      setConsent(serverConsent);
-      // Keep localStorage aligned with server as offline/guest fallback
-      saveConsent(serverConsent);
-    }
-  }, [serverConsent]);
-
-  const serverMutation = useMutation({
-    mutationFn: async (next: CosmicConsent) => {
-      const res = await fetch("/api/cosmic/consent", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(next),
-      });
-      if (!res.ok) throw new Error("Failed to save consent");
-      return res.json() as Promise<CosmicConsent>;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/cosmic/consent"] });
-    },
-  });
-
-  const update = (key: keyof CosmicConsent, val: boolean) => {
-    const next = { ...consent, [key]: val };
-    setConsent(next);
-    // Always keep localStorage in sync as guest/offline fallback
-    saveConsent(next);
-    if (isAuthenticated) {
-      serverMutation.mutate(next);
-    }
+function ConsentSection({
+  consent,
+  update,
+  disabled,
+  unavailable,
+}: ReturnType<typeof useCosmicConsent>) {
+  const [saveError, setSaveError] = useState(false);
+  const changeConsent = (key: keyof CosmicConsent, value: boolean) => {
+    setSaveError(false);
+    void update(key, value).catch(() => setSaveError(true));
   };
 
   return (
@@ -1534,7 +1524,8 @@ function ConsentSection() {
           </div>
           <Switch
             checked={consent.useAstrologyInGuidance}
-            onCheckedChange={v => update("useAstrologyInGuidance", v)}
+            disabled={disabled}
+            onCheckedChange={v => changeConsent("useAstrologyInGuidance", v)}
             aria-label="Use cosmic insights in guidance"
           />
         </div>
@@ -1545,10 +1536,13 @@ function ConsentSection() {
           </div>
           <Switch
             checked={consent.useNumerologyInGuidance}
-            onCheckedChange={v => update("useNumerologyInGuidance", v)}
+            disabled={disabled}
+            onCheckedChange={v => changeConsent("useNumerologyInGuidance", v)}
             aria-label="Use numerology in guidance"
           />
         </div>
+        {unavailable && <p role="status" className="text-xs text-muted-foreground">Guidance preferences are unavailable. Reload to try again.</p>}
+        {saveError && <p role="alert" className="text-xs text-destructive">Could not save your guidance preference. Try again.</p>}
       </CardContent>
     </Card>
   );
@@ -1625,7 +1619,7 @@ function buildReadingPrompt(
 
   // Build allowed context parts
   const cosmic: string[] = [];
-  cosmic.push(`Current moon phase: ${moonPhase}`);
+  cosmic.push(`Estimated moon phase: ${moonPhase}`);
   if (consent.useAstrologyInGuidance && sunSign) cosmic.push(`Sun sign: ${sunSign}`);
   if (consent.useNumerologyInGuidance && lifePath !== null) cosmic.push(`Life Path: ${lifePath}`);
   if (consent.useNumerologyInGuidance && personalYear !== null) cosmic.push(`Personal Year: ${personalYear}`);
@@ -1639,7 +1633,7 @@ function buildReadingPrompt(
   const frames: Record<ReadingTimeframe, string> = {
     today: `${style} Context: ${ctx}. Give a personal reading for TODAY using this flow: Check the meter -> Read the circuit -> Flip the current -> Ground the wire.`,
     month: `${style} Context: ${ctx}. Give a reading for ${monthName} ${year}. Describe the strongest current this month and how to route it through the right zone.`,
-    year: `${style} Context: ${ctx}. Give a reading for Personal Year ${personalYear ?? "(unknown)"}. Describe the main circuit upgrade and one friction point to watch.`,
+    year: `${style} Context: ${ctx}. Give a yearly reflection. Describe the main circuit upgrade and one friction point to watch.`,
     moon: `${style} Context: ${ctx}. Give a deep reading for the ${moonPhase} phase and how it affects current flow across decisions and communication.`,
     lifePhase: `${style} Context: ${ctx}. Speak to where this person is in their larger life circuit. Name gifts, friction, and one grounded move.`,
     lifePattern: `${style} Context: ${ctx}. Describe this person's core circuit patterns: reliable current, variable current, and where static repeats.`,
@@ -1651,9 +1645,11 @@ function buildReadingPrompt(
 function ReadingsTab({
   birthData,
   numerologyData,
+  consent,
 }: {
   birthData: BirthData | null;
   numerologyData: NumerologyData | null;
+  consent: CosmicConsent;
 }) {
   const [activeFrame, setActiveFrame] = useState<ReadingTimeframe>("today");
   const [readings, setReadings] = useState<Partial<Record<ReadingTimeframe, string>>>({});
@@ -1661,8 +1657,6 @@ function ReadingsTab({
   const [error, setError] = useState<string | null>(null);
   const [correspondenceText, setCorrespondenceText] = useState<string | null>(null);
   const [correspondenceLoading, setCorrespondenceLoading] = useState(false);
-
-  const { consent } = useCosmicConsent();
 
   const hasCosmicData = !!(birthData?.birthDate || numerologyData?.birthDate);
 
@@ -1672,10 +1666,7 @@ function ReadingsTab({
       setLoading(true);
       setError(null);
       try {
-        const prompt = buildReadingPrompt(frame, birthData, numerologyData, consent ?? {
-          useAstrologyInGuidance: false,
-          useNumerologyInGuidance: false,
-        });
+        const prompt = buildReadingPrompt(frame, birthData, numerologyData, consent);
         const response = await apiRequest("POST", "/api/chat/smart", {
           message: prompt,
           conversationHistory: [],
@@ -1708,7 +1699,7 @@ function ReadingsTab({
         return getSign(((doy / 365.25) * 360 + 280) % 360, birthData.zodiacSystem);
       })();
       const cosmicCtx = [
-        `Moon phase: ${moonPhase}`,
+        `Estimated moon phase: ${moonPhase}`,
         sunSign && consent?.useAstrologyInGuidance ? `Sun sign: ${sunSign}` : null,
         personalDay !== null && consent?.useNumerologyInGuidance ? `Personal Day: ${personalDay}` : null,
       ].filter(Boolean).join(" | ");
@@ -2054,7 +2045,7 @@ function BirthDetailsQuickAdd({ setBirthData }: { setBirthData: BirthDataSetter 
               Add your birth details
             </SheetTitle>
             <SheetDescription>
-              Only your birth date is required. Add more for more precise readings.
+              Only your birth date is required. Enter a known time and place to include approximate birth angles.
             </SheetDescription>
           </SheetHeader>
 
@@ -2074,7 +2065,7 @@ function BirthDetailsQuickAdd({ setBirthData }: { setBirthData: BirthDataSetter 
             </div>
             <div className="space-y-2">
               <Label htmlFor="quick-birth-time">
-                Birth Time <span className="text-muted-foreground text-xs">(optional — more precise readings)</span>
+                Birth Time <span className="text-muted-foreground text-xs">(leave blank if unknown)</span>
               </Label>
               <Input
                 id="quick-birth-time"
@@ -2086,7 +2077,7 @@ function BirthDetailsQuickAdd({ setBirthData }: { setBirthData: BirthDataSetter 
             </div>
             <div className="space-y-2">
               <Label htmlFor="quick-birth-place">
-                Birth Place <span className="text-muted-foreground text-xs">(optional)</span>
+                Birth Place <span className="text-muted-foreground text-xs">(leave blank if unknown)</span>
               </Label>
               <Input
                 id="quick-birth-place"
@@ -2123,6 +2114,9 @@ function BirthDetailsQuickAdd({ setBirthData }: { setBirthData: BirthDataSetter 
 // ─── Main page ─────────────────────────────────────────────────────────────────
 export default function CosmicHubPage() {
   usePageMeta("Cosmic Hub", "Explore astrology, numerology, and cosmic cycles all in one place.");
+  const { user, isLoading: authLoading } = useAuth();
+  const guidance = useCosmicConsent();
+  const ownerId = user?.id ?? null;
   const searchString = useSearch();
   const params = new URLSearchParams(searchString);
   const tabParam = params.get("tab");
@@ -2141,7 +2135,14 @@ export default function CosmicHubPage() {
   }, [searchString]);
 
   const [birthData, setBirthData] = useBirthData();
-  const numerologyData = loadNumerologyData();
+  const storedNumerology = useMemo(
+    () => authLoading ? null : loadNumerologyProfile(ownerId),
+    [authLoading, ownerId],
+  );
+  const [savedNumerology, setSavedNumerology] = useState<{ ownerId: string | null; data: NumerologyData } | null>(null);
+  const numerologyData = !authLoading && savedNumerology?.ownerId === ownerId
+    ? savedNumerology.data
+    : storedNumerology;
 
   return (
     <div className="flex flex-col min-h-full bg-background">
@@ -2150,18 +2151,18 @@ export default function CosmicHubPage() {
       <ScrollArea className="flex-1">
         <main className="p-4 max-w-2xl mx-auto pb-10 space-y-4">
           {/* Prominent entry point — visible on all tabs until birth details exist */}
-          {!birthData && <BirthDetailsQuickAdd setBirthData={setBirthData} />}
+          {!authLoading && !birthData && <BirthDetailsQuickAdd key={ownerId ?? "guest"} setBirthData={setBirthData} />}
 
           <Card className="bg-primary/5 border-primary/20">
             <CardContent className="p-4 flex items-start gap-3">
               <Lightbulb className="h-5 w-5 text-primary mt-0.5 shrink-0" />
               <p className="text-xs text-muted-foreground">
-                Cosmic tools are optional lenses for self-reflection — not predictions. Use what resonates, leave the rest.
+                Cosmic offers optional prompts for reflection. Readings are interpretive, and charts and sky snapshots use estimates.
               </p>
             </CardContent>
           </Card>
 
-          <Tabs value={activeTab} onValueChange={v => setActiveTab(v as TabId)}>
+          <Tabs key={authLoading ? "loading" : ownerId === null ? "guest" : `account:${ownerId}`} value={activeTab} onValueChange={v => setActiveTab(v as TabId)}>
             <TabsList className="w-full grid grid-cols-4 h-auto p-1">
               <TabsTrigger value="calendar" className="flex flex-col gap-0.5 py-2" data-testid="tab-cosmic-calendar">
                 <Calendar className="h-4 w-4" />
@@ -2186,25 +2187,32 @@ export default function CosmicHubPage() {
             </TabsContent>
 
             <TabsContent value="readings" className="mt-4">
-              <ReadingsTab birthData={birthData} numerologyData={numerologyData} />
+              <ReadingsTab birthData={birthData} numerologyData={numerologyData} consent={guidance.consent} />
             </TabsContent>
 
             <TabsContent value="astrology" className="mt-4 space-y-4">
               <InsightsTab
                 birthData={birthData}
                 numerologyData={numerologyData}
+                consent={guidance.consent}
                 onViewNumerologyProfile={() => setActiveTab("numerology")}
               />
-              <AstrologyProfileTab birthData={birthData} setBirthData={setBirthData} />
-              <ConsentSection />
+              {!authLoading && <AstrologyProfileTab birthData={birthData} setBirthData={setBirthData} />}
+              <ConsentSection {...guidance} />
             </TabsContent>
 
             <TabsContent value="numerology" className="mt-4 space-y-4">
-              <NumerologyProfileTab
-                onViewInsights={() => setActiveTab("readings")}
-                sharedBirthDate={birthData?.birthDate}
-              />
-              <ConsentSection />
+              {!authLoading && (
+                <NumerologyProfileTab
+                  key={ownerId === null ? "guest" : `account:${ownerId}`}
+                  ownerId={ownerId}
+                  numData={numerologyData}
+                  onSave={data => setSavedNumerology({ ownerId, data })}
+                  onViewInsights={() => setActiveTab("readings")}
+                  sharedBirthDate={birthData?.birthDate}
+                />
+              )}
+              <ConsentSection {...guidance} />
             </TabsContent>
           </Tabs>
         </main>

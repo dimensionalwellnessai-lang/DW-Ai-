@@ -1,6 +1,7 @@
 import { prepareChatSupport } from "../lib/chat-preflight";
 import { limitedSupportReply } from "../lib/support-chat";
 import { passiveSupport, permitsTool } from "@shared/support-modes";
+import { resolveCosmicGuidanceConsent } from "@shared/cosmic-guidance";
 import { handleExecutionMessage } from "../lib/execution-chat";
 /**
  * Express handlers for /api/chat and /api/chat/smart.
@@ -346,20 +347,12 @@ export async function smartChatHandler(req: Request, res: Response) {
       : message;
 
     const snapshot = userId ? await getUserContextSnapshot(userId) : null;
+    const guidanceConsent = resolveCosmicGuidanceConsent(snapshot?.spirit.cosmicConsent, cosmicConsent);
     const companion = userId
       ? await buildCompanionContext(userId, {
-          useAstrologyInGuidance: cosmicConsent && typeof cosmicConsent === "object"
-            ? Boolean(cosmicConsent.useAstrologyInGuidance)
-            : snapshot!.spirit.cosmicConsent.useAstrologyInGuidance,
+          useAstrologyInGuidance: guidanceConsent.useAstrologyInGuidance,
         })
       : null;
-    const requestedCosmicConsent =
-      cosmicConsent && typeof cosmicConsent === "object"
-        ? {
-            useAstrologyInGuidance: Boolean(cosmicConsent.useAstrologyInGuidance),
-            useNumerologyInGuidance: Boolean(cosmicConsent.useNumerologyInGuidance),
-          }
-        : undefined;
     const userContext = snapshot
       ? {
           ...toUserLifeContext(snapshot, {
@@ -369,17 +362,14 @@ export async function smartChatHandler(req: Request, res: Response) {
           }),
           companionContextPrompt: companionContextPromptBlock(companion!),
           profile: clientProfile || null,
-          cosmicConsent: requestedCosmicConsent ?? snapshot.spirit.cosmicConsent,
+          cosmicConsent: guidanceConsent,
         }
       : {
           category: typeof context === "string" ? context : undefined,
           energyContext: energyContext || undefined,
           lifeSystem: lifeSystemContext || undefined,
           profile: clientProfile || null,
-          cosmicConsent: requestedCosmicConsent ?? {
-            useAstrologyInGuidance: false,
-            useNumerologyInGuidance: false,
-          },
+          cosmicConsent: guidanceConsent,
         };
 
     // Strip any non-standard roles (e.g. 'insight') that OpenAI rejects
