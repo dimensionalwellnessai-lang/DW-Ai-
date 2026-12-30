@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Move } from "@shared/guided-workout";
 import { supportsPose } from "@/lib/local-pose";
+import { cameraLabels, useWorkoutCamera } from "@/hooks/use-workout-camera";
 
 const LocalPoseCoach = lazy(() => import("./local-pose-coach"));
 type Recognition = {
@@ -28,57 +29,27 @@ export function LocalControls({
 }) {
   const [listen, L] = useState(false),
     [read, R] = useState(false),
-    [mirror, M] = useState(false),
     [error, E] = useState("");
   const [coachedMove, setCoachedMove] = useState<Move>();
   const coaching = supportsPose(move) && coachedMove === move;
   const video = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    if (!mirror) setCoachedMove(undefined);
-  }, [mirror]);
-  useEffect(() => setCoachedMove(undefined), [move]);
+  const camera = useWorkoutCamera(video);
+  useEffect(() => setCoachedMove(undefined), [move, camera.facing]);
   const handler = useRef(onCommand);
   handler.current = onCommand;
   useEffect(() => {
-    const hide = () => {
-      if (document.hidden) {
-        L(false);
-        R(false);
-        M(false);
-      }
+    const stop = () => {
+      L(false);
+      R(false);
     };
+    const hide = () => { if (document.hidden) stop(); };
     document.addEventListener("visibilitychange", hide);
-    return () => document.removeEventListener("visibilitychange", hide);
-  }, []);
-  useEffect(() => {
-    if (!mirror) return;
-    let closed = false,
-      stream: MediaStream | undefined;
-    async function preview() {
-      try {
-        const s = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user" },
-          audio: false,
-        });
-        if (closed || !video.current) {
-          s.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        stream = s;
-        video.current.srcObject = s;
-      } catch {
-        if (!closed) {
-          M(false);
-          E("Camera unavailable. You can continue without it.");
-        }
-      }
-    }
-    void preview();
+    window.addEventListener("pagehide", stop);
     return () => {
-      closed = true;
-      stream?.getTracks().forEach((t) => t.stop());
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", stop);
     };
-  }, [mirror]);
+  }, []);
   useEffect(() => {
     if (!read) return;
     const synth = window.speechSynthesis;
@@ -146,6 +117,7 @@ export function LocalControls({
         <Button
           size="sm"
           variant="outline"
+          className="min-h-11"
           aria-pressed={read}
           onClick={() => {
             E("");
@@ -157,6 +129,7 @@ export function LocalControls({
         <Button
           size="sm"
           variant="outline"
+          className="min-h-11"
           aria-pressed={listen}
           onClick={() => {
             E("");
@@ -166,33 +139,57 @@ export function LocalControls({
           {listen ? "Stop listening" : "Enable voice commands"}
         </Button>
         <Button
+          type="button"
           size="sm"
           variant="outline"
-          aria-pressed={mirror}
+          className="min-h-11"
+          aria-pressed={camera.requested}
           onClick={() => {
-            E("");
-            M(!mirror);
+            if (camera.requested) camera.closeCamera();
+            else camera.openCamera();
           }}
         >
-          {mirror ? "Close camera" : "Open camera mirror"}
+          {camera.requested ? "Close camera" : "Open camera mirror"}
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
         Device support varies. Say “DW, pause” or “DW, done.” Audio and video stay on this device.
       </p>
-      {mirror && (
-        <video
-          aria-label="Local mirror"
-          className="rounded-lg max-h-48 mx-auto -scale-x-100"
-          autoPlay
-          playsInline
-          muted
-          ref={video}
-        />
+      {camera.message && <p role="status" className="text-sm">{camera.message}</p>}
+      {camera.requested && (
+        <div className="space-y-2 rounded-lg border p-2">
+          <video
+            aria-label="Local mirror"
+            className={`aspect-[4/3] max-h-[45dvh] w-full rounded-md bg-black object-contain ${camera.facing === "user" ? "-scale-x-100" : ""}`}
+            autoPlay
+            playsInline
+            muted
+            ref={video}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {camera.facing ? (
+              <p className="text-sm text-muted-foreground">{cameraLabels[camera.facing]}</p>
+            ) : (
+              <p role="status" className="text-sm text-muted-foreground">Opening camera…</p>
+            )}
+            {camera.canSwitch && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-11"
+                aria-disabled={!camera.facing}
+                onClick={camera.switchCamera}
+              >
+                {camera.switchFrom === "user" ? "Switch to rear camera" : "Switch to front camera"}
+              </Button>
+            )}
+          </div>
+        </div>
       )}
-      {mirror && supportsPose(move) && (
+      {camera.facing && supportsPose(move) && (
         <>
-          <Button size="sm" variant="outline" aria-pressed={coaching} onClick={() => setCoachedMove(coaching ? undefined : move)}>
+          <Button size="sm" variant="outline" className="min-h-11" aria-pressed={coaching} onClick={() => setCoachedMove(coaching ? undefined : move)}>
             {coaching ? "Turn off camera coach" : "Use camera coach for this move"}
           </Button>
           <p className="text-xs text-muted-foreground">

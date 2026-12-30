@@ -11,6 +11,9 @@ import {
 import type { CalendarEvent, CalendarEventTask } from "@shared/schema";
 import { PageHeader } from "@/components/page-header";
 import { CalendarViewNav } from "@/components/calendar-view-nav";
+import { CalendarEventComposer } from "@/components/calendar-event-composer";
+import { createCalendarEvent, calendarQueryKey } from "@/lib/calendar-records";
+import { queryClient } from "@/lib/queryClient";
 import { CalendarTogetherButton } from "@/components/calendar-together-button";
 import { calendarActivityHref } from "@/lib/calendar-activity";
 import { usePageMeta } from "@/hooks/use-page-meta";
@@ -174,7 +177,7 @@ function WeekView({
 }
 
 // ─── Day View ────────────────────────────────────────────────────────────────
-function DayView({ currentDate, events }: { currentDate: Date; events: CalendarEvent[] }) {
+function DayView({ currentDate, events, onEvent }: { currentDate: Date; events: CalendarEvent[]; onEvent: (event: CalendarEvent) => void }) {
   const dayEvents = events
     .filter(e => isSameDay(new Date(e.startTime), currentDate))
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
@@ -208,7 +211,7 @@ function DayView({ currentDate, events }: { currentDate: Date; events: CalendarE
                 const Icon = cfg.icon;
                 const dim = evt.dimensionTags?.[0];
                 return (
-                  <div key={evt.id} className={`${cfg.pill} rounded-lg px-3 py-2 flex items-start gap-2`}>
+                  <button type="button" key={evt.id} onClick={() => onEvent(evt)} className={`${cfg.pill} w-full text-left rounded-lg px-3 py-2 flex items-start gap-2`}>
                     <Icon className="w-3.5 h-3.5 mt-0.5 shrink-0 opacity-70" />
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-semibold truncate">{evt.title}</p>
@@ -221,7 +224,7 @@ function DayView({ currentDate, events }: { currentDate: Date; events: CalendarE
                         {dim}
                       </Badge>
                     )}
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -234,13 +237,9 @@ function DayView({ currentDate, events }: { currentDate: Date; events: CalendarE
 
 // ─── Event Tasks (loaded lazily when an event is expanded) ───────────────────
 function EventTasksSection({ eventId }: { eventId: string }) {
-  const { data: tasks = [], isLoading } = useQuery<CalendarEventTask[]>({
+  const { data: tasks = [], isLoading, isError, refetch } = useQuery<CalendarEventTask[]>({
     queryKey: ["/api/calendar", eventId, "tasks"],
-    queryFn: async () => {
-      const res = await fetch(`/api/calendar/${eventId}/tasks`, { credentials: "include" });
-      if (!res.ok) return [];
-      return res.json();
-    },
+    queryFn: async () => (await apiRequest("GET", `/api/calendar/${eventId}/tasks`)).json(),
   });
 
   if (isLoading) {
@@ -251,6 +250,7 @@ function EventTasksSection({ eventId }: { eventId: string }) {
       </div>
     );
   }
+  if (isError) return <p role="status" className="text-xs">Couldn’t load tasks. <button type="button" className="underline" onClick={() => void refetch()}>Retry</button></p>;
   if (tasks.length === 0) {
     return <p className="text-xs opacity-50 py-2">No steps recorded for this block.</p>;
   }
@@ -273,9 +273,9 @@ function EventTasksSection({ eventId }: { eventId: string }) {
 
 // ─── Day Sheet ───────────────────────────────────────────────────────────────
 function DaySheet({
-  date, events, navigate, onClose,
-}: { date: Date; events: CalendarEvent[]; navigate: (path: string) => void; onClose: () => void }) {
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  date, events, navigate, onClose, onEdit, initialEventId,
+}: { date: Date; events: CalendarEvent[]; navigate: (path: string) => void; onClose: () => void; onEdit: (event: CalendarEvent) => void; initialEventId: string | null }) {
+  const [expandedId, setExpandedId] = useState<string | null>(initialEventId);
 
   return (
     <>
@@ -317,6 +317,7 @@ function DaySheet({
                 {/* Tap row — toggles expanded steps */}
                 <button
                   className="w-full text-left px-4 py-3 flex items-start gap-3"
+                  aria-expanded={isExpanded}
                   onClick={() => setExpandedId(isExpanded ? null : String(evt.id))}
                 >
                   <div className="mt-0.5 shrink-0">
@@ -346,6 +347,7 @@ function DaySheet({
                   <div className="px-4 pb-3 border-t border-black/[0.06] dark:border-white/[0.06]">
                     <EventTasksSection eventId={String(evt.id)} />
                     <CalendarTogetherButton event={evt} onOpen={onClose} />
+                    <Button variant="ghost" size="sm" onClick={() => onEdit(evt)}>Edit event</Button>
                     {activityHref && (
                       <button
                         className="mt-3 flex items-center gap-1 text-xs font-medium opacity-60 hover:opacity-100 transition-opacity"
@@ -380,6 +382,8 @@ export default function CalendarMonthPage() {
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [subscribeOpen, setSubscribeOpen] = useState(false);
+  const [composer, setComposer] = useState<{ date: Date; event?: CalendarEvent } | null>(null);
+  const [initialEventId, setInitialEventId] = useState<string | null>(null);
 
   const subscription = useQuery<{ url: string }>({
     queryKey: ["/api/calendar/ical-token", user?.id],
@@ -405,7 +409,15 @@ export default function CalendarMonthPage() {
     }
   }, []);
 
-  const { data: events = [] } = useQuery<CalendarEvent[]>({ queryKey: ["/api/calendar"] });
+  const { data: events = [], isLoading, isError, refetch } = useQuery<CalendarEvent[]>({ queryKey: calendarQueryKey });
+  const showSavedEvent = (event: CalendarEvent) => {
+    const date = new Date(event.startTime);
+    setComposer(null);
+    setCurrentDate(date);
+    setSelectedDate(date);
+    setInitialEventId(event.id);
+    setSheetOpen(true);
+  };
 
   const getEventsForDay = (day: Date) =>
     events
@@ -414,6 +426,7 @@ export default function CalendarMonthPage() {
 
   const handleDayClick = (day: Date) => {
     if (view === "day") return;
+    setInitialEventId(null);
     setSelectedDate(day);
     setSheetOpen(true);
   };
@@ -453,8 +466,9 @@ export default function CalendarMonthPage() {
             <Button
               size="icon"
               variant="ghost"
-              onClick={() => navigate("/calendar/manage")}
-              data-testid="button-manage-calendar"
+              onClick={() => setComposer({ date: selectedDate ?? (view === "month" && isSameMonth(currentDate, new Date()) ? new Date() : currentDate) })}
+              data-testid="button-add-event"
+              aria-label="Add event"
             >
               <Plus className="w-5 h-5" />
             </Button>
@@ -593,25 +607,49 @@ export default function CalendarMonthPage() {
       {/* Calendar body */}
       <ScrollArea className="flex-1">
         <div className="px-3 py-3">
-          {view === "month" && (
+          {isLoading && <p role="status" className="p-3 text-sm text-muted-foreground">Loading Calendar…</p>}
+          {isError && <div role="alert" className="flex items-center justify-between gap-2 p-3 text-sm">Calendar couldn’t refresh.<Button variant="outline" size="sm" onClick={() => void refetch()}>Retry</Button></div>}
+          {!isLoading && (!isError || events.length > 0) && view === "month" && (
             <MonthView currentDate={currentDate} events={events} onDayClick={handleDayClick} />
           )}
           {view === "week" && (
             <WeekView currentDate={currentDate} events={events} onDayClick={handleDayClick} />
           )}
           {view === "day" && (
-            <DayView currentDate={currentDate} events={events} />
+            <DayView currentDate={currentDate} events={events} onEvent={showSavedEvent} />
           )}
         </div>
       </ScrollArea>
+
+      <Link href="/calendar/manage" className="mx-4 mb-2 self-start text-sm underline">Calendar tools and imports</Link>
+      {composer && (
+        <CalendarEventComposer
+          date={composer.date}
+          event={composer.event}
+          onClose={() => setComposer(null)}
+          onSave={async (draft, requestId) => {
+            const saved = composer.event
+              ? await (await apiRequest("PATCH", `/api/calendar/${composer.event.id}`, draft)).json() as CalendarEvent
+              : await createCalendarEvent(draft, requestId, user?.id);
+            if (composer.event) await queryClient.invalidateQueries({ queryKey: calendarQueryKey });
+            showSavedEvent(saved);
+          }}
+        />
+      )}
 
       {/* Day events bottom sheet */}
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent side="bottom" className="rounded-t-2xl p-0 max-h-[80vh]">
           {selectedDate && (
             <DaySheet
+              key={format(selectedDate, "yyyy-MM-dd") + (initialEventId ?? "")}
               date={selectedDate}
               events={getEventsForDay(selectedDate)}
+              initialEventId={initialEventId}
+              onEdit={event => {
+                setSheetOpen(false);
+                setComposer({ date: new Date(event.startTime), event });
+              }}
               navigate={navigate}
               onClose={() => setSheetOpen(false)}
             />

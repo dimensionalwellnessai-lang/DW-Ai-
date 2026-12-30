@@ -1,0 +1,93 @@
+import { randomUUID } from "node:crypto";
+import type { Server } from "node:http";
+import express from "express";
+import { inArray } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { users } from "@shared/schema";
+
+const testDb = process.env.DWAI_CYCLE_TEST_DB_URL;
+const owner = randomUUID();
+const other = randomUUID();
+const date = "2026-12-29";
+
+describe.skipIf(!testDb)("daily check-ins and coaching preferences", () => {
+  let database: typeof import("../db");
+  let server: Server;
+  let origin: string;
+
+  beforeAll(async () => {
+    const connection = new URL(testDb!);
+    if (!["127.0.0.1", "localhost"].includes(connection.hostname) ||
+      connection.username !== "dwai_test" || !/^\/dwai_[a-z0-9_]+$/.test(connection.pathname)) {
+      throw Error("Disposable loopback database required");
+    }
+    process.env.DATABASE_URL = testDb!;
+    database = await import("../db");
+
+    const { registerExperienceStateRoutes } = await import("../routes/experience-state");
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      req.session = { userId: req.header("x-test-user") } as typeof req.session;
+      next();
+    });
+    registerExperienceStateRoutes(app);
+
+    await database.db.insert(users).values([owner, other].map(id => ({ id, email: id + "@example.test" })));
+    await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); });
+    origin = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+  }, 30_000);
+
+  afterAll(async () => {
+    if (server) await new Promise<void>(resolve => server.close(() => resolve()));
+    if (!database) return;
+    await database.db.delete(users).where(inArray(users.id, [owner, other]));
+    await database.pool.end();
+  });
+
+  function request(path: string, user?: string, method = "GET", body?: unknown) {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (user) headers["x-test-user"] = user;
+    return fetch(origin + path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  }
+
+  it("upserts one private check-in per local day and exports only owned records", async () => {
+    const path = "/api/daily-checkins";
+    expect((await request(path + "/today?date=" + date)).status).toBe(401);
+    expect(await (await request(path + "/today?date=" + date, owner)).json()).toBeNull();
+    const input = { date, moodScore: 3, constraintType: "Time", expectedOwner: owner };
+    expect((await request(path, other, "POST", input)).status).toBe(409);
+    expect((await request(path, owner, "POST", { ...input, date: "2026-02-31" })).status).toBe(400);
+
+    const first = await request(path, owner, "POST", input);
+    expect(first.status).toBe(200);
+    const original = await first.json();
+    const second = await request(path, owner, "POST", { ...input, moodScore: 4 });
+    expect(second.status).toBe(200);
+    expect(await second.json()).toMatchObject({ id: original.id, moodScore: 4 });
+    const today = await request(path + "/today?date=" + date, owner);
+    expect(today.headers.get("cache-control")).toContain("no-store");
+    expect(await today.json()).toMatchObject({ id: original.id, date, moodScore: 4 });
+    expect(await (await request(path + "/today?date=" + date, other)).json()).toBeNull();
+    expect(await (await request(path + "/recent?days=1&date=" + date, owner)).json()).toHaveLength(1);
+    expect(await (await request(path + "/recent?days=1&date=2026-12-30", owner)).json()).toEqual([]);
+    expect(await (await request(path, owner)).json()).toHaveLength(1);
+    expect(await (await request(path, other)).json()).toEqual([]);
+  });
+
+  it("validates, persists, and isolates coaching tone", async () => {
+    const path = "/api/coach-mode";
+    expect((await request(path)).status).toBe(401);
+    expect((await request(path, owner, "PATCH", { coachingMode: "unknown" })).status).toBe(400);
+    expect((await request(path, other, "PATCH", { coachingMode: "direct", expectedOwner: owner })).status).toBe(409);
+    const saved = await request(path, owner, "PATCH", { coachingMode: "structured" });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ coachingMode: "structured" });
+    expect(await (await request(path, owner)).json()).toEqual({ coachingMode: "structured" });
+    expect(await (await request(path, other)).json()).toEqual({ coachingMode: "gentle" });
+  });
+});

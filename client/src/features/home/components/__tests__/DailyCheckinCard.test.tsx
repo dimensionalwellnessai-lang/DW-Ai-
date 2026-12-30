@@ -48,8 +48,8 @@ function setupHook(overrides: Partial<ReturnType<typeof useDailyCheckin>> = {}) 
     isLoading: false,
     submitCheckin: mockSubmitCheckin,
     isSubmitting: false,
+    submissionFailed: false,
     today: "2026-03-08",
-    recentCheckins: [],
     ...overrides,
   } as ReturnType<typeof useDailyCheckin>);
 }
@@ -201,10 +201,22 @@ describe("DailyCheckinCard – check-in completed", () => {
     expect(screen.getByText(/feeling overwhelmed/i)).toBeTruthy();
   });
 
-  it("switches to edit form when edit button is clicked", () => {
+  it("opens the edit form with today's saved selections", () => {
     render(<DailyCheckinCard />);
     fireEvent.click(screen.getByLabelText(/edit today's check-in/i));
-    expect(screen.getByText(/how's your energy today/i)).toBeTruthy();
+    expect(screen.getByText(/biggest constraint today/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /save check-in/i })).toBeEnabled();
+  });
+
+  it("shows a save failure without clearing the check-in form", async () => {
+    setupHook({ submissionFailed: true });
+    mockSubmitCheckin.mockRejectedValueOnce(new Error("offline"));
+    render(<DailyCheckinCard />);
+    fireEvent.click(screen.getByLabelText(/3 – okay/i));
+    fireEvent.click(screen.getByRole("button", { name: "Time" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /save check-in/i })));
+    expect(screen.getByRole("alert")).toHaveTextContent("Check-in could not be saved");
+    expect(screen.getByRole("button", { name: /save check-in/i })).toBeEnabled();
   });
 });
 

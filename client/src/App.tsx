@@ -1,9 +1,9 @@
 import { useSupportExperience } from "@/hooks/use-support-experience";
 import { TogetherHost } from "@/components/together";
-import { useState, useEffect, lazy, Suspense, Component, type ErrorInfo, type ReactNode } from "react";
-import { Switch, Route, useLocation, useSearch, Redirect } from "wouter";
+import { useState, useEffect, useSyncExternalStore, lazy, Suspense, Component, type ErrorInfo, type ReactNode } from "react";
+import { Switch, Route, useLocation, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider, useIsMutating } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/lib/theme-provider";
@@ -13,7 +13,6 @@ import { TutorialProvider, useTutorial } from "@/contexts/tutorial-context";
 import { TutorialOverlay } from "@/components/tutorial-overlay";
 import { SyncTray } from "@/components/sync-tray";
 import { BottomNav } from "@/components/bottom-nav";
-import { FloatingAIWidget } from "@/components/floating-ai-widget";
 
 import { FirstTimeAgreement, hasAcceptedTerms } from "@/components/first-time-agreement";
 import { EVENTS, trackEvent, trackNewDayOpen } from "@/lib/analytics";
@@ -22,11 +21,9 @@ import { isDemoMode, exitDemoMode } from "@/lib/demo-mode";
 import { deepLinkService } from "@/lib/deep-link-service";
 import {
   isOnboardingComplete,
-  AUTH_ONBOARDING_PAGES,
   getOnboardingRoute,
   getOnboardingRouteVersion,
   getHomeDestination,
-  lastRouteStorageKey,
   isSetupSurface,
 } from "@/lib/onboarding";
 import { computeLifecycleState } from "@/lib/lifecycle";
@@ -270,6 +267,11 @@ function FirstRunGuard({ children }: { children: React.ReactNode }) {
     );
   }
   
+  // The invite page handles sign-in and must be reachable before onboarding.
+  if (/^\/accountability\/accept-invite\/[^/]+$/.test(location)) {
+    return <>{children}</>;
+  }
+
   // /paywall is accessible after onboarding redirect — don't gate it (allow query params too)
   if (location.startsWith("/paywall") || location.startsWith("/upgrade")) {
     return <>{children}</>;
@@ -319,22 +321,6 @@ function FirstRunGuard({ children }: { children: React.ReactNode }) {
 }
 
 
-// Routes that should never be restored as the startup destination
-const EXCLUDED_RESTORE_ROUTES = ["/cosmic", "/astrology"];
-
-function getLastRoute(owner?: string): string | null {
-  try {
-    const v = localStorage.getItem(lastRouteStorageKey(owner));
-    if (!v || v === "/") return null;
-    const path = v.split(/[?#]/, 1)[0];
-    if (AUTH_ONBOARDING_PAGES.some((p) => path === p || path.startsWith(p + "/"))) return null;
-    if (EXCLUDED_RESTORE_ROUTES.some((p) => path === p || path.startsWith(p + "/"))) return null;
-    return v;
-  } catch {
-    return null;
-  }
-}
-
 function HomeRedirect() {
   const { user, isLoading } = useAuth();
   if (isLoading) return <PageLoadingFallback />;
@@ -367,8 +353,7 @@ function HomeRedirect() {
     }
   }
 
-  const last = getLastRoute(user?.id);
-  return <Redirect to={getHomeDestination(last, !!user)} />;
+  return <Redirect to={getHomeDestination(!!user)} />;
 }
 
 function Router() {
@@ -378,6 +363,7 @@ function Router() {
       {/* /chat is the legacy URL — /talk is now the canonical chat surface
           (bottom-nav, paste-detection, contextual hooks all live there). */}
       <Route path="/chat"><Redirect to="/talk" /></Route>
+      <Route path="/body-scan"><Redirect to="/talk?bodyScan=1" /></Route>
       <Route path="/talk" component={TalkItOutPage} />
       <Route path="/today"><Redirect to="/command-center" /></Route>
       <Route path="/login" component={LoginPage} />
@@ -535,11 +521,6 @@ function Router() {
   );
 }
 
-function InitialRouteHandler({ children }: { children: React.ReactNode }) {
-  // The root route handles setup, lifecycle and saved-route restoration.
-  return <>{children}</>;
-}
-
 /** Minimal full-screen loading indicator shown while a lazy page chunk is downloading. */
 function PageLoadingFallback() {
   return (
@@ -577,16 +558,25 @@ function DemoModeBanner({ onExit }: { onExit: () => void }) {
   );
 }
 
+function subscribeToConnection(listener: () => void) {
+  return onlineManager.subscribe(listener);
+}
+
+function getConnectionState() {
+  return onlineManager.isOnline();
+}
+
 function AppContent() {
   const [location, setLocation] = useLocation();
   const [demoActive, setDemoActive] = useState(() => isDemoMode());
-  const search = useSearch();
+  const isOnline = useSyncExternalStore(subscribeToConnection, getConnectionState, () => true);
+  const waitingForConnection = useIsMutating({ predicate: (mutation) => mutation.state.isPaused }) > 0;
   const isSetupPage = isSetupSurface(location);
   const { isOpen, completeTour, skipTour, startTourIfPending } = useInteractiveTour();
   const { user, isLoading: authLoading, hasKnownSession, sessionUnavailable } = useAuth();
   const mainExperience = !authLoading && !isSetupPage && (!!user?.onboardingCompleted || isOnboardingComplete(user?.id));
   const support=useSupportExperience(user?.id,mainExperience);
-  const allowPrompts = !sessionUnavailable && (!user || (support.verified && !support.quiet));
+  const allowPrompts = isOnline && !sessionUnavailable && (!user || (support.verified && !support.quiet));
   const {state:tutorialState,cancelAutomatic}=useTutorial();
   useEffect(()=>{
     if ((!mainExperience||!allowPrompts)&&tutorialState.isActive&&!tutorialState.explicit) cancelAutomatic();
@@ -661,21 +651,6 @@ function AppContent() {
     setDemoActive(isDemoMode());
   }, [location]);
 
-  // Persist last visited route so the app can resume there on next open.
-  useEffect(() => {
-    const isAuthPage = AUTH_ONBOARDING_PAGES.some(
-      (p) => location === p || location.startsWith(p + "/"),
-    );
-    // Persist navigated routes for onboarding-complete users so the app can
-    // resume where they left off. The app uses onboarding-gated (not server-
-    // auth-gated) access for core features, so isOnboardingComplete() is the
-    // correct gate here — both authenticated and guest users who finished
-    // onboarding should benefit from route restoration.
-    if (!isAuthPage && location !== "/" && !authLoading && (user?.onboardingCompleted || isOnboardingComplete(user?.id))) {
-      try { localStorage.setItem(lastRouteStorageKey(user?.id), location + (search ? "?" + search : "")); } catch { /* ignore */ }
-    }
-  }, [location, search, user?.id, user?.onboardingCompleted, authLoading]);
-
   // Start interactive tour only when the user first arrives at home after onboarding
   useEffect(() => {
     if (location === "/command-center" && mainExperience && allowPrompts) {
@@ -690,18 +665,23 @@ function AppContent() {
   };
 
   return (
-    <div className="app-shell">
+    <div className={location === "/command-center" ? "app-shell home-app-shell" : "app-shell"}>
       <a href="#main-content" className="skip-to-main">Skip to main content</a>
       {demoActive && <DemoModeBanner onExit={handleExitDemo} />}
-      {sessionUnavailable && hasKnownSession && !demoActive && (
+      {!isOnline && (
+        <p role="status" className="border-b bg-muted px-4 py-2 text-center text-sm text-muted-foreground" data-testid="connection-status">
+          {waitingForConnection
+            ? "You’re offline. A request is waiting for your connection."
+            : "You’re offline. Some pages and actions may be unavailable until you reconnect."}
+        </p>
+      )}
+      {isOnline && sessionUnavailable && hasKnownSession && !demoActive && (
         <p role="status" className="border-b bg-muted px-4 py-2 text-center text-sm text-muted-foreground">
-          Connection interrupted. Some changes may need to be retried when you reconnect.
+          DW couldn’t check your session. Try again if your next action fails.
         </p>
       )}
       <Toaster />
       {mainExperience&&(allowPrompts||tutorialState.explicit)&&<TutorialOverlay />}
-      <SyncTray />
-      {mainExperience && allowPrompts && <FloatingAIWidget />}
       {mainExperience && user && !demoActive && <TogetherHost key={user.id} owner={user.id}/>}
       {mainExperience && (!user||support.verified) && <ReminderBanner quiet={support.quiet} keepCustom={support.interaction.quiet.keepCustomReminders}/>}
       {mainExperience && allowPrompts && (user?.onboardingCompleted || !user) && <WhatsNewModal />}
@@ -716,15 +696,14 @@ function AppContent() {
           onSkip={skipTour}
         />
       </Suspense>
-      <main id="main-content" className="app-content" style={showBottomNav ? { paddingBottom: 'var(--bottom-nav-total-height, 88px)' } : undefined}>
+      <main id="main-content" tabIndex={-1} className="app-content" style={showBottomNav ? { paddingBottom: 'var(--bottom-nav-total-height, 88px)' } : undefined}>
         <FirstRunGuard>
-          <InitialRouteHandler>
-            <PageErrorBoundary>
-              <Suspense fallback={<PageLoadingFallback />}>
-                <Router key={user?.id ?? "guest"} />
-              </Suspense>
-            </PageErrorBoundary>
-          </InitialRouteHandler>
+          {mainExperience && user && !demoActive && <SyncTray key={user.id} />}
+          <PageErrorBoundary>
+            <Suspense fallback={<PageLoadingFallback />}>
+              <Router key={user?.id ?? "guest"} />
+            </Suspense>
+          </PageErrorBoundary>
         </FirstRunGuard>
       </main>
       {showBottomNav && <BottomNav />}

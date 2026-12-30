@@ -27,30 +27,34 @@ export default function AcceptInvitePage() {
   const token = params?.token ?? "";
   const [, navigate] = useLocation();
   const { toast } = useToast();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
-  const [outcome, setOutcome] = useState<"accepted" | "declined" | null>(null);
+  const { user, isAuthenticated, isLoading: authLoading, isFetching } = useAuth();
+  const [result, setResult] = useState<{ token: string; status: "accepted" | "declined" } | null>(null);
+  const outcome = result?.token === token ? result.status : null;
+  const tokenPath = encodeURIComponent(token);
 
   // If the user is not logged in, redirect to login with a return URL
   useEffect(() => {
-    if (!authLoading && !isAuthenticated && token) {
-      navigate(`/login?redirect=/accountability/accept-invite/${token}`);
+    if (!authLoading && !isFetching && !isAuthenticated && tokenPath) {
+      const search = new URLSearchParams({ returnTo: `/accountability/accept-invite/${tokenPath}` });
+      navigate(`/login?${search}`, { replace: true });
     }
-  }, [authLoading, isAuthenticated, navigate, token]);
+  }, [authLoading, isFetching, isAuthenticated, navigate, tokenPath]);
 
   // Look up the invite details
   const { data: invite, isLoading, isError } = useQuery<InviteInfo>({
-    queryKey: [`/api/accountability/partner/invite/${token}`],
-    enabled: !!token && isAuthenticated,
+    queryKey: [`/api/accountability/partner/invite/${tokenPath}`, user?.id],
+    queryFn: async () => (await apiRequest("GET", `/api/accountability/partner/invite/${tokenPath}`)).json(),
+    enabled: !!tokenPath && isAuthenticated,
     retry: 1,
   });
 
   const acceptMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", `/api/accountability/partner/accept/${token}`);
+      const res = await apiRequest("POST", `/api/accountability/partner/accept/${tokenPath}`);
       return res.json();
     },
     onSuccess: () => {
-      setOutcome("accepted");
+      setResult({ token, status: "accepted" });
       toast({ title: "Partner linked!", description: "You're now accountability partners." });
     },
     onError: (err: Error) => {
@@ -64,11 +68,11 @@ export default function AcceptInvitePage() {
 
   const declineMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", `/api/accountability/partner/decline/${token}`);
+      const res = await apiRequest("POST", `/api/accountability/partner/decline/${tokenPath}`);
       return res.json();
     },
     onSuccess: () => {
-      setOutcome("declined");
+      setResult({ token, status: "declined" });
       toast({ title: "Invite declined" });
     },
     onError: (err: Error) => {
@@ -139,7 +143,7 @@ export default function AcceptInvitePage() {
             <XCircle className="w-16 h-16 text-destructive mx-auto" />
             <h2 className="text-2xl font-bold">Invite not found</h2>
             <p className="text-muted-foreground">
-              This invite link may have expired or already been used.
+              This link may already have been used. Sign in with the email address that received the invitation.
             </p>
             <Button variant="outline" onClick={() => navigate("/")} className="w-full">
               Go to Home

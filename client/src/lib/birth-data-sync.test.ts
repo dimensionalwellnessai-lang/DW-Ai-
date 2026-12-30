@@ -50,6 +50,12 @@ describe("persistBirthData", () => {
     expect(hoisted.invalidateQueries).toHaveBeenCalledWith({
       queryKey: ["/api/astrology/chart", "user-a"],
     });
+    expect(hoisted.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["/api/cosmic/today", "user-a"],
+    });
+    expect(hoisted.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["/api/cosmic/personal", "user-a"],
+    });
   });
 
   it("account save survives API failure (device cache still written)", async () => {

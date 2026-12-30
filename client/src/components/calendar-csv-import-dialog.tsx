@@ -11,7 +11,7 @@ import { format } from "date-fns";
 interface CalendarCSVImportDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onImport: (events: CSVCalendarEvent[]) => void;
+  onImport: (events: CSVCalendarEvent[]) => Promise<void> | void;
 }
 
 export function CalendarCSVImportDialog({
@@ -21,6 +21,8 @@ export function CalendarCSVImportDialog({
 }: CalendarCSVImportDialogProps) {
   const [file, setFile] = useState<File | null>(null);
   const [parsing, setParsing] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState(false);
   const [result, setResult] = useState<{
     events: CSVCalendarEvent[];
     errors: string[];
@@ -50,21 +52,29 @@ export function CalendarCSVImportDialog({
     }
   };
 
-  const handleImport = () => {
-    if (result?.events) {
-      onImport(result.events);
+  const handleImport = async () => {
+    if (!result?.events.length || importing) return;
+    setImportError(false);
+    setImporting(true);
+    try {
+      await onImport(result.events);
       handleClose();
+    } catch {
+      setImportError(true);
+    } finally {
+      setImporting(false);
     }
   };
 
   const handleClose = () => {
+    setImportError(false);
     setFile(null);
     setResult(null);
     onOpenChange(false);
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open={open} onOpenChange={() => { if (!importing) handleClose(); }}>
       <DialogContent className="max-w-2xl max-h-[80vh]">
         <DialogHeader>
           <DialogTitle>Import Calendar Events from CSV</DialogTitle>
@@ -211,13 +221,14 @@ export function CalendarCSVImportDialog({
           )}
         </div>
 
+        {importError && <p role="alert" className="text-sm text-destructive">Calendar could not confirm every entry. Retry to save the remaining entries.</p>}
         <DialogFooter>
           <Button variant="outline" onClick={handleClose}>
             Cancel
           </Button>
           <Button
             onClick={handleImport}
-            disabled={!result || result.events.length === 0 || result.errors.length > 0}
+            disabled={importing || !result || result.events.length === 0 || result.errors.length > 0}
             className="gap-2"
           >
             <Upload className="w-4 h-4" />

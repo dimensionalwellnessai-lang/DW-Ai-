@@ -17,8 +17,8 @@ export function CommandCenterOrbit({ size = 344, className }: CommandCenterOrbit
         <div className="absolute rounded-full border border-primary/20 inset-[13%]" aria-hidden="true" />
         <div className="absolute rounded-full border border-border/40 inset-[25%]" aria-hidden="true" />
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 pointer-events-none">
-          <DWOrb size={88} state="idle" onTap={() => navigate("/talk")} label="Talk to DW" className="pointer-events-auto" />
-          <span className="text-xs font-medium text-foreground">DW</span>
+          <DWOrb size={116} state="idle" onTap={() => navigate("/talk")} label="Talk to D W" className="pointer-events-auto" />
+          <span className="text-xs font-medium tracking-widest text-foreground" aria-hidden="true">D W</span>
         </div>
         {MODULES.map((mod, i) => {
           const angle = (i * 2 * Math.PI) / MODULES.length - Math.PI / 2;

@@ -19,6 +19,9 @@ const mockNavigate = vi.fn();
 vi.mock("wouter", () => ({
   useLocation: () => ["/", mockNavigate],
 }));
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ user: null }),
+}));
 
 // ── prompt-kit / storage mocks ────────────────────────────────────────────────
 

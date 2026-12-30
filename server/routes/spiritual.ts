@@ -295,27 +295,23 @@ function buildPersonalReading(
   );
 }
 
-// Per-user daily cache for the AI-written personal reading. Keyed by
-// `${userId}:${date}` so each user gets one fresh generation per day; falls
-// back to the deterministic template above whenever the AI call fails so the
-// card always renders something real.
-const PERSONAL_READING_CACHE = new Map<string, { value: string; date: string }>();
+// The current day's reading is reusable for the same account and natal signs.
+const PERSONAL_READING_CACHE = new Map<string, { value: string; date: string; chartBits: string }>();
 
 async function generatePersonalReading(
   userId: string,
   snapshot: ReturnType<typeof computeTodaySnapshot>,
   placements: NatalPlacement[] | null,
 ): Promise<string> {
-  const cacheKey = `${userId}:${snapshot.date}`;
-  const cached = PERSONAL_READING_CACHE.get(cacheKey);
-  if (cached && cached.date === snapshot.date) return cached.value;
-
   const sun = placements?.find((p) => p.planet === "Sun")?.sign ?? null;
   const moon = placements?.find((p) => p.planet === "Moon")?.sign ?? null;
   const asc = placements?.find((p) => p.planet === "Ascendant")?.sign ?? null;
   const chartBits = [sun && `${sun} Sun`, moon && `${moon} Moon`, asc && `${asc} Rising`]
     .filter(Boolean)
     .join(", ");
+
+  const cached = PERSONAL_READING_CACHE.get(userId);
+  if (cached?.date === snapshot.date && cached.chartBits === chartBits) return cached.value;
 
   const prompt =
     `Write a calm, faith-neutral, personal "what today means for you" reading in 2–3 sentences for ${snapshot.date}. ` +
@@ -342,7 +338,7 @@ async function generatePersonalReading(
         if (v.date !== snapshot.date) PERSONAL_READING_CACHE.delete(k);
       }
     }
-    PERSONAL_READING_CACHE.set(cacheKey, { value: cleaned, date: snapshot.date });
+    PERSONAL_READING_CACHE.set(userId, { value: cleaned, date: snapshot.date, chartBits });
     return cleaned;
   } catch {
     return buildPersonalReading(snapshot, placements);
@@ -617,6 +613,7 @@ export function registerSpiritualRoutes(app: Express): void {
   // so the spiritual page can render real personalized chart data, not just a
   // global ephemeris snapshot.
   app.get("/api/cosmic/personal", requireAuth, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     try {
       const userId = req.session.userId!;
       const placements = await loadUserPlacements(userId);
@@ -662,6 +659,7 @@ export function registerSpiritualRoutes(app: Express): void {
   // anchored to their Sun/Moon/Rising so the Cosmic page can render something
   // tailored instead of the same generic energy word for everyone.
   app.get("/api/cosmic/today", async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     try {
       const snapshot = computeTodaySnapshot("tropical");
 

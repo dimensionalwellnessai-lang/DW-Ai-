@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TogetherHost, TogetherButton } from "./together";
 import { interceptTogether } from "@/lib/together";
 import { LocalControls } from "./together-media";
+import { FormCheckDialog } from "./form-check-dialog";
 import { apiRequest } from "@/lib/queryClient";
 import type { RecordState } from "@shared/together";
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "one" } }) }));
@@ -49,18 +50,131 @@ it("launches by chat, checkpoints only with consent, resumes and never silently 
   await waitFor(() => expect(state.session?.plan.kind).toBe("cook"));
   expect(state.session?.marks).toEqual([]);
 });
-it("acquires camera only on request and releases tracks on close", async () => {
-  const stop = vi.fn(),
-    getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop }] }));
-  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
-  const view = render(<LocalControls prompt="Test" onCommand={() => {}} />);
-  expect(getUserMedia).not.toHaveBeenCalled();
-  await act(async () => {
-    fireEvent.click(screen.getByText("Open camera mirror"));
+function testCamera(facingMode: "user" | "environment") {
+  const track = Object.assign(new EventTarget(), {
+    stop: vi.fn(), getSettings: () => ({ facingMode }), readyState: "live",
   });
-  expect(getUserMedia).toHaveBeenCalledWith({ video: { facingMode: "user" }, audio: false });
-  view.unmount();
-  expect(stop).toHaveBeenCalled();
+  const feed = { getTracks: () => [track], getVideoTracks: () => [track] };
+  return { track, feed };
+}
+
+function testMediaDevices(getUserMedia: () => unknown) {
+  vi.stubGlobal("navigator", {
+    mediaDevices: { getUserMedia, getSupportedConstraints: () => ({ facingMode: true }) },
+  });
+}
+
+it("opens the physical rear camera on request and releases tracks before switching and closing", async () => {
+  const front = testCamera("user");
+  const rear = testCamera("environment");
+  const getUserMedia = vi.fn()
+    .mockResolvedValueOnce(front.feed)
+    .mockImplementationOnce(async () => {
+      expect(front.track.stop).toHaveBeenCalledOnce();
+      return rear.feed;
+    });
+  testMediaDevices(getUserMedia);
+  render(<LocalControls prompt="Test" onCommand={() => {}} />);
+  expect(getUserMedia).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Open camera mirror" }));
+  const switchCamera = await screen.findByRole("button", { name: "Switch to rear camera" });
+  const player = screen.getByLabelText<HTMLVideoElement>("Local mirror");
+  expect(getUserMedia).toHaveBeenNthCalledWith(1, { video: { facingMode: { ideal: "user" } }, audio: false });
+  expect(player.srcObject).toBe(front.feed);
+  expect(player.classList.contains("-scale-x-100")).toBe(true);
+  switchCamera.focus();
+  fireEvent.click(switchCamera);
+  const switchBack = await screen.findByRole("button", { name: "Switch to front camera" });
+  expect(getUserMedia).toHaveBeenNthCalledWith(2, { video: { facingMode: { exact: "environment" } }, audio: false });
+  expect(player.srcObject).toBe(rear.feed);
+  expect(player.classList.contains("-scale-x-100")).toBe(false);
+  expect(document.activeElement).toBe(switchBack);
+  fireEvent.click(screen.getByRole("button", { name: "Close camera" }));
+  expect(rear.track.stop).toHaveBeenCalledOnce();
+  expect(player.srcObject).toBeNull();
+  expect(screen.queryByLabelText("Local mirror")).toBeNull();
+});
+
+it("restores the front camera when the device has no rear camera and releases it on page hide", async () => {
+  const front = testCamera("user");
+  const restored = testCamera("user");
+  const getUserMedia = vi.fn()
+    .mockResolvedValueOnce(front.feed)
+    .mockRejectedValueOnce(new DOMException("Missing camera", "OverconstrainedError"))
+    .mockResolvedValueOnce(restored.feed);
+  testMediaDevices(getUserMedia);
+  render(<LocalControls prompt="Test" onCommand={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Open camera mirror" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Switch to rear camera" }));
+  await screen.findByText("Rear camera is unavailable. Front camera is active.");
+  expect(getUserMedia).toHaveBeenNthCalledWith(3, { video: { facingMode: { ideal: "user" } }, audio: false });
+  expect(screen.getByLabelText<HTMLVideoElement>("Local mirror").srcObject).toBe(restored.feed);
+  act(() => window.dispatchEvent(new Event("pagehide")));
+  expect(restored.track.stop).toHaveBeenCalledOnce();
+  expect(screen.queryByLabelText("Local mirror")).toBeNull();
+});
+
+it("stops a pending stream if the user closes the preview while permission is pending", async () => {
+  const late = testCamera("user");
+  let allow!: (feed: typeof late.feed) => void;
+  const getUserMedia = vi.fn(() => new Promise<typeof late.feed>((resolve) => { allow = resolve; }));
+  testMediaDevices(getUserMedia);
+  render(<LocalControls prompt="Test" onCommand={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Open camera mirror" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close camera" }));
+  await act(async () => { allow(late.feed); });
+  expect(late.track.stop).toHaveBeenCalledOnce();
+  expect(screen.queryByLabelText("Local mirror")).toBeNull();
+});
+
+it("shows a recovery action after permission is denied without retrying on its own", async () => {
+  const getUserMedia = vi.fn().mockRejectedValue(new DOMException("Permission denied", "NotAllowedError"));
+  testMediaDevices(getUserMedia);
+  render(<LocalControls prompt="Test" onCommand={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Open camera mirror" }));
+  await screen.findByText(/Allow access in your device or browser settings/);
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Open camera mirror" })).toBeTruthy();
+});
+it("keeps Form Check on device until a camera and frame sharing are explicitly enabled", async () => {
+  const rear = testCamera("environment");
+  const getUserMedia = vi.fn().mockResolvedValue(rear.feed);
+  testMediaDevices(getUserMedia);
+  const request = vi.mocked(apiRequest);
+  request.mockClear();
+  request.mockImplementation(async (method) => method === "GET"
+    ? Response.json({ available: true })
+    : Response.json({ analysis: "Keep your feet stable." }));
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,SyntheticFrame");
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FormCheckDialog open onClose={() => undefined} exerciseName="Mini squat" />
+    </QueryClientProvider>,
+  );
+
+  const analyze = () => screen.getByRole<HTMLButtonElement>("button", { name: "Analyze my form" });
+  expect(screen.getByRole("dialog", { name: "Workout form check" })).toBeTruthy();
+  expect(getUserMedia).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Start camera" }));
+  await screen.findByText("Rear camera");
+  expect(analyze().disabled).toBe(true);
+  expect(request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+  const consent = screen.getByRole<HTMLInputElement>("checkbox", { name: "Allow DW to send camera frames for AI feedback" });
+  await waitFor(() => expect(consent.disabled).toBe(false));
+  const video = screen.getByLabelText<HTMLVideoElement>("Workout camera preview");
+  Object.defineProperties(video, {
+    readyState: { value: 2 }, videoWidth: { value: 720 }, videoHeight: { value: 960 },
+  });
+  fireEvent.click(consent);
+  fireEvent.click(analyze());
+  await screen.findByText("Keep your feet stable.");
+  expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
+  expect(request).toHaveBeenCalledWith("POST", "/api/body-scan/analyze", {
+    photoDataUrl: "data:image/jpeg;base64,SyntheticFrame", photoConsent: true, exercise: "Mini squat",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Turn off camera" }));
+  expect(rear.track.stop).toHaveBeenCalledOnce();
 });
 it("does not start a voice service lacking on-device support", () => {
   const start = vi.fn();

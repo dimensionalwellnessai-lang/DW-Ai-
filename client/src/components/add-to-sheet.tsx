@@ -3,7 +3,7 @@
  * Provides consistent way to add workouts, meals, meditations, habits, goals to calendar or routine
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Sheet,
   SheetContent,
@@ -22,6 +22,8 @@ import {
   Bookmark,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { calendarImportKey, createCalendarEvent, type CalendarDraft } from "@/lib/calendar-records";
+import { useAuth } from "@/hooks/use-auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 
 export interface WorkoutLibraryMetadata {
@@ -74,6 +76,7 @@ export interface AddToSheetItem {
   duration?: number;
   description?: string;
   metadata?: LibraryItemMetadata;
+  linkedId?: string;
 }
 
 export interface AddToSheetProps {
@@ -87,80 +90,38 @@ export function AddToSheet({ item, open, onOpenChange, onAdded }: AddToSheetProp
   const { toast } = useToast();
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(new Date());
   const [isAdding, setIsAdding] = useState(false);
-
-  const handleAddToToday = async () => {
-    setIsAdding(true);
-    try {
-      // Add to calendar for today
-      const today = new Date();
-      const startTime = today.toISOString();
-      const endTime = new Date(
-        today.getTime() + (item.duration ?? 60) * 60 * 1000
-      ).toISOString();
-
-      await apiRequest("POST", "/api/calendar", {
-        title: item.title,
-        description: item.description,
-        startTime,
-        endTime,
-        eventType: item.type,
-      });
-
-      toast({
-        title: "Added to Today",
-        description: `${item.title} has been added to your calendar for today.`,
-      });
-
-      onAdded?.('today');
-      onOpenChange(false);
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to add to calendar. Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setIsAdding(false);
-    }
+  const { user } = useAuth();
+  const todayStart = useRef<Date>();
+  const submitCalendar = async (start: Date, destination: "today" | "week") => {
+    if (!user) throw new Error("Sign in before adding to Calendar.");
+    const steps = item.metadata?.steps ?? item.metadata?.instructions;
+    const draft: CalendarDraft = {
+      title: item.title,
+      description: item.description,
+      startTime: start.toISOString(),
+      endTime: new Date(start.getTime() + (item.duration ?? 60) * 60_000).toISOString(),
+      eventType: item.type,
+      linkedType: item.type,
+      linkedId: item.linkedId,
+      linkedMeta: steps?.length ? { guidedSteps: steps, equipment: item.metadata?.equipment } : undefined,
+    };
+    await createCalendarEvent(draft, await calendarImportKey(draft), user.id);
+    todayStart.current = undefined;
+    toast({ title: "Added to Calendar", description: item.title });
+    onAdded?.(destination);
+    onOpenChange(false);
   };
 
-  const handleAddToThisWeek = async () => {
+  const addToCalendar = async (destination: "today" | "week") => {
+    const start = destination === "today" ? (todayStart.current ??= new Date()) : selectedDate;
+    if (!start || isAdding) return;
     setIsAdding(true);
     try {
-      // Add to calendar for selected date this week
-      if (!selectedDate) {
-        toast({
-          title: "Select a date",
-          description: "Please select a date first.",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      const startTime = selectedDate.toISOString();
-      const endTime = new Date(
-        selectedDate.getTime() + (item.duration ?? 60) * 60 * 1000
-      ).toISOString();
-
-      await apiRequest("POST", "/api/calendar", {
-        title: item.title,
-        description: item.description,
-        startTime,
-        endTime,
-        eventType: item.type,
-      });
-
+      await submitCalendar(start, destination);
+    } catch {
       toast({
-        title: "Added to This Week",
-        description: `${item.title} has been scheduled for ${selectedDate.toLocaleDateString()}.`,
-      });
-
-      onAdded?.('week');
-      onOpenChange(false);
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to add to calendar. Please try again.",
+        title: "Calendar couldn’t confirm the save",
+        description: "Try again when signed in and connected.",
         variant: "destructive",
       });
     } finally {
@@ -243,7 +204,7 @@ export function AddToSheet({ item, open, onOpenChange, onAdded }: AddToSheetProp
           <Button
             className="w-full justify-start h-auto py-4"
             variant="outline"
-            onClick={handleAddToToday}
+            onClick={() => void addToCalendar("today")}
             disabled={isAdding}
           >
             <div className="flex items-center gap-3 w-full">
@@ -264,7 +225,7 @@ export function AddToSheet({ item, open, onOpenChange, onAdded }: AddToSheetProp
             <Button
               className="w-full justify-start h-auto py-4"
               variant="outline"
-              onClick={handleAddToThisWeek}
+              onClick={() => void addToCalendar("week")}
               disabled={isAdding || !selectedDate}
             >
               <div className="flex items-center gap-3 w-full">

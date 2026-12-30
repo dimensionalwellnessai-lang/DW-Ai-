@@ -1974,6 +1974,17 @@ export const insertDailyMoodCheckinSchema = createInsertSchema(dailyMoodCheckins
   createdAt: true,
 });
 
+// Daily reflection from Home and DW conversation. Each local day has one record.
+export const dailyCheckins = pgTable("daily_checkins", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  date: text("date").notNull(),
+  moodScore: integer("mood_score").notNull(),
+  constraintType: text("constraint_type").notNull(),
+  constraintNote: text("constraint_note"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [uniqueIndex("daily_checkins_user_date_idx").on(table.userId, table.date)]);
+
 // Activity Completions - Track whether user completed scheduled activities
 export const activityCompletions = pgTable("activity_completions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

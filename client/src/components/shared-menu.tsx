@@ -95,22 +95,18 @@ export function SharedMenu({ open, onClose, elevated }: SharedMenuProps) {
   const renderMenuItem = (item: MenuItem, iconClassName = "text-muted-foreground") => {
     const Icon = item.icon;
     return (
-      <Link key={item.id} href={item.path}>
-        <button
-          className="w-full flex items-center gap-3 p-2.5 rounded-lg hover-elevate text-left transition-colors"
-          onClick={() => {
-            addRecentPage({
-              id: item.id,
-              name: item.name,
-              path: item.path,
-            });
-            onClose();
-          }}
-          data-testid={`menu-item-${item.id}`}
-        >
-          <Icon className={`h-4 w-4 shrink-0 ${iconClassName}`} />
-          <span className="text-sm text-foreground">{item.name}</span>
-        </button>
+      <Link
+        key={item.id}
+        href={item.path}
+        className="flex min-h-11 w-full items-center gap-3 rounded-lg p-2.5 text-left transition-colors hover-elevate"
+        onClick={() => {
+          addRecentPage({ id: item.id, name: item.name, path: item.path });
+          onClose();
+        }}
+        data-testid={`menu-item-${item.id}`}
+      >
+        <Icon className={`h-4 w-4 shrink-0 ${iconClassName}`} aria-hidden="true" />
+        <span className="text-sm text-foreground">{item.name}</span>
       </Link>
     );
   };
@@ -137,7 +133,7 @@ export function SharedMenu({ open, onClose, elevated }: SharedMenuProps) {
         </div>
       )}
       
-      <nav className="space-y-1 flex-1 overflow-y-auto min-h-0">
+      <nav aria-label="Features and settings" className="space-y-1 flex-1 overflow-y-auto min-h-0">
         {recentPages.length > 0 && (
           <div className="mb-4">
             <div className="px-2 py-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
@@ -146,13 +142,13 @@ export function SharedMenu({ open, onClose, elevated }: SharedMenuProps) {
             </div>
             <div className="space-y-1">
               {recentPages.map((page) => (
-                <Link key={page.path} href={page.path}>
-                  <button
-                    className="w-full flex items-center gap-3 p-2.5 rounded-lg hover-elevate text-left transition-colors"
-                    onClick={onClose}
-                  >
-                    <span className="text-sm text-foreground">{page.name}</span>
-                  </button>
+                <Link
+                  key={page.path}
+                  href={page.path}
+                  className="flex min-h-11 w-full items-center gap-3 rounded-lg p-2.5 text-left transition-colors hover-elevate"
+                  onClick={onClose}
+                >
+                  <span className="text-sm text-foreground">{page.name}</span>
                 </Link>
               ))}
             </div>

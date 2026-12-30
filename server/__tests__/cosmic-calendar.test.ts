@@ -18,8 +18,9 @@ import type { Server } from "http";
 process.env.DATABASE_URL ||= "postgres://test:test@localhost:5432/test";
 
 // ─── Mocks ──────────────────────────────────────────────────────────────────
+const chartRows = vi.fn<() => unknown[]>(() => []);
 vi.mock("../db", () => ({
-  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }) },
+  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => chartRows() }) }) }) },
   pool: {},
 }));
 
@@ -28,7 +29,7 @@ vi.mock("../openai", () => ({
 }));
 
 vi.mock("../ai-engine", () => ({
-  aiCall: vi.fn(async () => "stub"),
+  aiCall: vi.fn(async (messages: { content: string }[]) => messages[1]?.content ?? ""),
 }));
 
 const computeCalendarEvents = vi.fn(
@@ -46,7 +47,10 @@ const computeCalendarEvents = vi.fn(
 );
 
 vi.mock("../ephemeris", () => ({
-  computeTodaySnapshot: vi.fn(),
+  computeTodaySnapshot: vi.fn(() => ({
+    date: "2026-05-10", moonPhase: "Full Moon", moonPhaseEmoji: "🌕", moonSign: "Scorpio",
+    sunSign: "Taurus", energyWord: "calm", events: [], planetPositions: [],
+  })),
   computeCalendarEvents,
   currentTransits: vi.fn(),
   moonPhaseInfo: vi.fn(() => ({name:"Full Moon",emoji:"🌕",illumination:1})),
@@ -62,6 +66,10 @@ let baseUrl: string;
 beforeAll(async () => {
   const { registerSpiritualRoutes } = await import("../routes/spiritual");
   const app = express();
+  app.use((req, _res, next) => {
+    req.session = { userId: req.header("x-test-user") } as typeof req.session;
+    next();
+  });
   registerSpiritualRoutes(app);
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => resolve());
@@ -145,4 +153,23 @@ describe("GET /api/cosmic/calendar", () => {
     expect(res.status).toBe(200);
     expect(computeCalendarEvents).toHaveBeenCalledTimes(1);
   });
+});
+
+it("refreshes the private daily reading when the saved natal anchor changes on the same day", async () => {
+  const read = () => fetch(`${baseUrl}/api/cosmic/today`, { headers: { "x-test-user": "fixture-owner" } });
+  chartRows.mockReturnValueOnce([{
+    birthTime: "",
+    placements: [{ planet: "Sun", sign: "Aries" }],
+  }]);
+  const first = await read();
+  expect(first.status).toBe(200);
+  expect(first.headers.get("cache-control")).toContain("no-store");
+  expect((await first.json()).personalReading).toContain("Aries Sun");
+
+  chartRows.mockReturnValueOnce([{
+    birthTime: "",
+    placements: [{ planet: "Sun", sign: "Gemini" }],
+  }]);
+  const changed = await read();
+  expect((await changed.json()).personalReading).toContain("Gemini Sun");
 });

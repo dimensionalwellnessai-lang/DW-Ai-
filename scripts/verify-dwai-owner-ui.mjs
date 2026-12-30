@@ -10,7 +10,7 @@ import {buildOperatingCycle} from "../shared/operating-cycle.ts";
 import {begin,starter} from "../shared/together.ts";
 
 const origin = "https://dwai-owner-review.test";
-const root = resolve("dist/public");
+const root = resolve(process.env.DWAI_REVIEW_WEB_ROOT || "dist/public");
 assert.ok(existsSync(resolve(root,"index.html")),"Build the application first");
 const out = resolve(process.env.DWAI_REVIEW_SCREEN_DIR || "/tmp/dwai-owner-ui");
 mkdirSync(out,{recursive:true});
@@ -19,6 +19,7 @@ const context = await browser.newContext({viewport:{width:390,height:844},timezo
 await context.addInitScript(()=>{localStorage.setItem("dw_terms_accepted","true");localStorage.setItem("dw_e2e","1");sessionStorage.setItem("dw:splash_seen","1");});
 const requests=[];
 const support=structuredClone(defaultSupport);
+const savedTask={id:"practice-task",title:"Confirm practice appointment",isCompleted:false};
 const cycleInput={profile:{generatedDirection:"Build a steady practice"},pillars:[],goals:[{id:"g1",title:"Learn a skill"}],projects:[{id:"p1",name:"Practice project",status:"active"}],lifeProjects:[],insights:[],followups:[],tasks:[],events:[],blocks:[],habits:[{id:"h1",title:"Practice"}],habitLogs:[{habitId:"h1",completedAt:new Date()}],milestones:[{id:"m1",projectId:"p1",title:"Finished practice milestone",doneAt:new Date(),dueDate:null}]};
 const cycle=()=>buildOperatingCycle(cycleInput,Date.now(),"America/Los_Angeles");
 const api={
@@ -35,7 +36,7 @@ const api={
   "/api/life-os/together":{revision:1,session:null},
   "/api/calendar":[{id:"event-future",title:"Practice calendar handoff",description:"Set out a notebook.\nReview one practice example.",startTime:"2027-01-09T02:00:00.000Z",endTime:"2027-01-09T02:30:00.000Z",eventType:"custom",dimensionTags:[]}],
   "/api/operating-cycle/agenda":{date:"2026-12-28",timezone:"America/Los_Angeles",items:[],uncertain:[],calendar:null},
-  "/api/goals":[],"/api/habits":[],"/api/tasks":[],"/api/meal-logs":[],"/api/calendar/events":[],"/api/calendar-events":[],"/api/reminders":[],"/api/notifications":[],"/api/schedule-blocks":[],"/api/dw/followups":[],"/api/mood/today":null,
+  "/api/goals":[],"/api/habits":[],"/api/tasks":[savedTask],"/api/meal-logs":[],"/api/calendar/events":[],"/api/calendar-events":[],"/api/reminders":[],"/api/notifications":[],"/api/schedule-blocks":[],"/api/dw/followups":[],"/api/mood/today":null,
 };
 await context.route("**/*",async route=>{
   const req=route.request(),url=new URL(req.url());
@@ -45,6 +46,22 @@ await context.route("**/*",async route=>{
     if(req.method()==="POST"&&url.pathname==="/api/knowledge/search"){
       const body=req.postDataJSON();assert.equal(body.query,"practice milestone");
       return route.fulfill({json:{matching:1,staleExcluded:0,hits:[{id:"app:milestone:m1",title:"Finished practice milestone",kind:"milestone",href:"/plans/p1",excerpt:"Recorded complete",freshness:"saved"}],limitations:"Synthetic saved search only."}});
+    }
+    if(req.method()==="POST"&&url.pathname==="/api/search/unified"){
+      assert.deepEqual(req.postDataJSON(),{query:"practice appointment",categories:["tasks"]});
+      return route.fulfill({json:{results:[savedTask]}});
+    }
+    if(req.method()==="POST"&&url.pathname==="/api/tasks"){
+      assert.deepEqual(req.postDataJSON(),{title:"Prepare meeting notes"});
+      const task={id:"new-task-fixture",title:"Prepare meeting notes",isCompleted:false};
+      api["/api/tasks"].push(task);
+      return route.fulfill({json:task});
+    }
+    if(req.method()==="PATCH"&&url.pathname==="/api/tasks/new-task-fixture"){
+      assert.deepEqual(req.postDataJSON(),{isCompleted:true,status:"done"});
+      const task=api["/api/tasks"].find(item=>item.id==="new-task-fixture");
+      task.isCompleted=true;
+      return route.fulfill({json:task});
     }
     if(req.method()!=="GET")return route.fulfill({status:403,json:{message:"Offline fixture: mutations blocked"}});
     if(url.pathname in api)return route.fulfill({json:api[url.pathname]});
@@ -76,13 +93,53 @@ try{
   assert.ok(order,"Today comes first in the rail before journey and legacy Life OS shortcuts");
   assert.equal(await page.locator('[data-testid^="orbit-module-"]').count(),9);
   assert.equal(await page.getByTestId("home-cosmic-shortcut").count(),0,"Cosmic stays off Home until enabled");
+  assert.equal(await page.getByTestId("floating-dw-orb").count(),0,"The persistent DW tab replaces the floating widget");
+  await page.evaluate(()=>localStorage.setItem("dw:lastRoute:owner-review-fixture","/workout"));
+  await page.goto(origin+"/");
+  await page.waitForURL("**/command-center");
+  await nav.waitFor();
+  assert.equal(await page.getByTestId("connection-status").count(),0);
+  await context.setOffline(true);
+  await page.getByTestId("connection-status").waitFor();
+  assert.match(await page.getByTestId("connection-status").textContent(),/You’re offline/);
+  await context.setOffline(false);
+  await page.getByTestId("connection-status").waitFor({state:"detached"});
+  const greeting=page.getByTestId("text-greeting");
+  const beforeScroll=await greeting.evaluate(heading=>heading.getBoundingClientRect().top);
+  const homeScroll=page.getByTestId("home-scroll-region");
+  await homeScroll.evaluate(region=>{region.scrollTop=region.scrollHeight;});
+  assert.ok(await homeScroll.evaluate(region=>region.scrollTop>0),"Home content is scrollable");
+  assert.equal(await greeting.evaluate(heading=>heading.getBoundingClientRect().top),beforeScroll);
+  await homeScroll.evaluate(region=>{region.scrollTop=0;});
+  await page.getByRole("button",{name:"Search DWAI"}).click();
+  const searchDialog=page.getByRole("dialog",{name:"Search DWAI"});
+  const searchInput=searchDialog.getByRole("searchbox",{name:"Features, settings, and saved tasks"});
+  await searchInput.fill("quiet mode");
+  assert.equal(await searchDialog.getByRole("link",{name:"Support & quiet mode",exact:true}).getAttribute("href"),"/my-plan?view=support");
+  await searchInput.fill("practice appointment");
+  await searchDialog.getByRole("button",{name:"Search my tasks"}).click();
+  await searchDialog.getByRole("link",{name:savedTask.title}).click();
+  await page.waitForURL("**/tasks?selected=practice-task");
+  const taskCard=page.getByTestId("card-task-practice-task");
+  await taskCard.getByRole("button",{name:`Complete ${savedTask.title}`}).waitFor();
+  assert.equal(await taskCard.evaluate(element=>element===document.activeElement),true,"Search opens the selected task");
+  await page.goto(origin+"/tasks?selected=foreign-task");
+  await page.getByText("That task isn’t available in your account.",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Add task",exact:true}).click();
+  await page.getByLabel("Task name",{exact:true}).fill("Prepare meeting notes");
+  await page.getByRole("button",{name:"Save task",exact:true}).click();
+  await page.getByRole("button",{name:"Complete Prepare meeting notes",exact:true}).click();
+  await page.getByRole("button",{name:"Reopen Prepare meeting notes",exact:true}).waitFor();
+  await page.reload();
+  await page.getByRole("button",{name:"Reopen Prepare meeting notes",exact:true}).waitFor();
+  await page.getByTestId("nav-dashboard").click();
   const homeDetails = page.getByText("Daily plan, check-in and discovery", { exact:true });
   assert.equal(await page.getByTestId("section-feeling-chips").isVisible(), false);
   await homeDetails.click();
   assert.ok(await page.getByTestId("section-feeling-chips").isVisible());
   assert.ok(await page.getByTestId("home-explore-carousel").isVisible());
   await homeDetails.click();
-  const tabs=page.getByTestId("nav-bottom").getByRole("button");
+  const tabs=page.getByTestId("nav-bottom").getByRole("link");
   assert.deepEqual(await tabs.allTextContents(),["Calendar","My Life","Home","DW","Explore"]);
   await page.setViewportSize({width:320,height:720});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
@@ -94,6 +151,7 @@ try{
   }));
   assert.ok(labelsFit,"All five labels fit on a single line at 320px");
   await page.setViewportSize({width:390,height:844});
+  await homeScroll.evaluate(region=>{region.scrollTop=0;});
   await page.screenshot({animations:"disabled",path:resolve(out,"DWAI_Refined_Dashboard.png")});
   await page.getByRole("button",{name:"Next card: For you, from DW"}).click();
   await page.waitForFunction(()=>document.querySelector('[aria-label="For you, from DW cards"]').scrollLeft>0);
@@ -173,6 +231,13 @@ try{
   assert.ok(await page.getByRole("link",{name:"My schedule",exact:true}).isVisible());
   await page.getByText("Open my cards",{exact:true}).click();
   assert.ok(await page.getByTestId("home-dw-carousel").isVisible());
+  await page.goto(origin+"/app-tour");
+  await page.getByRole("button",{name:/Take the Guided Tour/}).click();
+  const tour=page.getByRole("dialog",{name:"Guided app tour"});
+  await tour.waitFor();
+  await tour.getByRole("button",{name:"Skip tour",exact:true}).click();
+  await tour.waitFor({state:"hidden"});
+  await page.waitForURL("**/command-center");
   support.interaction.quiet.enabled=false;
   api["/api/auth/me"]={user:{id:"second-owner-fixture",email:"second@example.test",firstName:"Second",onboardingCompleted:true}};
   api["/api/wellness-preferences"]=null;
@@ -200,5 +265,5 @@ try{
   await guided.getByText("Set out a notebook.", { exact:true }).waitFor();
   assert.ok(await guided.getByText("Review one practice example.", { exact:true }).isVisible());
   assert.equal(errors.length,0,errors.join("; "));
-  console.log("PASS: compiled mobile UI, nine orbit links, 320px single-line five-tab shell, carousel interaction, refreshed area context, Master Life Plan views, preserved Life OS shortcuts, direct quiet-mode settings, Shared Attention disabled fallback, weekly outcomes, saved search, ranked/pinned carousel, session resume, quiet visibility and owner-specific pin, optional Cosmic, calendar event handoff; all real network mutations blocked");
+  console.log("PASS: compiled mobile UI, nine orbit links, 320px single-line five-tab shell, cold Home, offline recovery, stationary greeting, exact task search, mocked task write/readback, quiet-mode tour replay, carousel interaction, refreshed area context, Master Life Plan views, preserved Life OS shortcuts, direct quiet-mode settings, Shared Attention disabled fallback, weekly outcomes, saved search, ranked/pinned carousel, session resume, quiet visibility and owner-specific pin, optional Cosmic, calendar event handoff; all real network mutations blocked");
 } finally { await browser.close(); }

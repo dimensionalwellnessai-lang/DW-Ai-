@@ -1,4 +1,4 @@
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { BOTTOM_NAV_ITEMS } from "@/config/navigation";
@@ -11,7 +11,7 @@ const tourDataMap: Record<string, string> = {
 };
 
 export function BottomNav() {
-  const [location, setLocation] = useLocation();
+  const [location] = useLocation();
 
   const { data: habits = [] } = useQuery<any[]>({
     queryKey: ["/api/habits"],
@@ -35,6 +35,8 @@ export function BottomNav() {
       className="fixed bottom-0 left-0 right-0 z-50"
       style={{
         paddingBottom: 'var(--bottom-nav-padding, 32px)',
+        paddingInlineStart: 'var(--sal)',
+        paddingInlineEnd: 'var(--sar)',
         background: 'hsl(var(--background) / 0.78)',
         backdropFilter: 'blur(28px) saturate(200%)',
         WebkitBackdropFilter: 'blur(28px) saturate(200%)',
@@ -62,11 +64,12 @@ export function BottomNav() {
               : hasUnfinishedHabits
                 ? "Habits need attention"
                 : "Setup suggestions are waiting";
+          const accessibleLabel = item.id === "talk" ? "Talk to D W" : item.label;
 
           return (
-            <button
+            <Link
               key={item.id}
-              onClick={() => item.path && setLocation(item.path)}
+              href={item.path}
               className={cn(
                 "flex flex-col items-center justify-center flex-1 min-w-0 h-12 rounded-xl transition-all duration-200 relative",
                 isActive
@@ -75,7 +78,7 @@ export function BottomNav() {
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               )}
               data-testid={`nav-${item.id}`}
-              aria-label={attentionLabel ? `${item.label}, ${attentionLabel}` : item.label}
+              aria-label={attentionLabel ? `${accessibleLabel}, ${attentionLabel}` : accessibleLabel}
               aria-current={isActive ? "page" : undefined}
               {...(tourAttr && { "data-tour": tourAttr })}
             >
@@ -109,7 +112,7 @@ export function BottomNav() {
               )}>
                 {item.label}
               </span>
-            </button>
+            </Link>
           );
         })}
       </div>

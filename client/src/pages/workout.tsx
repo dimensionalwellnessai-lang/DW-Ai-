@@ -1,3 +1,8 @@
+import { getExerciseWithMatchType } from "@/lib/exercise-animations";
+import type { Exercise as StoredExercise, SavedContent, WorkoutPlan as StoredWorkoutPlan } from "@shared/schema";
+import { cue } from "@shared/together";
+import { exerciseCue } from "@/components/calendar-together-button";
+import { useAuth } from "@/hooks/use-auth";
 import { TogetherButton } from "@/components/together";
 import { useState, useRef, useEffect } from "react";
 import { useLocation, useSearch } from "wouter";
@@ -111,41 +116,14 @@ interface WorkoutData {
   tips?: string[];
 }
 
-interface Exercise {
-  id: string;
-  name: string;
-  sets?: number;
-  reps?: string;
-  duration?: string;
-  restSeconds?: number;
-  equipment?: string[];
-  animationId: string; // Reference to ExerciseAnimationData.id (e.g., 'push-up', 'squat')
-  formTips?: string[];
-}
-
-interface WorkoutPlan {
-  id: string;
-  title: string;
-  summary: string;
-  source: 'ai-generated' | 'user-created' | 'imported';
-  equipment: string[];
-  goal: string;
-  daysPerWeek: number;
-  days: {
-    dayOfWeek: string;
-    focus: string;
-    exercises: Exercise[];
-    isRestDay: boolean;
-  }[];
-  createdAt: string;
-  approvedAt?: string;
-}
 
 // Helper to construct YouTube thumbnail URL from video ID
 const getYouTubeThumbnail = (videoId: string, size: "default" | "medium" | "high" = "medium") => {
   const sizeMap = { default: "default", medium: "mqdefault", high: "hqdefault" };
   return `https://i.ytimg.com/vi/${videoId}/${sizeMap[size]}.jpg`;
 };
+
+const EMPTY_PLANS: StoredWorkoutPlan[] = [];
 
 const SAMPLE_WORKOUTS: WorkoutData[] = [
   {
@@ -262,6 +240,8 @@ const SAMPLE_WORKOUTS: WorkoutData[] = [
 ];
 
 export default function WorkoutPage() {
+  const { user, hasKnownSession } = useAuth();
+  const ownerId = user?.id;
   usePageMeta("Workouts", "Access personalized workout programs and training plans.");
   useTutorialStart("workout", 1000);
   const [, setLocation] = useLocation();
@@ -271,9 +251,9 @@ export default function WorkoutPage() {
   
   const [bodyScanOpen, setBodyScanOpen] = useState(false);
   const [formCheckOpen, setFormCheckOpen] = useState(false);
-  const [bodyProfile, setBodyProfile] = useState<BodyProfile | null>(getBodyProfile());
-  const [savedWorkouts, setSavedWorkouts] = useState<SavedRoutine[]>(getSavedRoutinesByType("workout"));
-  const [hasBodyScan, setHasBodyScan] = useState(hasCompletedBodyScan());
+  const [bodyProfile, setBodyProfile] = useState<BodyProfile | null>(getBodyProfile(ownerId));
+  const [guestSavedWorkouts, setSavedWorkouts] = useState<SavedRoutine[]>(getSavedRoutinesByType("workout"));
+  const [hasBodyScan, setHasBodyScan] = useState(hasCompletedBodyScan(ownerId));
   const [selectedWorkout, setSelectedWorkout] = useState<WorkoutData | null>(null);
   const [selectedPickedWorkout, setSelectedPickedWorkout] = useState<WorkoutData | null>(null);
   const [expandedWorkout, setExpandedWorkout] = useState<number | null>(null);
@@ -318,10 +298,34 @@ export default function WorkoutPage() {
   const [selectedExercise, setSelectedExercise] = useState<string>("");
   const [selectedExerciseContext, setSelectedExerciseContext] = useState<string>("");
   
-  // AI-generated workout plans - populated when user creates plans via AI chat
-  // Plans will be saved to guest storage or database after user approval
-  const [savedWorkoutPlans, setSavedWorkoutPlans] = useState<WorkoutPlan[]>([]);
-  const [selectedPlan, setSelectedPlan] = useState<WorkoutPlan | null>(null);
+  const [selectedPlan, setSelectedPlan] = useState<StoredWorkoutPlan | null>(null);
+  const {
+    data: savedWorkoutPlans = EMPTY_PLANS, isLoading: workoutPlansLoading, isError: workoutPlansError, refetch: refreshPlans,
+  } = useQuery<StoredWorkoutPlan[]>({
+    queryKey: ["/api/workout-plans", user?.id],
+    enabled: !!user,
+    queryFn: async () => (await apiRequest("GET", "/api/workout-plans")).json(),
+  });
+  const { data: savedLibrary = [] } = useQuery<SavedContent[]>({
+    queryKey: ["/api/library", user?.id, "workout"],
+    enabled: !!user,
+    queryFn: async () => (await apiRequest("GET", "/api/library?type=workout")).json(),
+  });
+  const savedWorkouts = user ? savedLibrary.map(item => ({
+    id: item.id,
+    title: item.title,
+    description: item.description ?? "",
+    data: { duration: Number(item.duration) || 20, ...(item.metadata as object | null) },
+    tags: Array.isArray((item.metadata as AddToSheetItem["metadata"])?.tags)
+      ? (item.metadata as AddToSheetItem["metadata"])!.tags : [],
+  })) : hasKnownSession ? guestSavedWorkouts : [];
+  const {
+    data: selectedExercises = [], isLoading: exercisesLoading, isError: exercisesError, refetch: refreshExercises,
+  } = useQuery<StoredExercise[]>({
+    queryKey: ["/api/workout-plans", selectedPlan?.id, "exercises"],
+    enabled: Boolean(user && selectedPlan?.userId === user.id && selectedPlan.id),
+    queryFn: async () => (await apiRequest("GET", "/api/workout-plans/" + encodeURIComponent(selectedPlan!.id) + "/exercises")).json(),
+  });
   const [selectedExerciseAnimation, setSelectedExerciseAnimation] = useState<string | null>(null);
   const [showPlanDetails, setShowPlanDetails] = useState(false);
   const [sessionEngineOpen, setSessionEngineOpen] = useState(false);
@@ -401,34 +405,23 @@ export default function WorkoutPage() {
   };
   
   useEffect(() => {
-    if (selectedWorkoutParam) {
-      const decodedTitle = selectedWorkoutParam;
-      const matchingIndex = SAMPLE_WORKOUTS.findIndex(w => w.title === decodedTitle);
-      
-      if (matchingIndex !== -1) {
-        setHighlightedWorkout(decodedTitle);
-        setExpandedWorkout(matchingIndex);
-        
-        setTimeout(() => {
-          const ref = workoutRefs.current[decodedTitle];
-          if (ref) {
-            ref.scrollIntoView({ behavior: "smooth", block: "center" });
-          }
-        }, 100);
-        
-        setTimeout(() => {
-          setHighlightedWorkout(null);
-        }, 3000);
-      } else {
-        toast({
-          title: "Workout not found",
-          description: `Could not find "${decodedTitle}"`,
-          variant: "destructive",
-        });
-      }
+    if (!selectedWorkoutParam) return;
+    const exactPlan = savedWorkoutPlans.find(plan => plan.id === selectedWorkoutParam);
+    if (exactPlan) {
+      setSelectedPlan(exactPlan);
+      setShowPlanDetails(true);
+      return;
     }
-  }, [selectedWorkoutParam, toast]);
-  
+
+    const matchingIndex = SAMPLE_WORKOUTS.findIndex(workout => workout.title === selectedWorkoutParam);
+    if (matchingIndex === -1) return;
+    setHighlightedWorkout(selectedWorkoutParam);
+    setExpandedWorkout(matchingIndex);
+    const scroll = setTimeout(() => workoutRefs.current[selectedWorkoutParam]?.scrollIntoView({ block: "center" }), 100);
+    const clear = setTimeout(() => setHighlightedWorkout(null), 3000);
+    return () => { clearTimeout(scroll); clearTimeout(clear); };
+  }, [selectedWorkoutParam, savedWorkoutPlans]);
+
   // AI-powered workout suggestion when user asks
   const workoutAiMutation = useMutation({
     mutationKey: ["ai-workout-search"],
@@ -463,7 +456,7 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
     },
   });
   const spiritualProfile = getSpiritualProfile();
-  const signals = getDimensionSignals();
+  const signals = getDimensionSignals(ownerId);
   const seeksCalmOrMindfulness = signals.mindfulState === "calm" || 
     spiritualProfile?.practices?.includes("yoga") || 
     spiritualProfile?.practices?.includes("meditation");
@@ -544,19 +537,31 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
 
   const handleBodyScanComplete = () => {
     setBodyScanOpen(false);
-    setBodyProfile(getBodyProfile());
-    setHasBodyScan(hasCompletedBodyScan());
+    setBodyProfile(getBodyProfile(ownerId));
+    setHasBodyScan(hasCompletedBodyScan(ownerId));
   };
 
-  const handleSaveWorkout = (workout: typeof SAMPLE_WORKOUTS[0]) => {
+  const handleSaveWorkout = async (workout: WorkoutData) => {
+    if (user) {
+      try {
+        await apiRequest("POST", "/api/library", {
+          contentType: "workout", title: workout.title, description: workout.description, duration: workout.duration,
+          metadata: { intensity: workout.intensity, steps: workout.steps, tags: workout.tags, equipment: workout.equipment },
+        });
+        await queryClient.invalidateQueries({ queryKey: ["/api/library"] });
+        toast({ title: "Workout saved to your Library" });
+      } catch {
+        toast({ title: "Library couldn’t confirm the save", variant: "destructive" });
+      }
+      return;
+    }
+    if (!hasKnownSession) return;
     const saved = saveRoutine({
-      type: "workout",
-      title: workout.title,
-      description: workout.description,
-      data: { duration: workout.duration, intensity: workout.intensity },
+      type: "workout", title: workout.title, description: workout.description,
+      data: { duration: workout.duration, intensity: workout.intensity, steps: workout.steps },
       tags: workout.tags,
     });
-    setSavedWorkouts([saved, ...savedWorkouts]);
+    setSavedWorkouts([saved, ...guestSavedWorkouts]);
   };
 
   const getPersonalizedRecommendation = (): { workout: typeof SAMPLE_WORKOUTS[0]; why: string } | null => {
@@ -650,7 +655,11 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
         </div>
 
         {/* Tabs */}
-        <Tabs defaultValue="today" className="max-w-2xl mx-auto w-full px-4 pb-24">
+        {selectedWorkoutParam && !workoutPlansLoading && !workoutPlansError &&
+          !savedWorkoutPlans.some(plan => plan.id === selectedWorkoutParam) &&
+          !SAMPLE_WORKOUTS.some(workout => workout.title === selectedWorkoutParam) &&
+          <p role="status" className="px-4 py-2 text-sm text-muted-foreground">That workout is unavailable. Open a workout you have saved to this account.</p>}
+        <Tabs defaultValue={selectedWorkoutParam ? "plans" : "today"} className="max-w-2xl mx-auto w-full px-4 pb-24">
           <TabsList className="w-full grid grid-cols-3 my-4">
             <TabsTrigger value="today" data-testid="tab-today">Today</TabsTrigger>
             <TabsTrigger value="library" data-testid="tab-library">Library</TabsTrigger>
@@ -1095,30 +1104,18 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
 
           {/* ── My Plans Tab ────────────────────────────────── */}
           <TabsContent value="plans" className="space-y-4">
+            {workoutPlansLoading && <p role="status" className="text-sm text-muted-foreground">Loading workout plans…</p>}
+            {workoutPlansError && <Button variant="outline" onClick={() => void refreshPlans()}>Retry loading workout plans</Button>}
             {savedWorkoutPlans.length > 0 && (
-              <div className="space-y-3">
-                <h2 className="font-semibold text-sm flex items-center gap-2">
-                  <Wand2 className="w-4 h-4 text-primary" />AI Plans
-                </h2>
-                {savedWorkoutPlans.map((plan) => (
-                  <Card
-                    key={plan.id}
-                    className="hover-elevate cursor-pointer"
-                    onClick={() => { setSelectedPlan(plan); setShowPlanDetails(true); }}
-                  >
-                    <CardContent className="p-4">
-                      <h4 className="font-medium text-sm mb-1">{plan.title}</h4>
-                      <p className="text-xs text-muted-foreground mb-2">{plan.summary}</p>
-                      <div className="flex gap-2 flex-wrap">
-                        <Badge variant="outline" className="text-xs">{plan.daysPerWeek} days/week</Badge>
-                        {plan.equipment.map((eq) => (
-                          <Badge key={eq} variant="secondary" className="text-xs">{eq.replace('-', ' ')}</Badge>
-                        ))}
-                      </div>
-                    </CardContent>
-                  </Card>
+              <section className="space-y-3" aria-label="Saved workout plans">
+                <h2 className="font-semibold text-sm">Saved workout plans</h2>
+                {savedWorkoutPlans.map(plan => (
+                  <button type="button" key={plan.id} className="w-full rounded-xl border p-4 text-left hover:bg-muted" onClick={() => { setSelectedPlan(plan); setShowPlanDetails(true); }}>
+                    <span className="block font-medium">{plan.title}</span>
+                    {plan.summary && <span className="block text-sm text-muted-foreground">{plan.summary}</span>}
+                  </button>
                 ))}
-              </div>
+              </section>
             )}
 
             {savedWorkouts.length > 0 && (
@@ -1292,7 +1289,7 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
           }}
         />
 
-        <BodyScanDialog open={bodyScanOpen} onClose={() => setBodyScanOpen(false)} onComplete={handleBodyScanComplete} />
+        <BodyScanDialog ownerId={ownerId} open={bodyScanOpen} onClose={() => setBodyScanOpen(false)} onComplete={handleBodyScanComplete} />
         <FormCheckDialog open={formCheckOpen} onClose={() => setFormCheckOpen(false)} exerciseName={selectedExercise} />
 
         {addItem && (
@@ -1419,54 +1416,42 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
           </DialogContent>
         </Dialog>
 
-        <Dialog open={showPlanDetails} onOpenChange={setShowPlanDetails}>
-          <DialogContent className="max-w-md max-h-[80vh] overflow-y-auto">
+        <Dialog open={showPlanDetails && !!user && selectedPlan?.userId === user.id} onOpenChange={setShowPlanDetails}>
+          <DialogContent className="max-w-md max-h-[85dvh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{selectedPlan?.title}</DialogTitle>
-              <DialogDescription>{selectedPlan?.summary}</DialogDescription>
+              <DialogDescription>{selectedPlan?.summary || "Exercises saved to this workout plan."}</DialogDescription>
             </DialogHeader>
-            {selectedPlan && (
-              <div className="space-y-4">
-                <div className="flex gap-2 flex-wrap">
-                  <Badge variant="outline">{selectedPlan.daysPerWeek} days/week</Badge>
-                  <Badge variant="secondary">{selectedPlan.goal}</Badge>
-                  {selectedPlan.equipment.map((eq) => (
-                    <Badge key={eq} variant="outline" className="text-xs">{eq.replace('-', ' ')}</Badge>
-                  ))}
-                </div>
-                {selectedPlan.days.map((day, idx) => (
-                  <Card key={idx}>
-                    <CardHeader>
-                      <CardTitle className="text-sm">{day.dayOfWeek} — {day.focus}</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-2">
-                      {day.isRestDay ? (
-                        <p className="text-sm text-muted-foreground">Rest Day — Recovery</p>
-                      ) : (
-                        day.exercises.map((exercise, exIdx) => (
-                          <div
-                            key={exIdx}
-                            className="p-3 border rounded-lg hover:bg-muted/50 cursor-pointer transition-colors"
-                            onClick={() => setSelectedExerciseAnimation(exercise.animationId)}
-                          >
-                            <div className="flex items-center justify-between">
-                              <div>
-                                <h5 className="font-medium text-sm">{exercise.name}</h5>
-                                <p className="text-xs text-muted-foreground">
-                                  {exercise.sets && `${exercise.sets} sets × `}
-                                  {exercise.reps || exercise.duration}
-                                  {exercise.restSeconds && ` • ${exercise.restSeconds}s rest`}
-                                </p>
-                              </div>
-                              <Button variant="ghost" size="sm"><Play className="h-4 w-4" /></Button>
-                            </div>
-                          </div>
-                        ))
-                      )}
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
+            {exercisesLoading && <p role="status">Loading saved exercises…</p>}
+            {exercisesError && <Button variant="outline" onClick={() => void refreshExercises()}>Retry loading exercises</Button>}
+            {!exercisesLoading && !exercisesError && !selectedExercises.length && <p>No exercises are saved to this plan yet.</p>}
+            {selectedPlan && selectedExercises.length > 0 && (
+              <>
+                <ol className="list-decimal space-y-2 pl-5 text-sm">
+                  {selectedExercises.map(exercise => {
+                    const demo = getExerciseWithMatchType(exercise.title);
+                    return (
+                      <li key={exercise.id}>
+                        {exerciseCue(exercise)}
+                        {demo && !demo.isClosestMatch && <Button variant="ghost" size="sm" onClick={() => {
+                          setShowPlanDetails(false);
+                          setSelectedExerciseAnimation(demo.exercise.id);
+                        }}>View {exercise.title} demo</Button>}
+                      </li>
+                    );
+                  })}
+                </ol>
+                <TogetherButton
+                  label="Start this workout with DW"
+                  plan={{ kind: "workout", title: selectedPlan.title, steps: selectedExercises.map(exercise => cue(exerciseCue(exercise))) }}
+                  onOpen={() => setShowPlanDetails(false)}
+                />
+                <Button variant="outline" onClick={() => {
+                  setShowPlanDetails(false);
+                  setAddItem({ type: "workout", title: selectedPlan.title, description: selectedPlan.summary ?? undefined,
+                    linkedId: selectedPlan.id, metadata: { steps: selectedExercises.map(exerciseCue) } });
+                }}>Schedule this workout</Button>
+              </>
             )}
           </DialogContent>
         </Dialog>

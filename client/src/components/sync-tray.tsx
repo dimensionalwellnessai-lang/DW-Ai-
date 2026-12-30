@@ -124,7 +124,7 @@ export function SyncTray() {
 
   return (
     <Card 
-      className="fixed bottom-4 right-4 z-50 w-80 shadow-lg border"
+      className="mx-auto my-3 w-[calc(100%-2rem)] max-w-lg shrink-0 border"
       data-testid="sync-tray"
     >
       <div className="p-3">

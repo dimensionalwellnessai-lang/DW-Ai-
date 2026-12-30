@@ -4,6 +4,7 @@ export const ACCOUNT_EXPORT_SECTIONS = {
   goals: "/api/goals",
   habits: "/api/habits",
   "mood-logs": "/api/mood-logs",
+  dailyCheckins: "/api/daily-checkins",
   conversations: "/api/conversations",
   routines: "/api/routines",
   tasks: "/api/tasks",

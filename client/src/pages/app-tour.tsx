@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,8 @@ import {
 } from "@/lib/guest-storage";
 import { useQuery } from "@tanstack/react-query";
 import { usePageMeta } from "@/hooks/use-page-meta";
+import { useAuth } from "@/hooks/use-auth";
+import { useInteractiveTour } from "@/components/interactive-tour-context";
 
 interface Milestone {
   id: string;
@@ -45,17 +47,17 @@ const GUIDE_SECTIONS: GuideSection[] = [
     id: "full-tour",
     title: "Tour the Whole App",
     icon: Sparkles,
-    description: "Take a complete guided tour through all of DW's features. Perfect for first-time users.",
-    tips: ["Learn about all 9 wellness dimensions", "See how tracking, planning, and AI work together", "Takes about 5–10 minutes"],
-    path: "/",
+    description: "See how DW, Home, Calendar, and My Life work together.",
+    tips: ["Find the next activity", "Resume a saved guided session", "Find an outcome in Review"],
+    path: "/command-center",
     isFullTour: true
   },
   {
     id: "command-center",
-    title: "Command Center",
+    title: "Home",
     icon: Target,
-    description: "Your home base. See everything at a glance — water, calories, goals, habits, and all 9 wellness dimensions.",
-    tips: ["Tap any card to dive deeper", "Quick stats show today's progress", "DW proactive nudges live here"],
+    description: "See what’s next, open your life areas from the orbit, and choose when to resume.",
+    tips: ["Open your Master Life Plan from the orbit", "Find a feature or a saved task with Search", "Use Support & quiet mode to set your preferences"],
     path: "/command-center"
   },
   {
@@ -127,7 +129,7 @@ const GUIDE_SECTIONS: GuideSection[] = [
     title: "Life Calendar",
     icon: Calendar,
     description: "See your whole life in one calendar — workouts, meals, habits, and more.",
-    tips: ["Default week view shows your immediate schedule", "Color-coded by dimension", "Add events from any feature"],
+    tips: ["Open the day, week, or month you need", "Open an event to see its details", "Choose Do this with DW when a guided session is available"],
     path: "/calendar"
   },
   {
@@ -148,9 +150,11 @@ const QUICK_TIPS = [
 ];
 
 function MilestoneList() {
-  const { data: goals = [] } = useQuery<any[]>({ queryKey: ["/api/goals"] });
-  const { data: habits = [] } = useQuery<any[]>({ queryKey: ["/api/habits"] });
-  const { data: journalEntries = [] } = useQuery<any[]>({ queryKey: ["/api/journal"] });
+  const { user } = useAuth();
+  const enabled = Boolean(user);
+  const { data: goals = [] } = useQuery<unknown[]>({ queryKey: ["/api/goals"], enabled });
+  const { data: habits = [] } = useQuery<unknown[]>({ queryKey: ["/api/habits"], enabled });
+  const { data: journalEntries = [] } = useQuery<unknown[]>({ queryKey: ["/api/journal"], enabled });
 
   const milestones: Milestone[] = [
     {
@@ -160,7 +164,7 @@ function MilestoneList() {
       icon: Heart,
       path: "/life-blueprint",
       color: "text-blue-500",
-      check: () => hasCompletedBodyScan() || undefined,
+      check: () => hasCompletedBodyScan(user?.id) || undefined,
       ctaLabel: "Set up",
     },
     {
@@ -170,7 +174,7 @@ function MilestoneList() {
       icon: Target,
       path: "/goals",
       color: "text-violet-500",
-      check: () => Array.isArray(goals) && goals.length > 0 ? true : undefined,
+      check: () => Boolean(user && Array.isArray(goals) && goals.length > 0) || undefined,
       ctaLabel: "Set a goal",
     },
     {
@@ -180,7 +184,7 @@ function MilestoneList() {
       icon: RepeatIcon,
       path: "/habits",
       color: "text-emerald-500",
-      check: () => Array.isArray(habits) && habits.length > 0 ? true : undefined,
+      check: () => Boolean(user && Array.isArray(habits) && habits.length > 0) || undefined,
       ctaLabel: "Add habit",
     },
     {
@@ -190,7 +194,7 @@ function MilestoneList() {
       icon: Utensils,
       path: "/meal-prep",
       color: "text-orange-500",
-      check: () => getMealPrepPreferences() !== null ? true : undefined,
+      check: () => !user && getMealPrepPreferences() !== null || undefined,
       ctaLabel: "Set preferences",
     },
     {
@@ -200,7 +204,7 @@ function MilestoneList() {
       icon: Sparkles,
       path: "/spiritual",
       color: "text-purple-500",
-      check: () => hasCompletedSpiritualProfile() ? true : undefined,
+      check: () => !user && hasCompletedSpiritualProfile() || undefined,
       ctaLabel: "Set up",
     },
     {
@@ -210,7 +214,7 @@ function MilestoneList() {
       icon: Wallet,
       path: "/finances",
       color: "text-green-500",
-      check: () => hasCompletedFinanceProfile() ? true : undefined,
+      check: () => !user && hasCompletedFinanceProfile() || undefined,
       ctaLabel: "Set up",
     },
     {
@@ -220,7 +224,7 @@ function MilestoneList() {
       icon: BookOpen,
       path: "/journal",
       color: "text-teal-500",
-      check: () => Array.isArray(journalEntries) && journalEntries.length > 0 ? true : undefined,
+      check: () => Boolean(user && Array.isArray(journalEntries) && journalEntries.length > 0) || undefined,
       ctaLabel: "Write entry",
     },
     {
@@ -231,6 +235,7 @@ function MilestoneList() {
       path: "/talk",
       color: "text-primary",
       check: () => {
+        if (user) return undefined;
         try {
           const history = localStorage.getItem("dw:chat_history") || localStorage.getItem("dw:conversations");
           return history && history.length > 50 ? true : undefined;
@@ -301,10 +306,11 @@ export default function AppTourPage() {
   usePageMeta("App Tour", "Explore the key features of DW Wellness AI.");
   const [, setLocation] = useLocation();
   const [activeTab, setActiveTab] = useState<"start" | "guide">("start");
+  const { startTour } = useInteractiveTour();
 
   const handleStartFullTour = () => {
-    try { localStorage.setItem("dw:tour_pending_start", "true"); } catch {}
-    setLocation("/");
+    setLocation("/command-center");
+    startTour();
   };
 
   return (
@@ -317,7 +323,7 @@ export default function AppTourPage() {
           <div className="text-center py-2">
             <h2 className="text-xl font-semibold mb-1">Welcome to DW Wellness AI</h2>
             <p className="text-muted-foreground text-sm">
-              Your intelligent companion across all 9 dimensions of wellness.
+              Learn how your plan, calendar, activities, and conversations work together.
             </p>
           </div>
 
@@ -340,17 +346,17 @@ export default function AppTourPage() {
           {activeTab === "start" && (
             <div className="space-y-4">
               {/* Full tour CTA */}
-              <Card className="bg-primary/5 border-primary/20 cursor-pointer hover:shadow-md transition-all" onClick={handleStartFullTour}>
-                <CardContent className="p-4 flex items-center gap-4">
+              <Card className="border-primary/20 bg-primary/5">
+                <button type="button" className="flex w-full items-center gap-4 rounded-xl p-4 text-left hover:bg-primary/5" onClick={handleStartFullTour}>
                   <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
                     <Sparkles className="h-6 w-6 text-primary" />
                   </div>
                   <div className="flex-1">
                     <p className="font-semibold">Take the Guided Tour</p>
-                    <p className="text-sm text-muted-foreground">5–10 min interactive walkthrough of everything DW can do</p>
+                    <p className="text-sm text-muted-foreground">Walk through Home, DW, and Calendar</p>
                   </div>
                   <ArrowRight className="h-5 w-5 text-primary shrink-0" />
-                </CardContent>
+                </button>
               </Card>
 
               <MilestoneList />

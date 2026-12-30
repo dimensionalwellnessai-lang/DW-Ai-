@@ -18,6 +18,12 @@ case "$1" in
   *) usage ;;
 esac
 address="$2"
+web_port="${DWAI_TEST_WEB_PORT:-55443}"
+db_port="${DWAI_TEST_DB_PORT:-55439}"
+for port in "$web_port" "$db_port"; do
+  [[ "$port" =~ ^[1-9][0-9]{3,4}$ ]] && (( port >= 1024 && port <= 65535 )) || usage
+done
+[[ "$web_port" != "$db_port" ]] || usage
 for command in node initdb pg_ctl openssl curl; do
   command -v "$command" >/dev/null || { echo "Missing $command. See the first iPhone test in the release checklist."; exit 1; }
 done
@@ -70,10 +76,10 @@ initdb -D "$work_dir/postgres" -U dwai_test --auth-host=scram-sha-256 --auth-loc
   { cat "$work_dir/initdb.log"; exit 1; }
 rm "$work_dir/postgres-password"
 pg_ctl -D "$work_dir/postgres" -l "$work_dir/postgres.log" \
-  -o "-h 127.0.0.1 -p 55439 -c unix_socket_directories=''" -w start ||
+  -o "-h 127.0.0.1 -p $db_port -c unix_socket_directories=''" -w start ||
   { cat "$work_dir/postgres.log"; exit 1; }
 clean_env=(env -i "HOME=$HOME" "PATH=$PATH" "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}")
-"${clean_env[@]}" PGHOST=127.0.0.1 PGPORT=55439 PGUSER=dwai_test PGPASSWORD="$pg_password" PGDATABASE=postgres \
+"${clean_env[@]}" PGHOST=127.0.0.1 "PGPORT=$db_port" PGUSER=dwai_test PGPASSWORD="$pg_password" PGDATABASE=postgres \
   node --input-type=module -e '
     import pg from "pg";
     const client = new pg.Client();
@@ -81,7 +87,7 @@ clean_env=(env -i "HOME=$HOME" "PATH=$PATH" "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-
     try { await client.query("CREATE DATABASE dwai_iphone"); }
     finally { await client.end(); }
   '
-db_url="postgresql://dwai_test:$pg_password@127.0.0.1:55439/dwai_iphone"
+db_url="postgresql://dwai_test:$pg_password@127.0.0.1:$db_port/dwai_iphone"
 unset pg_password
 
 echo "Preparing the disposable database and building the app…"
@@ -123,9 +129,9 @@ if ! {
 fi
 rm "$work_dir/ca.key"
 
-origin="https://$address:55443"
+origin="https://$address:$web_port"
 "${clean_env[@]}" "DATABASE_URL=$db_url" "SESSION_SECRET=$(openssl rand -hex 32)" \
-  NODE_ENV=production PORT=55443 "DWAI_BIND_HOST=$address" \
+  NODE_ENV=production "PORT=$web_port" "DWAI_BIND_HOST=$address" \
   "DWAI_TEST_TLS_CERT=$work_dir/server.pem" "DWAI_TEST_TLS_KEY=$work_dir/server.key" \
   "APP_URL=$origin" "APP_BASE_URL=$origin" DWAI_CHAT_LOCAL_ONLY=1 MEDITATION_AUDIO_PREWARM=0 \
   OPENAI_API_KEY=local-test-placeholder OPENAI_BASE_URL=http://127.0.0.1:1/v1 \

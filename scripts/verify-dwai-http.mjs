@@ -77,6 +77,39 @@ for (const path of ["/api/operating-cycle?timezone=America%2FLos_Angeles", "/api
   await newcomer.request(path);
 }
 console.log("PASS: two real CSRF-protected registration sessions, authenticated app shell routes and empty newcomer state");
+assert.equal((await newcomer.request("/api/auth/role")).role, "user");
+await newcomer.request("/api/admin/metrics/summary", "GET", undefined, 403);
+for (const path of ["/api/life-dimension-assessments", "/api/dimension-systems", "/api/wellness-preferences", "/api/astrology/predictions", "/api/cosmic/consent"]) {
+  await newcomer.request(path);
+}
+await newcomer.request("/api/cosmic/consent", "PATCH", { useAstrologyInGuidance: true });
+assert.equal((await newcomer.request("/api/cosmic/consent")).useAstrologyInGuidance, true);
+assert.equal((await owner.request("/api/cosmic/consent")).useAstrologyInGuidance, false);
+console.log("PASS: mounted role, admin, dimension and Cosmic handlers returned their expected owner-scoped contracts");
+
+const activityDraft = {
+  title: "Fictional Calendar retry", description: "Put on comfortable shoes.", eventType: "workout",
+  startTime: "2027-01-01T17:00:00.000Z", endTime: "2027-01-01T17:30:00.000Z",
+  requestId: randomUUID(), expectedOwner: ownerAccount.id,
+};
+const [firstCalendar, duplicateCalendar] = await Promise.all([
+  owner.request("/api/calendar", "POST", activityDraft),
+  owner.request("/api/calendar", "POST", activityDraft),
+]);
+assert.equal(firstCalendar.id, duplicateCalendar.id);
+assert.equal(firstCalendar.userId, ownerAccount.id);
+assert.equal((await owner.request("/api/calendar")).filter(event => event.id === firstCalendar.id).length, 1);
+await newcomer.request("/api/calendar/" + firstCalendar.id, "GET", undefined, 404);
+await newcomer.request("/api/calendar/" + firstCalendar.id, "PATCH", { title: "Do not change" }, 404);
+await newcomer.request("/api/calendar", "POST", activityDraft, 409);
+assert.equal((await newcomer.request("/api/calendar")).some(event => event.title === activityDraft.title), false);
+console.log("PASS: Calendar retries returned one owned event, and another account could neither read nor change it");
+const mediaAvailability = await owner.request("/api/body-scan/availability");
+assert.equal(mediaAvailability.available, false);
+await owner.request("/api/body-scan/analyze", "POST", {}, 503);
+console.log("PASS: private test reports visual analysis unavailable and does not accept media for a disabled provider");
+
+
 
 const marker = "walkthrough" + randomUUID().replaceAll("-", "");
 const source = await owner.request("/api/knowledge/sources", "POST", {

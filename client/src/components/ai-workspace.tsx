@@ -980,7 +980,7 @@ export function AIWorkspace() {
       messagesOverride?: ChatMessage[];
     }) => {
       const lifeContext = buildLifeSystemContext();
-      const energyContext = getEnergyContextForAPI();
+      const energyContext = getEnergyContextForAPI(user?.id);
       
       // Cancel any existing stream before starting a new one
       if (activeStreamAbortController.current) {

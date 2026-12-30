@@ -1,9 +1,12 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { cameraLabels, useWorkoutCamera } from "@/hooks/use-workout-camera";
+import { useBodyScanAvailability } from "@/hooks/use-body-scan-availability";
 import { apiRequest } from "@/lib/queryClient";
-import { Camera, RotateCcw, Sparkles, Loader2, X, Volume2, Mic, MicOff, Zap, ZapOff, RefreshCw } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Camera, Loader2, RotateCcw, Sparkles, Volume2 } from "lucide-react";
 
 interface FormCheckDialogProps {
   open: boolean;
@@ -25,7 +28,9 @@ export function FormCheckDialog({ open, onClose, exerciseName = "" }: FormCheckD
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const motionCanvasRef = useRef<HTMLCanvasElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const camera = useWorkoutCamera(videoRef);
+  const closeCamera = camera.closeCamera;
+  const analysisRequest = useRef<symbol>();
   const prevFrameRef = useRef<ImageData | null>(null);
   const motionHistRef = useRef<number[]>([]);
   const wasIncreasingRef = useRef(false);
@@ -34,31 +39,20 @@ export function FormCheckDialog({ open, onClose, exerciseName = "" }: FormCheckD
   const motionTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const liveCountRef = useRef(8);
 
-  const [cameraActive, setCameraActive] = useState(false);
+  const cameraActive = Boolean(camera.facing);
+  const ai = useBodyScanAvailability(open && cameraActive);
+  const providerAvailable = ai.data?.available === true;
   const [exercise, setExercise] = useState(exerciseName);
   const [analysis, setAnalysis] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const [facingMode, setFacingMode] = useState<"user" | "environment">("environment");
+  const [allowAnalysis, setAllowAnalysis] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const [editingExercise, setEditingExercise] = useState(false);
   const [liveCoach, setLiveCoach] = useState(false);
   const [liveCountdown, setLiveCountdown] = useState(8);
   const [repCount, setRepCount] = useState(0);
   const [repDetecting, setRepDetecting] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { setExercise(exerciseName); }, [exerciseName]);
-
-  const stopCamera = useCallback(() => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(t => t.stop());
-      streamRef.current = null;
-    }
-    if (videoRef.current) videoRef.current.srcObject = null;
-    setCameraActive(false);
-    prevFrameRef.current = null;
-  }, []);
 
   const stopAllTimers = useCallback(() => {
     if (liveTimerRef.current) { clearInterval(liveTimerRef.current); liveTimerRef.current = null; }
@@ -66,79 +60,73 @@ export function FormCheckDialog({ open, onClose, exerciseName = "" }: FormCheckD
   }, []);
 
   useEffect(() => {
-    if (!open) {
-      stopAllTimers();
-      stopCamera();
-      setAnalysis(null);
-      setCameraError(null);
-      setIsAnalyzing(false);
-      setLiveCoach(false);
-      setRepCount(0);
-      setRepDetecting(false);
-      if (window.speechSynthesis) window.speechSynthesis.cancel();
-    }
-  }, [open, stopCamera, stopAllTimers]);
+    if (open) return;
+    stopAllTimers();
+    closeCamera();
+    setAllowAnalysis(false);
+    setAnalysis(null);
+    setRepCount(0);
+    setRepDetecting(false);
+    window.speechSynthesis?.cancel();
+  }, [open, closeCamera, stopAllTimers]);
 
-  const startCamera = useCallback(async (mode?: "user" | "environment") => {
-    const facing = mode ?? facingMode;
-    try {
-      setCameraError(null);
-      if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: facing, width: { ideal: 720 }, height: { ideal: 1280 } },
-        audio: false,
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-        setCameraActive(true);
-      }
-    } catch {
-      setCameraError("Camera access denied. Please allow camera permissions and try again.");
-    }
-  }, [facingMode]);
-
-  useEffect(() => { if (open) startCamera(); }, [open]);
-
-  const flipCamera = useCallback(() => {
-    const next = facingMode === "environment" ? "user" : "environment";
-    setFacingMode(next);
-    startCamera(next);
-  }, [facingMode, startCamera]);
+  useEffect(() => {
+    if (cameraActive) return;
+    analysisRequest.current = undefined;
+    setIsAnalyzing(false);
+    setLiveCoach(false);
+    prevFrameRef.current = null;
+    motionHistRef.current = [];
+    wasIncreasingRef.current = false;
+  }, [cameraActive]);
 
   const captureFrameAndAnalyze = useCallback(async () => {
-    if (!videoRef.current || !canvasRef.current || isAnalyzing) return;
+    if (!providerAvailable || !allowAnalysis || !cameraActive || analysisRequest.current) return;
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    canvas.width = video.videoWidth || 320;
-    canvas.height = video.videoHeight || 480;
+    if (!video || !canvas || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    ctx.drawImage(video, 0, 0);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.75);
 
+    const request = Symbol("form-analysis");
+    analysisRequest.current = request;
     setIsAnalyzing(true);
     setAnalysis(null);
     try {
-      const result: any = await apiRequest("POST", "/api/body-scan/analyze", {
-        photoDataUrl: dataUrl,
-        exercise: exercise || "general exercise",
+      const scale = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const photoDataUrl = canvas.toDataURL("image/jpeg", 0.75);
+      const response = await apiRequest("POST", "/api/body-scan/analyze", {
+        photoDataUrl,
+        photoConsent: true,
+        exercise: exercise.trim() || "general exercise",
       });
-      const text = result?.analysis || "Couldn't get feedback right now. Try again.";
+      const result: { analysis?: unknown } = await response.json();
+      if (analysisRequest.current !== request) return;
+      if (typeof result.analysis !== "string" || !result.analysis.trim()) {
+        throw new Error("Empty form feedback");
+      }
+      const text = result.analysis.trim();
       setAnalysis(text);
       if (!isMuted && window.speechSynthesis) {
         window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text.slice(0, 300));
-        u.rate = 0.95;
-        window.speechSynthesis.speak(u);
+        const utterance = new SpeechSynthesisUtterance(text.slice(0, 300));
+        utterance.rate = 0.95;
+        window.speechSynthesis.speak(utterance);
       }
     } catch {
-      setAnalysis("Couldn't analyze right now. Check your connection and try again.");
+      if (analysisRequest.current !== request) return;
+      setLiveCoach(false);
+      setAnalysis("AI feedback is unavailable right now. You can keep using the camera and local rep estimate.");
     } finally {
-      setIsAnalyzing(false);
+      if (analysisRequest.current === request) {
+        analysisRequest.current = undefined;
+        setIsAnalyzing(false);
+      }
     }
-  }, [exercise, isAnalyzing, isMuted]);
+  }, [allowAnalysis, cameraActive, exercise, isMuted, providerAvailable]);
 
   // Live coach: re-analyze every 8 seconds
   useEffect(() => {
@@ -216,178 +204,123 @@ export function FormCheckDialog({ open, onClose, exerciseName = "" }: FormCheckD
   }, [analysis]);
 
   const handleClose = () => {
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    analysisRequest.current = undefined;
+    setIsAnalyzing(false);
+    setLiveCoach(false);
+    window.speechSynthesis?.cancel();
     stopAllTimers();
-    stopCamera();
+    closeCamera();
     onClose();
   };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && handleClose()}>
-      <DialogContent className="p-0 overflow-hidden max-w-sm w-full rounded-2xl border-0">
-        <div className="relative bg-black w-full" style={{ aspectRatio: "9/16", maxHeight: "88dvh" }}>
+    <Dialog open={open} onOpenChange={(value) => { if (!value) handleClose(); }}>
+      <DialogContent className="max-h-[88dvh] max-w-md gap-3 overflow-y-auto p-4">
+        <DialogHeader className="space-y-1 pr-8 text-left">
+          <DialogTitle>Workout form check</DialogTitle>
+          <DialogDescription>Use the camera to see your movement and estimate reps.</DialogDescription>
+        </DialogHeader>
 
-          {/* Live video — always on */}
-          <video ref={videoRef} className="w-full h-full object-cover" playsInline muted autoPlay />
-          <canvas ref={canvasRef} className="hidden" />
-          <canvas ref={motionCanvasRef} className="hidden" />
+        <div className="space-y-1.5">
+          <Label htmlFor="form-check-exercise">Exercise</Label>
+          <Input id="form-check-exercise" value={exercise} onChange={(event) => setExercise(event.target.value)}
+            placeholder="Name the exercise" maxLength={100} />
+        </div>
 
-          {/* No-camera states */}
-          {!cameraActive && !cameraError && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/80">
-              <Camera className="w-12 h-12 text-white/40" />
-              <Button onClick={() => startCamera()} className="bg-white/20 hover:bg-white/30 text-white border-white/30" variant="outline" data-testid="button-start-camera">
-                Start Camera
+        {camera.requested && (
+          <div className="relative overflow-hidden rounded-lg bg-black">
+            <video ref={videoRef} aria-label="Workout camera preview" playsInline muted autoPlay
+              className={`aspect-[4/3] max-h-[40dvh] w-full object-contain ${camera.facing === "user" ? "-scale-x-100" : ""}`} />
+          </div>
+        )}
+        <canvas ref={canvasRef} className="hidden" />
+        <canvas ref={motionCanvasRef} className="hidden" />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" className="min-h-11" data-testid="button-start-camera"
+            onClick={() => camera.requested ? closeCamera() : camera.openCamera("environment")}>
+            <Camera className="mr-2 h-4 w-4" />
+            {camera.requested ? "Turn off camera" : "Start camera"}
+          </Button>
+          {camera.canSwitch && (
+            <Button type="button" variant="outline" className="min-h-11" data-testid="button-flip-camera"
+              aria-disabled={!camera.facing} onClick={camera.switchCamera}>
+              <RotateCcw className="mr-2 h-4 w-4" />
+              {camera.switchFrom === "environment" ? "Switch to front camera" : "Switch to rear camera"}
+            </Button>
+          )}
+          {cameraActive && (
+            <Button type="button" variant="outline" className="min-h-11" aria-pressed={repDetecting}
+              data-testid="button-toggle-reps" onClick={() => setRepDetecting((value) => !value)}>
+              {repDetecting ? "Stop rep estimate" : "Estimate reps"}
+            </Button>
+          )}
+        </div>
+        {camera.requested && !cameraActive && <p className="text-sm" role="status">Opening camera…</p>}
+        {camera.facing && <p className="text-sm text-muted-foreground">{cameraLabels[camera.facing]}</p>}
+        {camera.message && <p className="text-sm" role="status">{camera.message}</p>}
+        {repDetecting && cameraActive && (
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm">Estimated reps <strong>{repCount}</strong></p>
+            <Button type="button" size="sm" variant="ghost" data-testid="button-reset-reps" onClick={() => setRepCount(0)}>
+              Reset estimate
+            </Button>
+          </div>
+        )}
+
+        {cameraActive && (
+          <div className="space-y-2 rounded-lg border p-3">
+            {!providerAvailable && <p role="status" className="text-sm">{
+              ai.isPending ? "Checking AI feedback availability…" : "AI feedback is unavailable. The camera and local rep estimate are ready."
+            }</p>}
+            <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
+              <input type="checkbox" disabled={!providerAvailable} checked={allowAnalysis} onChange={(event) => {
+                setAllowAnalysis(event.target.checked);
+                if (!event.target.checked) {
+                  analysisRequest.current = undefined;
+                  setIsAnalyzing(false);
+                  setLiveCoach(false);
+                }
+              }} />
+              Allow DW to send camera frames for AI feedback
+            </label>
+            <p className="text-xs text-muted-foreground">
+              A manual check sends one frame to the AI service. Auto feedback sends a frame about every eight seconds while enabled. Rep estimates stay on this device.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" className="min-h-11" onClick={captureFrameAndAnalyze}
+                disabled={!providerAvailable || !allowAnalysis || isAnalyzing} data-testid="button-analyze-form">
+                {isAnalyzing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
+                Analyze my form
+              </Button>
+              <Button type="button" variant="outline" className="min-h-11" disabled={!providerAvailable || !allowAnalysis}
+                aria-pressed={liveCoach} data-testid="button-toggle-live-coach" onClick={() => setLiveCoach((value) => !value)}>
+                {liveCoach ? "Stop auto feedback" : "Enable auto feedback"}
+              </Button>
+              <Button type="button" variant="outline" className="min-h-11" aria-pressed={isMuted}
+                data-testid="button-toggle-mute" onClick={() => {
+                  if (!isMuted) window.speechSynthesis?.cancel();
+                  setIsMuted((value) => !value);
+                }}>
+                {isMuted ? "Unmute feedback" : "Mute feedback"}
               </Button>
             </div>
-          )}
-          {cameraError && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/90 p-6 text-center">
-              <X className="w-10 h-10 text-red-400" />
-              <p className="text-white text-sm">{cameraError}</p>
-              <Button variant="outline" className="bg-white/10 border-white/30 text-white" onClick={() => startCamera()}>Try Again</Button>
-            </div>
-          )}
-
-          {/* Top bar */}
-          <div className="absolute top-0 left-0 right-0 flex items-start justify-between p-3 bg-gradient-to-b from-black/70 to-transparent">
-            <div className="flex-1 mr-2">
-              {editingExercise ? (
-                <input
-                  ref={inputRef}
-                  value={exercise}
-                  onChange={e => setExercise(e.target.value)}
-                  onBlur={() => setEditingExercise(false)}
-                  onKeyDown={e => e.key === "Enter" && setEditingExercise(false)}
-                  className="w-full bg-black/40 text-white text-sm rounded-lg px-2 py-1 border border-white/30 outline-none"
-                  placeholder="Exercise name…"
-                  autoFocus
-                  data-testid="input-form-check-exercise"
-                />
-              ) : (
-                <button
-                  className="flex items-center gap-1.5 text-white/90 text-sm font-medium"
-                  onClick={() => { setEditingExercise(true); setTimeout(() => inputRef.current?.focus(), 50); }}
-                  data-testid="button-edit-exercise"
-                >
-                  <Camera className="w-3.5 h-3.5 opacity-70 shrink-0" />
-                  <span className="truncate max-w-[140px]">{exercise || "Tap to name exercise"}</span>
-                </button>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button className="w-8 h-8 rounded-full bg-black/40 flex items-center justify-center text-white" onClick={() => { setIsMuted(m => !m); if (!isMuted && window.speechSynthesis) window.speechSynthesis.cancel(); }} data-testid="button-toggle-mute" aria-label="Toggle mute">
-                {isMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-              </button>
-              <button className="w-8 h-8 rounded-full bg-black/40 flex items-center justify-center text-white" onClick={flipCamera} data-testid="button-flip-camera" aria-label="Flip camera">
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-              <button className="w-8 h-8 rounded-full bg-black/40 flex items-center justify-center text-white" onClick={handleClose} data-testid="button-close-form-check" aria-label="Close">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            {liveCoach && <p className="text-xs text-muted-foreground">Next frame in {liveCountdown}s</p>}
           </div>
+        )}
 
-          {/* Rep counter badge */}
-          {repDetecting && (
-            <div className="absolute top-16 left-3 flex items-center gap-2">
-              <div className="bg-black/60 backdrop-blur-sm rounded-2xl px-3 py-1.5 flex items-center gap-2">
-                <RefreshCw className="w-3.5 h-3.5 text-green-400 animate-spin" style={{ animationDuration: "2s" }} />
-                <span className="text-white text-2xl font-bold leading-none">{repCount}</span>
-                <span className="text-white/60 text-xs">reps</span>
-              </div>
-              <button
-                className="w-7 h-7 rounded-full bg-black/40 flex items-center justify-center text-white/70"
-                onClick={() => setRepCount(0)}
-                data-testid="button-reset-reps"
-                aria-label="Reset rep count"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          )}
-
-          {/* Live coach countdown badge */}
-          {liveCoach && (
-            <div className="absolute top-16 right-3 bg-teal-500/80 backdrop-blur-sm rounded-2xl px-2.5 py-1 flex items-center gap-1.5">
-              <Zap className="w-3 h-3 text-white" />
-              <span className="text-white text-xs font-semibold">{isAnalyzing ? "…" : `${liveCountdown}s`}</span>
-            </div>
-          )}
-
-          {/* Feedback overlay */}
-          {(analysis || isAnalyzing) && (
-            <div className="absolute left-3 right-3 bottom-24 rounded-2xl bg-black/80 backdrop-blur-sm border border-white/10 p-3 space-y-1.5">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-teal-400 shrink-0" />
-                <span className="text-teal-300 text-xs font-semibold uppercase tracking-wide">DW's Coaching</span>
-                {analysis && (
-                  <button className="ml-auto text-white/50 hover:text-white" onClick={replayFeedback} data-testid="button-replay-feedback">
-                    <Volume2 className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-              {isAnalyzing && (
-                <div className="flex items-center gap-2 text-white/70 text-sm">
-                  <Loader2 className="w-4 h-4 animate-spin" />Analyzing your form…
-                </div>
-              )}
-              {analysis && !isAnalyzing && <p className="text-white text-sm leading-relaxed">{analysis}</p>}
-            </div>
-          )}
-
-          {/* Bottom controls */}
-          <div className="absolute bottom-4 left-0 right-0 flex items-center justify-center gap-5 px-6">
-            {/* Rep counter toggle */}
-            <button
-              className={cn(
-                "w-11 h-11 rounded-full flex items-center justify-center transition-all",
-                repDetecting ? "bg-green-500/80 text-white" : "bg-black/40 text-white/70"
-              )}
-              onClick={() => setRepDetecting(r => !r)}
-              data-testid="button-toggle-reps"
-              aria-label="Toggle rep counter"
-            >
-              <RefreshCw className="w-5 h-5" />
-            </button>
-
-            {/* Main analyze button */}
-            <Button
-              onClick={captureFrameAndAnalyze}
-              disabled={!cameraActive || isAnalyzing}
-              className={cn(
-                "h-16 w-16 rounded-full p-0 shadow-lg border-4 transition-all",
-                isAnalyzing
-                  ? "border-teal-400/60 bg-teal-500/20 scale-95"
-                  : "border-white bg-white/10 hover:bg-white/20 active:scale-95"
-              )}
-              data-testid="button-analyze-form"
-              aria-label="Analyze my form"
-            >
-              {isAnalyzing ? <Loader2 className="w-7 h-7 text-teal-400 animate-spin" /> : <Sparkles className="w-7 h-7 text-white" />}
-            </Button>
-
-            {/* Live coach toggle */}
-            <button
-              className={cn(
-                "w-11 h-11 rounded-full flex items-center justify-center transition-all",
-                liveCoach ? "bg-teal-500/80 text-white" : "bg-black/40 text-white/70"
-              )}
-              onClick={() => setLiveCoach(l => !l)}
-              data-testid="button-toggle-live-coach"
-              aria-label="Toggle live coach"
-            >
-              {liveCoach ? <Zap className="w-5 h-5" /> : <ZapOff className="w-5 h-5" />}
-            </button>
+        {(analysis || isAnalyzing) && (
+          <div className="space-y-1 rounded-lg border p-3">
+            <p className="text-sm font-medium">DW’s coaching</p>
+            <p className="text-sm" role="status">{isAnalyzing ? "Analyzing this frame…" : analysis}</p>
+            {analysis && window.speechSynthesis && (
+              <Button type="button" className="min-h-11" size="sm" variant="outline"
+                onClick={replayFeedback} data-testid="button-replay-feedback">
+                <Volume2 className="mr-2 h-4 w-4" /> Read feedback
+              </Button>
+            )}
           </div>
-
-          {/* Bottom labels */}
-          <div className="absolute bottom-0 left-0 right-0 flex items-end justify-center gap-5 px-6 pb-1">
-            <span className="w-11 text-center text-xs text-white/50">Reps</span>
-            <span className="w-16 text-center text-xs text-white/50">Analyze</span>
-            <span className="w-11 text-center text-xs text-white/50">Auto</span>
-          </div>
-        </div>
+        )}
       </DialogContent>
     </Dialog>
   );

@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { z } from "zod";
+import { coachingModeEnum } from "@shared/schema";
 
 import { storage } from "../storage";
 import { requireAuth } from "./_shared";
@@ -7,6 +8,8 @@ import { DISCOVER_STATIC_LIBRARY } from "../discover-static";
 import { buildCompanionContext } from "../lib/companion-context";
 import { rankFeedItems } from "../feed-engine";
 import { registerLifeOsRoutes } from "./life-os";
+import { registerDailyCheckinRoutes } from "./daily-checkins";
+import { invalidateUserContext } from "../lib/user-context";
 import { fetchJourneyView } from "../lib/transformation-chat";
 
 const STATIC_FEED_CREATED_AT = "2026-08-31T00:00:00.000Z";
@@ -22,6 +25,40 @@ function inferRoute(type: string, category?: string | null): string | null {
 
 export function registerExperienceStateRoutes(app: Express): void {
   registerLifeOsRoutes(app);
+  registerDailyCheckinRoutes(app);
+
+  app.get("/api/coach-mode", requireAuth, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(404).json({ error: "Account not found." });
+      res.json({ coachingMode: z.enum(coachingModeEnum).catch("gentle").parse(user.coachingMode) });
+    } catch {
+      res.status(503).json({ error: "Coaching preferences unavailable." });
+    }
+  });
+
+  app.patch("/api/coach-mode", requireAuth, async (req, res) => {
+    const parsed = z.object({
+      coachingMode: z.enum(coachingModeEnum),
+      expectedOwner: z.string().min(1).optional(),
+    }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Choose a supported coaching style." });
+
+    const userId = req.session.userId!;
+    const { coachingMode, expectedOwner } = parsed.data;
+    if (expectedOwner && expectedOwner !== userId) return res.status(409).json({ error: "Your account changed before saving." });
+
+    try {
+      const user = await storage.updateUser(userId, { coachingMode });
+      if (!user) return res.status(404).json({ error: "Account not found." });
+      invalidateUserContext(userId);
+      res.json({ coachingMode: user.coachingMode });
+    } catch {
+      res.status(503).json({ error: "Coaching preferences could not be saved." });
+    }
+  });
+
   // One read-only view, reused by Today, Life Blueprint and The Current.
   app.get("/api/transformation", requireAuth, async (req, res) => {
     try {

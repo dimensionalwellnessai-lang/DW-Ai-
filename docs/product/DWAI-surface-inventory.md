@@ -2,78 +2,80 @@
 
 Generated reproducibly by `node scripts/audit-dwai-inventory.mjs`. This is a source census, not a claim of live functionality, safety, reachability, or unused code. Source line references refer to this revision. No records, credentials, or external services were read. Dynamic paths, indirect imports, conditional flags, nested routes and generated UI need separate runtime evidence.
 
-- 122 declared JSX route entries (122 unique paths); 18 explicit redirect entries.
+- 124 declared JSX route entries (124 unique paths); 20 explicit redirect entries.
 - 71 route registry entries (71 unique paths).
 - 107 page modules (excluding test files).
-- 1021 API declaration candidates, including dynamic path expressions and potential legacy modules; 344 repeated literal method/path groups.
-- 181 directly declared PostgreSQL tables in shared/schema.ts.
+- 1002 API declaration candidates, including dynamic path expressions and potential legacy modules; 316 repeated literal method/path groups.
+- 183 directly declared PostgreSQL tables in shared/schema.ts.
 
 ## Client route map
 | Path | Surface or redirect | Source |
 | --- | --- | --- |
-| / | {HomeRedirect} | client/src/App.tsx:364 |
-| /chat | Redirect → /talk | client/src/App.tsx:367 |
-| /talk | {TalkItOutPage} | client/src/App.tsx:368 |
-| /today | Redirect → /command-center | client/src/App.tsx:369 |
-| /login | {LoginPage} | client/src/App.tsx:370 |
-| /reset-password | {ResetPasswordPage} | client/src/App.tsx:371 |
-| /account/delete | {AccountDeletePage} | client/src/App.tsx:372 |
-| /welcome | Redirect → /voice-onboarding | client/src/App.tsx:373 |
-| /voice-onboarding | {VoiceOnboardingPage} | client/src/App.tsx:374 |
-| /welcome-back | {WelcomeBackPage} | client/src/App.tsx:375 |
-| /role-map | {RoleMapPage} | client/src/App.tsx:376 |
-| /community | {CommunityPage} | client/src/App.tsx:377 |
-| /community/b/:slug | {CommunityPage} | client/src/App.tsx:378 |
-| /community/p/:id | {CommunityPage} | client/src/App.tsx:379 |
-| /my-level | {MyLevelPage} | client/src/App.tsx:380 |
-| /group-challenges | {GroupChallengesPage} | client/src/App.tsx:381 |
-| /group-challenges/:id | {GroupChallengesPage} | client/src/App.tsx:382 |
-| /paywall | {PaywallPage} | client/src/App.tsx:383 |
-| /upgrade | {PaywallPage} | client/src/App.tsx:384 |
-| /subscription | {SubscriptionPage} | client/src/App.tsx:385 |
-| /checkout | {CheckoutPage} | client/src/App.tsx:386 |
-| /enhanced-onboarding | Redirect → /voice-onboarding | client/src/App.tsx:388 |
-| /onboarding | {LifeSystemOnboardingPage} | client/src/App.tsx:389 |
-| /life-system/document | {LifeSystemDocumentPage} | client/src/App.tsx:390 |
-| /life-system/pillar/:id | {LifeSystemPillarDetailPage} | client/src/App.tsx:391 |
-| /life-system/project/:id | {LifeSystemProjectDetailPage} | client/src/App.tsx:392 |
-| /life-system | Redirect → /life-blueprint | client/src/App.tsx:396 |
-| /life-dashboard | Redirect → /life-blueprint | client/src/App.tsx:401 |
-| /life-dimensions | Redirect → /zones | client/src/App.tsx:402 |
-| /switchboard/intake | {SwitchboardIntakePage} | client/src/App.tsx:405 |
-| /switchboard | Redirect → /life-blueprint | client/src/App.tsx:406 |
-| /switch/:id | {SwitchTrainingPage} | client/src/App.tsx:407 |
-| /dimension/:id | {DimensionOverviewPage} | client/src/App.tsx:408 |
-| /body | Redirect → /habits | client/src/App.tsx:409 |
-| /home | Redirect → /command-center | client/src/App.tsx:410 |
-| /my-life | {MyLifePage} | client/src/App.tsx:412 |
-| /guidance | {GuidancePage} | client/src/App.tsx:413 |
-| /guidance/conversations | {GuidanceConversationsPage} | client/src/App.tsx:414 |
-| /tools | {ToolsPage} | client/src/App.tsx:415 |
-| /profile | Redirect → /profile/progress | client/src/App.tsx:416 |
-| /command-center | {HomeCommandCenter} | client/src/App.tsx:417 |
-| /life-system-import | {LifeSystemImportPage} | client/src/App.tsx:418 |
-| /life-blueprint/dimensions | {LifeBlueprintV2Page} | client/src/App.tsx:425 |
-| /life-blueprint | {LifeSystemPage} | client/src/App.tsx:426 |
-| /life-blueprint-v2 | Redirect → /life-blueprint/dimensions | client/src/App.tsx:427 |
-| /insights | {InsightsDashboard} | client/src/App.tsx:428 |
-| /wellness-preferences | {WellnessPreferencesPage} | client/src/App.tsx:429 |
-| /values-rules-profile | {ValuesRulesProfilePage} | client/src/App.tsx:430 |
-| /dw-learns | {DwLearnsPage} | client/src/App.tsx:431 |
-| /tracking | {TrackingPage} | client/src/App.tsx:432 |
-| /goals | {GoalsPage} | client/src/App.tsx:433 |
-| /habits | {HabitsPage} | client/src/App.tsx:434 |
-| /accountability | {AccountabilityPage} | client/src/App.tsx:435 |
-| /accountability/settings | {AccountabilitySettingsPage} | client/src/App.tsx:436 |
-| /accountability/accept-invite/:token | {AcceptInvitePage} | client/src/App.tsx:437 |
-| /plan | Redirect → /my-plan | client/src/App.tsx:438 |
-| /profile/progress | {MyProgressPage} | client/src/App.tsx:439 |
-| /admin/analytics | {AdminAnalyticsPage} | client/src/App.tsx:440 |
-| /mood-tracker | {MoodTrackerPage} | client/src/App.tsx:441 |
-| /voice | {VoiceModePage} | client/src/App.tsx:442 |
-| /day/start | {DayStartPage} | client/src/App.tsx:443 |
-| /calendar/manage | {CalendarPlansPage} | client/src/App.tsx:446 |
-| /calendar/schedule | {CalendarSchedulePage} | client/src/App.tsx:447 |
+| / | {HomeRedirect} | client/src/App.tsx:362 |
+| /chat | Redirect → /talk | client/src/App.tsx:365 |
+| /body-scan | Redirect → /talk?bodyScan=1 | client/src/App.tsx:366 |
+| /talk | {TalkItOutPage} | client/src/App.tsx:367 |
+| /today | Redirect → /command-center | client/src/App.tsx:368 |
+| /login | {LoginPage} | client/src/App.tsx:369 |
+| /reset-password | {ResetPasswordPage} | client/src/App.tsx:370 |
+| /account/delete | {AccountDeletePage} | client/src/App.tsx:371 |
+| /welcome | Redirect → /voice-onboarding | client/src/App.tsx:372 |
+| /voice-onboarding | {VoiceOnboardingPage} | client/src/App.tsx:373 |
+| /welcome-back | {WelcomeBackPage} | client/src/App.tsx:374 |
+| /role-map | {RoleMapPage} | client/src/App.tsx:375 |
+| /community | {CommunityPage} | client/src/App.tsx:376 |
+| /community/b/:slug | {CommunityPage} | client/src/App.tsx:377 |
+| /community/p/:id | {CommunityPage} | client/src/App.tsx:378 |
+| /my-level | {MyLevelPage} | client/src/App.tsx:379 |
+| /group-challenges | {GroupChallengesPage} | client/src/App.tsx:380 |
+| /group-challenges/:id | {GroupChallengesPage} | client/src/App.tsx:381 |
+| /paywall | {PaywallPage} | client/src/App.tsx:382 |
+| /upgrade | {PaywallPage} | client/src/App.tsx:383 |
+| /subscription | {SubscriptionPage} | client/src/App.tsx:384 |
+| /checkout | {CheckoutPage} | client/src/App.tsx:385 |
+| /enhanced-onboarding | Redirect → /voice-onboarding | client/src/App.tsx:387 |
+| /onboarding | {LifeSystemOnboardingPage} | client/src/App.tsx:388 |
+| /life-system/document | {LifeSystemDocumentPage} | client/src/App.tsx:389 |
+| /life-system/pillar/:id | {LifeSystemPillarDetailPage} | client/src/App.tsx:390 |
+| /life-system/project/:id | {LifeSystemProjectDetailPage} | client/src/App.tsx:391 |
+| /life-system | Redirect → /life-blueprint | client/src/App.tsx:395 |
+| /life-dashboard | Redirect → /life-blueprint | client/src/App.tsx:400 |
+| /life-dimensions | Redirect → /zones | client/src/App.tsx:401 |
+| /switchboard/intake | {SwitchboardIntakePage} | client/src/App.tsx:404 |
+| /switchboard | Redirect → /life-blueprint | client/src/App.tsx:405 |
+| /switch/:id | {SwitchTrainingPage} | client/src/App.tsx:406 |
+| /dimension/:id | {DimensionOverviewPage} | client/src/App.tsx:407 |
+| /body | Redirect → /habits | client/src/App.tsx:408 |
+| /home | Redirect → /command-center | client/src/App.tsx:409 |
+| /my-life | {MyLifePage} | client/src/App.tsx:411 |
+| /guidance | {GuidancePage} | client/src/App.tsx:412 |
+| /guidance/conversations | {GuidanceConversationsPage} | client/src/App.tsx:413 |
+| /tools | {ToolsPage} | client/src/App.tsx:414 |
+| /profile | Redirect → /profile/progress | client/src/App.tsx:415 |
+| /command-center | {HomeCommandCenter} | client/src/App.tsx:416 |
+| /life-system-import | {LifeSystemImportPage} | client/src/App.tsx:417 |
+| /life-blueprint/dimensions | {LifeBlueprintV2Page} | client/src/App.tsx:424 |
+| /life-blueprint | {LifeSystemPage} | client/src/App.tsx:425 |
+| /life-blueprint-v2 | Redirect → /life-blueprint/dimensions | client/src/App.tsx:426 |
+| /insights | {InsightsDashboard} | client/src/App.tsx:427 |
+| /wellness-preferences | {WellnessPreferencesPage} | client/src/App.tsx:428 |
+| /values-rules-profile | {ValuesRulesProfilePage} | client/src/App.tsx:429 |
+| /dw-learns | {DwLearnsPage} | client/src/App.tsx:430 |
+| /tracking | {TrackingPage} | client/src/App.tsx:431 |
+| /goals | {GoalsPage} | client/src/App.tsx:432 |
+| /habits | {HabitsPage} | client/src/App.tsx:433 |
+| /accountability | {AccountabilityPage} | client/src/App.tsx:434 |
+| /accountability/settings | {AccountabilitySettingsPage} | client/src/App.tsx:435 |
+| /accountability/accept-invite/:token | {AcceptInvitePage} | client/src/App.tsx:436 |
+| /plan | Redirect → /my-plan | client/src/App.tsx:437 |
+| /profile/progress | {MyProgressPage} | client/src/App.tsx:438 |
+| /admin/analytics | {AdminAnalyticsPage} | client/src/App.tsx:439 |
+| /mood-tracker | {MoodTrackerPage} | client/src/App.tsx:440 |
+| /voice | {VoiceModePage} | client/src/App.tsx:441 |
+| /day/start | {DayStartPage} | client/src/App.tsx:442 |
+| /calendar/manage | {CalendarPlansPage} | client/src/App.tsx:445 |
+| /calendar/schedule | {CalendarSchedulePage} | client/src/App.tsx:446 |
+| /calendar/month | Redirect → /calendar | client/src/App.tsx:448 |
 | /calendar | {CalendarMonthPage} | client/src/App.tsx:449 |
 | /daily-schedule | {DailySchedulePage} | client/src/App.tsx:450 |
 | /week-schedule | {WeekSchedulePage} | client/src/App.tsx:451 |
@@ -129,10 +131,10 @@ Generated reproducibly by `node scripts/audit-dwai-inventory.mjs`. This is a sou
 | /blueprint | {BlueprintPage} | client/src/App.tsx:509 |
 | /expand-my-week | {ExpandMyWeekPage} | client/src/App.tsx:510 |
 | /dev/routes | {DevRoutesPage} | client/src/App.tsx:512 |
-| /shared-attention | {SharedAttentionPage} | client/src/App.tsx:513 |
-| /privacy-terms | {PrivacyTermsPage} | client/src/App.tsx:514 |
-| /support/report | {SupportReportPage} | client/src/App.tsx:515 |
-| /404 | {NotFound404Page} | client/src/App.tsx:516 |
+| /shared-attention | {SharedAttentionPage} | client/src/App.tsx:514 |
+| /privacy-terms | {PrivacyTermsPage} | client/src/App.tsx:515 |
+| /support/report | {SupportReportPage} | client/src/App.tsx:516 |
+| /404 | {NotFound404Page} | client/src/App.tsx:517 |
 
 ## Registry entries, including hidden/flagged paths
 | Path | Label | Type | Visibility | Source |
@@ -210,8 +212,8 @@ Generated reproducibly by `node scripts/audit-dwai-inventory.mjs`. This is a sou
 | /404 | Not Found | page | enabled=true | client/src/routes/registry.ts:946 |
 
 ## Registry / router differences (investigate, do not remove)
-Registry-only: /calendar/month
-Router-only: /chat, /today, /account/delete, /welcome-back, /community/b/:slug, /community/p/:id, /group-challenges/:id, /paywall, /upgrade, /checkout, /enhanced-onboarding, /onboarding, /life-system/document, /life-system/pillar/:id, /life-system/project/:id, /life-system, /switchboard/intake, /switch/:id, /dimension/:id, /body, /home, /my-life, /guidance, /tools, /profile, /life-system-import, /life-blueprint/dimensions, /life-blueprint-v2, /insights, /wellness-preferences, /goals, /habits, /accountability, /accountability/settings, /accountability/accept-invite/:token, /mood-tracker, /voice, /day/start, /calendar/manage, /my-plan, /workout/analytics, /health-data, /wearable-manager, /astrology, /zones/:zoneId, /zones, /routines/templates/:templateId, /routines/:id, /tours-hub, /projects, /plan-history, /privacy-terms
+Registry-only: none
+Router-only: /chat, /body-scan, /today, /account/delete, /welcome-back, /community/b/:slug, /community/p/:id, /group-challenges/:id, /paywall, /upgrade, /checkout, /enhanced-onboarding, /onboarding, /life-system/document, /life-system/pillar/:id, /life-system/project/:id, /life-system, /switchboard/intake, /switch/:id, /dimension/:id, /body, /home, /my-life, /guidance, /tools, /profile, /life-system-import, /life-blueprint/dimensions, /life-blueprint-v2, /insights, /wellness-preferences, /goals, /habits, /accountability, /accountability/settings, /accountability/accept-invite/:token, /mood-tracker, /voice, /day/start, /calendar/manage, /my-plan, /workout/analytics, /health-data, /wearable-manager, /astrology, /zones/:zoneId, /zones, /routines/templates/:templateId, /routines/:id, /tours-hub, /projects, /plan-history, /privacy-terms
 
 ## All page modules
 | Module | Literal direct App import |
@@ -327,405 +329,390 @@ Router-only: /chat, /today, /account/delete, /welcome-back, /community/b/:slug, 
 ## API declarations
 | Method | Path or expression | Source | Registration signal |
 | --- | --- | --- | --- |
-| GET | /api/csrf-token | server/routes.ts:600 | Main/direct-import candidate |
-| PATCH | /api/* | server/routes.ts:664 | Main/direct-import candidate |
-| GET | /api/auth/google/callback | server/routes.ts:834 | Main/direct-import candidate |
-| GET | /api/auth/google | server/routes.ts:855 | Main/direct-import candidate |
-| GET | /api/auth/google/callback | server/routes.ts:871 | Main/direct-import candidate |
-| GET | /api/auth/google | server/routes.ts:923 | Main/direct-import candidate |
-| GET | /api/auth/facebook | server/routes.ts:945 | Main/direct-import candidate |
-| GET | /api/auth/facebook/callback | server/routes.ts:960 | Main/direct-import candidate |
-| GET | /api/auth/facebook | server/routes.ts:1001 | Main/direct-import candidate |
-| GET | /api/auth/facebook/callback | server/routes.ts:1004 | Main/direct-import candidate |
-| GET | /api/auth/providers | server/routes.ts:1010 | Main/direct-import candidate |
-| POST | /api/auth/register | server/routes.ts:1017 | Main/direct-import candidate |
-| POST | /api/auth/login | server/routes.ts:1172 | Main/direct-import candidate |
-| POST | /api/auth/logout | server/routes.ts:1227 | Main/direct-import candidate |
-| DELETE | /api/auth/delete-account | server/routes.ts:1233 | Main/direct-import candidate |
-| DELETE | /api/user/life-system/reset | server/routes.ts:1267 | Main/direct-import candidate |
-| GET | /api/auth/me | server/routes.ts:1310 | Main/direct-import candidate |
-| PATCH | /api/auth/me | server/routes.ts:1343 | Main/direct-import candidate |
-| POST | /api/lifecycle/return-event | server/routes.ts:1394 | Main/direct-import candidate |
-| POST | /api/today-checkin | server/routes.ts:1417 | Main/direct-import candidate |
-| GET | /api/today-checkin/:dateKey | server/routes.ts:1462 | Main/direct-import candidate |
-| POST | /api/tour-progress/:tourId/complete | server/routes.ts:1479 | Main/direct-import candidate |
-| GET | /api/tour-progress | server/routes.ts:1506 | Main/direct-import candidate |
-| POST | /api/feedback | server/routes.ts:1517 | Main/direct-import candidate |
-| POST | /api/support/report | server/routes.ts:1571 | Main/direct-import candidate |
-| GET | /api/conversations | server/routes.ts:1617 | Main/direct-import candidate |
-| POST | /api/conversations | server/routes.ts:1627 | Main/direct-import candidate |
-| POST | /api/conversations/sync | server/routes.ts:1643 | Main/direct-import candidate |
-| GET | /api/conversations/:id | server/routes.ts:1689 | Main/direct-import candidate |
-| PATCH | /api/conversations/:id | server/routes.ts:1702 | Main/direct-import candidate |
-| DELETE | /api/conversations/:id | server/routes.ts:1723 | Main/direct-import candidate |
-| GET | /api/sync/sessions | server/routes.ts:1737 | Main/direct-import candidate |
-| GET | /api/sync/sessions/active | server/routes.ts:1747 | Main/direct-import candidate |
-| POST | /api/sync/sessions | server/routes.ts:1775 | Main/direct-import candidate |
-| GET | /api/sync/sessions/:id | server/routes.ts:1797 | Main/direct-import candidate |
-| PATCH | /api/sync/sessions/:id | server/routes.ts:1811 | Main/direct-import candidate |
-| POST | /api/sync/items | server/routes.ts:1825 | Main/direct-import candidate |
-| PATCH | /api/sync/items/:id | server/routes.ts:1855 | Main/direct-import candidate |
-| POST | /api/sync/items/group/:sessionId/:groupKey/accept | server/routes.ts:1872 | Main/direct-import candidate |
-| POST | /api/sync/items/group/:sessionId/:groupKey/reject | server/routes.ts:1907 | Main/direct-import candidate |
-| POST | /api/interactions | server/routes.ts:1921 | Main/direct-import candidate |
-| GET | /api/patterns | server/routes.ts:1942 | Main/direct-import candidate |
-| GET | /api/ai/status | server/routes.ts:1954 | Main/direct-import candidate |
-| GET | /api/ai/insights | server/routes.ts:1963 | Main/direct-import candidate |
-| GET | /api/weekly-checkin/state | server/routes.ts:1975 | Main/direct-import candidate |
-| POST | /api/weekly-checkin/start | server/routes.ts:2009 | Main/direct-import candidate |
-| GET | /api/weekly-checkin/:weekNumber | server/routes.ts:2029 | Main/direct-import candidate |
-| POST | /api/weekly-checkin/:weekNumber/save | server/routes.ts:2044 | Main/direct-import candidate |
-| POST | /api/auth/forgot-password | server/routes.ts:2076 | Main/direct-import candidate |
-| POST | /api/auth/reset-password | server/routes.ts:2119 | Main/direct-import candidate |
-| GET | /api/auth/verify-reset-token | server/routes.ts:2168 | Main/direct-import candidate |
-| POST | /api/search | server/routes.ts:2188 | Main/direct-import candidate |
-| POST | /api/ingredient-substitutes | server/routes.ts:2213 | Main/direct-import candidate |
-| POST | /api/alternatives | server/routes.ts:2232 | Main/direct-import candidate |
-| POST | /api/ai/cook-session | server/routes.ts:2259 | Main/direct-import candidate |
-| POST | /api/chat | server/routes.ts:2320 | Main/direct-import candidate |
-| POST | /api/chat/smart | server/routes.ts:2321 | Main/direct-import candidate |
-| POST | /api/chat/command | server/routes.ts:2334 | Main/direct-import candidate |
-| POST | /api/chat/stream | server/routes.ts:2384 | Main/direct-import candidate |
-| POST | /api/workout/generate | server/routes.ts:2676 | Main/direct-import candidate |
-| POST | /api/meditation/suggest | server/routes.ts:2689 | Main/direct-import candidate |
-| POST | /api/learn-mode/question | server/routes.ts:2702 | Main/direct-import candidate |
-| GET | /api/category-entries | server/routes.ts:2713 | Main/direct-import candidate |
-| DELETE | /api/category-entries/:id | server/routes.ts:2727 | Main/direct-import candidate |
-| GET | /api/dashboard | server/routes.ts:2741 | Main/direct-import candidate |
-| GET | /api/proactive/nudges | server/routes.ts:2762 | Main/direct-import candidate |
-| GET | /api/proactive/briefing | server/routes.ts:2773 | Main/direct-import candidate |
-| POST | /api/ai/chips | server/routes.ts:2785 | Main/direct-import candidate |
-| GET | /api/browse/music | server/routes.ts:2817 | Main/direct-import candidate |
-| POST | /api/ai/explain | server/routes.ts:2889 | Main/direct-import candidate |
-| POST | /api/ai/fix-transcript | server/routes.ts:2922 | Main/direct-import candidate |
-| GET | /api/ai/proactive-opener | server/routes.ts:2958 | Main/direct-import candidate |
-| GET | /api/summary | server/routes.ts:2988 | Main/direct-import candidate |
-| POST | /api/search/unified | server/routes.ts:3053 | Main/direct-import candidate |
-| GET | /api/goals | server/routes.ts:3163 | Main/direct-import candidate |
-| GET | /api/goals/progress-data | server/routes.ts:3169 | Main/direct-import candidate |
-| POST | /api/goals | server/routes.ts:3289 | Main/direct-import candidate |
-| PATCH | /api/goals/:id | server/routes.ts:3320 | Main/direct-import candidate |
-| DELETE | /api/goals/:id | server/routes.ts:3340 | Main/direct-import candidate |
-| GET | /api/habits | server/routes.ts:3353 | Main/direct-import candidate |
-| POST | /api/habits | server/routes.ts:3365 | Main/direct-import candidate |
-| PATCH | /api/habits/:id | server/routes.ts:3396 | Main/direct-import candidate |
-| DELETE | /api/habits/:id | server/routes.ts:3431 | Main/direct-import candidate |
-| POST | /api/habits/:id/log | server/routes.ts:3444 | Main/direct-import candidate |
-| POST | /api/habits/:id/toggle | server/routes.ts:3466 | Main/direct-import candidate |
-| GET | /api/mood | server/routes.ts:3499 | Main/direct-import candidate |
-| GET | /api/mood/today | server/routes.ts:3504 | Main/direct-import candidate |
-| POST | /api/mood | server/routes.ts:3509 | Main/direct-import candidate |
-| GET | /api/mood/timeline | server/routes.ts:3538 | Main/direct-import candidate |
-| GET | /api/mood/insights | server/routes.ts:3619 | Main/direct-import candidate |
-| POST | /api/mood/insights/refresh | server/routes.ts:3631 | Main/direct-import candidate |
-| GET | /api/mood/patterns | server/routes.ts:3645 | Main/direct-import candidate |
-| POST | /api/mood/journal | server/routes.ts:3681 | Main/direct-import candidate |
-| GET | /api/mood/:id/journal | server/routes.ts:3721 | Main/direct-import candidate |
-| GET | /api/schedule | server/routes.ts:3736 | Main/direct-import candidate |
-| POST | /api/schedule | server/routes.ts:3741 | Main/direct-import candidate |
-| PATCH | /api/schedule/:id | server/routes.ts:3753 | Main/direct-import candidate |
-| DELETE | /api/schedule/:id | server/routes.ts:3773 | Main/direct-import candidate |
-| GET | /api/checkins | server/routes.ts:3786 | Main/direct-import candidate |
-| GET | /api/progress | server/routes.ts:3792 | Main/direct-import candidate |
-| GET | /api/insight | server/routes.ts:3805 | Main/direct-import candidate |
-| POST | /api/insights/analyze | server/routes.ts:3841 | Main/direct-import candidate |
-| GET | /api/blueprint | server/routes.ts:3876 | Main/direct-import candidate |
-| PATCH | /api/blueprint | server/routes.ts:3907 | Main/direct-import candidate |
-| POST | /api/blueprint/baseline | server/routes.ts:3928 | Main/direct-import candidate |
-| POST | /api/blueprint/signals | server/routes.ts:3960 | Main/direct-import candidate |
-| GET | /api/blueprint/actions | server/routes.ts:3992 | Main/direct-import candidate |
-| POST | /api/blueprint/actions | server/routes.ts:4006 | Main/direct-import candidate |
-| PATCH | /api/blueprint/actions/:id | server/routes.ts:4025 | Main/direct-import candidate |
-| DELETE | /api/blueprint/actions/:id | server/routes.ts:4047 | Main/direct-import candidate |
-| POST | /api/blueprint/support | server/routes.ts:4056 | Main/direct-import candidate |
-| GET | /api/blueprint/reflections | server/routes.ts:4081 | Main/direct-import candidate |
-| POST | /api/blueprint/reflections | server/routes.ts:4095 | Main/direct-import candidate |
-| PATCH | /api/blueprint/reflections/:id | server/routes.ts:4114 | Main/direct-import candidate |
-| DELETE | /api/blueprint/reflections/:id | server/routes.ts:4136 | Main/direct-import candidate |
-| GET | /api/routines | server/routes.ts:4145 | Main/direct-import candidate |
-| POST | /api/routines | server/routes.ts:4154 | Main/direct-import candidate |
-| PATCH | /api/routines/:id | server/routes.ts:4167 | Main/direct-import candidate |
-| DELETE | /api/routines/:id | server/routes.ts:4185 | Main/direct-import candidate |
-| POST | /api/routines/generate-steps | server/routes.ts:4207 | Main/direct-import candidate |
-| GET | /api/browse/ai-articles | server/routes.ts:4301 | Main/direct-import candidate |
-| GET | /api/browse/for-you | server/routes.ts:4449 | Main/direct-import candidate |
-| GET | /api/tasks | server/routes.ts:4629 | Main/direct-import candidate |
-| POST | /api/tasks | server/routes.ts:4638 | Main/direct-import candidate |
-| PATCH | /api/tasks/:id | server/routes.ts:4651 | Main/direct-import candidate |
-| DELETE | /api/tasks/:id | server/routes.ts:4718 | Main/direct-import candidate |
-| GET | /api/projects | server/routes.ts:4737 | Main/direct-import candidate |
-| GET | /api/projects/:id | server/routes.ts:4746 | Main/direct-import candidate |
-| POST | /api/projects | server/routes.ts:4758 | Main/direct-import candidate |
-| PATCH | /api/projects/:id | server/routes.ts:4771 | Main/direct-import candidate |
-| DELETE | /api/projects/:id | server/routes.ts:4787 | Main/direct-import candidate |
-| GET | /api/projects/:id/chats | server/routes.ts:4799 | Main/direct-import candidate |
-| POST | /api/projects/:id/chats | server/routes.ts:4808 | Main/direct-import candidate |
-| GET | /api/calendar | server/routes.ts:4824 | Main/direct-import candidate |
-| GET | /api/calendar/ical-token | server/routes.ts:4845 | Main/direct-import candidate |
-| GET | /api/ical/:token | server/routes.ts:4852 | Main/direct-import candidate |
-| GET | /api/calendar/:id | server/routes.ts:4896 | Main/direct-import candidate |
-| POST | /api/calendar | server/routes.ts:4908 | Main/direct-import candidate |
-| PATCH | /api/calendar/:id | server/routes.ts:4921 | Main/direct-import candidate |
-| DELETE | /api/calendar/:id | server/routes.ts:4948 | Main/direct-import candidate |
-| GET | /api/calendar/:eventId/tasks | server/routes.ts:4967 | Main/direct-import candidate |
-| POST | /api/calendar/:eventId/tasks | server/routes.ts:4976 | Main/direct-import candidate |
-| PATCH | /api/calendar/tasks/:taskId | server/routes.ts:5003 | Main/direct-import candidate |
-| DELETE | /api/calendar/tasks/:taskId | server/routes.ts:5017 | Main/direct-import candidate |
-| POST | /api/calendar/:eventId/suggest-tasks | server/routes.ts:5027 | Main/direct-import candidate |
-| GET | /api/profile/lifestyle-preferences | server/routes.ts:5160 | Main/direct-import candidate |
-| POST | /api/profile/lifestyle-preferences | server/routes.ts:5169 | Main/direct-import candidate |
-| GET | /api/profile | server/routes.ts:5186 | Main/direct-import candidate |
-| POST | /api/profile | server/routes.ts:5195 | Main/direct-import candidate |
-| PATCH | /api/profile | server/routes.ts:5213 | Main/direct-import candidate |
-| GET | /api/challenges | server/routes.ts:5238 | Main/direct-import candidate |
-| GET | /api/challenges/:id | server/routes.ts:5247 | Main/direct-import candidate |
-| POST | /api/challenges | server/routes.ts:5259 | Main/direct-import candidate |
-| PATCH | /api/challenges/:id | server/routes.ts:5272 | Main/direct-import candidate |
-| DELETE | /api/challenges/:id | server/routes.ts:5288 | Main/direct-import candidate |
-| POST | /api/body-scans | server/routes.ts:5303 | Main/direct-import candidate |
-| POST | /api/body-scan/analyze | server/routes.ts:5310 | Main/direct-import candidate |
-| GET | /api/my-plan | server/routes.ts:5354 | Main/direct-import candidate |
-| GET | /api/wellness-content | server/routes.ts:5413 | Main/direct-import candidate |
-| GET | /api/wellness-content/:id | server/routes.ts:5422 | Main/direct-import candidate |
-| GET | /api/saved-content | server/routes.ts:5435 | Main/direct-import candidate |
-| POST | /api/saved-content | server/routes.ts:5444 | Main/direct-import candidate |
-| PATCH | /api/saved-content/:id | server/routes.ts:5460 | Main/direct-import candidate |
-| DELETE | /api/saved-content/:id | server/routes.ts:5480 | Main/direct-import candidate |
-| GET | /api/library | server/routes.ts:5513 | Main/direct-import candidate |
-| POST | /api/library | server/routes.ts:5528 | Main/direct-import candidate |
-| DELETE | /api/library/:id | server/routes.ts:5560 | Main/direct-import candidate |
-| POST | /api/feed-interactions | server/routes.ts:5571 | Main/direct-import candidate |
-| GET | /api/feed-interactions/not-interested | server/routes.ts:5587 | Main/direct-import candidate |
-| POST | /api/feed/add-to-schedule | server/routes.ts:5600 | Main/direct-import candidate |
-| POST | /api/explore/youtube | server/routes.ts:5701 | Main/direct-import candidate |
-| POST | /api/explore/articles | server/routes.ts:5758 | Main/direct-import candidate |
-| POST | /api/explore/exercises | server/routes.ts:5814 | Main/direct-import candidate |
-| GET | /api/explore/suggestions | server/routes.ts:5877 | Main/direct-import candidate |
-| GET | /api/system-modules | server/routes.ts:5981 | Main/direct-import candidate |
-| GET | /api/system-modules/:id | server/routes.ts:5990 | Main/direct-import candidate |
-| POST | /api/system-modules | server/routes.ts:6003 | Main/direct-import candidate |
-| PATCH | /api/system-modules/:id | server/routes.ts:6016 | Main/direct-import candidate |
-| DELETE | /api/system-modules/:id | server/routes.ts:6037 | Main/direct-import candidate |
-| GET | /api/schedule-events | server/routes.ts:6051 | Main/direct-import candidate |
-| POST | /api/schedule-events | server/routes.ts:6066 | Main/direct-import candidate |
-| PATCH | /api/schedule-events/:id | server/routes.ts:6079 | Main/direct-import candidate |
-| DELETE | /api/schedule-events/:id | server/routes.ts:6100 | Main/direct-import candidate |
-| GET | /api/system-preferences | server/routes.ts:6114 | Main/direct-import candidate |
-| POST | /api/system-preferences | server/routes.ts:6123 | Main/direct-import candidate |
-| PATCH | /api/system-preferences | server/routes.ts:6141 | Main/direct-import candidate |
-| POST | /api/documents/upload | server/routes.ts:6172 | Main/direct-import candidate |
-| POST | /api/documents/:id/analyze | server/routes.ts:6242 | Main/direct-import candidate |
-| GET | /api/documents/:id | server/routes.ts:6336 | Main/direct-import candidate |
-| PATCH | /api/documents/:id/items | server/routes.ts:6354 | Main/direct-import candidate |
-| POST | /api/documents/:id/commit | server/routes.ts:6391 | Main/direct-import candidate |
-| GET | /api/documents | server/routes.ts:6532 | Main/direct-import candidate |
-| POST | /api/import/upload | server/routes.ts:6542 | Main/direct-import candidate |
-| POST | /api/import/analyze/:documentId | server/routes.ts:6610 | Main/direct-import candidate |
-| POST | /api/import/commit/:documentId | server/routes.ts:6640 | Main/direct-import candidate |
-| POST | /api/import/workout/:documentId | server/routes.ts:6716 | Main/direct-import candidate |
-| POST | /api/import/calendar/:documentId | server/routes.ts:6772 | Main/direct-import candidate |
-| GET | /api/meal-plans | server/routes.ts:6827 | Main/direct-import candidate |
-| PATCH | /api/meal-plans/:id | server/routes.ts:6837 | Main/direct-import candidate |
-| GET | /api/meal-plans/:id/meals | server/routes.ts:6868 | Main/direct-import candidate |
-| PATCH | /api/meals/:id | server/routes.ts:6882 | Main/direct-import candidate |
-| GET | /api/import/drafts | server/routes.ts:6903 | Main/direct-import candidate |
-| GET | /api/workout-plans | server/routes.ts:6915 | Main/direct-import candidate |
-| GET | /api/workout-plans/:id | server/routes.ts:6924 | Main/direct-import candidate |
-| POST | /api/workout-plans | server/routes.ts:6936 | Main/direct-import candidate |
-| PATCH | /api/workout-plans/:id | server/routes.ts:6964 | Main/direct-import candidate |
-| DELETE | /api/workout-plans/:id | server/routes.ts:6988 | Main/direct-import candidate |
-| GET | /api/workout-plans/:id/exercises | server/routes.ts:7001 | Main/direct-import candidate |
-| GET | /api/exercises | server/routes.ts:7014 | Main/direct-import candidate |
-| PATCH | /api/exercises/:id | server/routes.ts:7023 | Main/direct-import candidate |
-| GET | /api/workout-sessions | server/routes.ts:7045 | Main/direct-import candidate |
-| GET | /api/workout-sessions/:id | server/routes.ts:7054 | Main/direct-import candidate |
-| POST | /api/workout-sessions | server/routes.ts:7067 | Main/direct-import candidate |
-| PATCH | /api/workout-sessions/:id | server/routes.ts:7092 | Main/direct-import candidate |
-| DELETE | /api/workout-sessions/:id | server/routes.ts:7128 | Main/direct-import candidate |
-| PUT | /api/workout-sessions/:id/steps/:stepIndex | server/routes.ts:7142 | Main/direct-import candidate |
-| GET | /api/meal-prep-preferences | server/routes.ts:7178 | Main/direct-import candidate |
-| POST | /api/meal-prep-preferences | server/routes.ts:7189 | Main/direct-import candidate |
-| GET | /api/shopping-lists | server/routes.ts:7209 | Main/direct-import candidate |
-| GET | /api/shopping-lists/:id | server/routes.ts:7220 | Main/direct-import candidate |
-| POST | /api/shopping-lists | server/routes.ts:7235 | Main/direct-import candidate |
-| PATCH | /api/shopping-lists/:id | server/routes.ts:7263 | Main/direct-import candidate |
-| DELETE | /api/shopping-lists/:id | server/routes.ts:7282 | Main/direct-import candidate |
-| POST | /api/shopping-lists/:id/items | server/routes.ts:7297 | Main/direct-import candidate |
-| PATCH | /api/shopping-lists/:listId/items/:itemId | server/routes.ts:7339 | Main/direct-import candidate |
-| DELETE | /api/shopping-lists/:listId/items/:itemId | server/routes.ts:7358 | Main/direct-import candidate |
-| POST | /api/shopping-lists/generate-from-plan/:planId | server/routes.ts:7373 | Main/direct-import candidate |
-| POST | /api/life-system/extract | server/routes.ts:7440 | Main/direct-import candidate |
-| POST | /api/life-system/save-items | server/routes.ts:7529 | Main/direct-import candidate |
-| GET | /api/astrology/chart | server/routes.ts:7967 | Main/direct-import candidate |
-| POST | /api/astrology/chart | server/routes.ts:7981 | Main/direct-import candidate |
-| POST | /api/astrology/calculate | server/routes.ts:8073 | Main/direct-import candidate |
-| POST | /api/local-resources/search | server/routes.ts:8108 | Main/direct-import candidate |
-| GET | /api/auth/role | server/routes.ts:8260 | Main/direct-import candidate |
-| GET | /api/admin/scheduler-slots | server/routes.ts:8287 | Main/direct-import candidate |
-| GET | /api/admin/monitoring-alerts | server/routes.ts:8328 | Main/direct-import candidate |
-| POST | /api/admin/monitoring-alerts/:alertType/snooze | server/routes.ts:8365 | Main/direct-import candidate |
-| GET | /api/admin/metrics/summary | server/routes.ts:8402 | Main/direct-import candidate |
-| GET | /api/admin/metrics/funnel | server/routes.ts:8441 | Main/direct-import candidate |
-| GET | /api/admin/metrics/switches | server/routes.ts:8465 | Main/direct-import candidate |
-| GET | /api/admin/metrics/recommendations | server/routes.ts:8505 | Main/direct-import candidate |
-| GET | /api/admin/metrics/timeband | server/routes.ts:8532 | Main/direct-import candidate |
-| GET | /api/admin/metrics/flags | server/routes.ts:8562 | Main/direct-import candidate |
-| GET | /api/admin/metrics/errors | server/routes.ts:8580 | Main/direct-import candidate |
-| GET | /api/admin/analytics | server/routes.ts:8599 | Main/direct-import candidate |
-| GET | /api/progress/summary | server/routes.ts:8612 | Main/direct-import candidate |
-| GET | /api/progress/switches | server/routes.ts:8644 | Main/direct-import candidate |
-| GET | /api/progress/patterns | server/routes.ts:8667 | Main/direct-import candidate |
-| GET | /api/recommendation/today | server/routes.ts:8699 | Main/direct-import candidate |
-| GET | /api/user/progress | server/routes.ts:8722 | Main/direct-import candidate |
-| GET | /api/astrology/predictions | server/routes.ts:8738 | Main/direct-import candidate |
-| POST | /api/astrology/predictions | server/routes.ts:8752 | Main/direct-import candidate |
-| GET | /api/dimension-blueprints | server/routes.ts:8774 | Main/direct-import candidate |
-| POST | /api/dimension-blueprints | server/routes.ts:8786 | Main/direct-import candidate |
-| PATCH | /api/dimension-blueprints/:id | server/routes.ts:8803 | Main/direct-import candidate |
-| GET | /api/reset-protocol | server/routes.ts:8827 | Main/direct-import candidate |
-| POST | /api/reset-protocol | server/routes.ts:8838 | Main/direct-import candidate |
-| PATCH | /api/reset-protocol/:id | server/routes.ts:8855 | Main/direct-import candidate |
-| GET | /api/patterns | server/routes.ts:8879 | Main/direct-import candidate |
-| POST | /api/patterns | server/routes.ts:8891 | Main/direct-import candidate |
-| GET | /api/tracking-logs | server/routes.ts:8909 | Main/direct-import candidate |
-| POST | /api/tracking-logs | server/routes.ts:8922 | Main/direct-import candidate |
-| GET | /api/meal-logs | server/routes.ts:8940 | Main/direct-import candidate |
-| POST | /api/meal-logs | server/routes.ts:8952 | Main/direct-import candidate |
-| GET | /api/water-logs | server/routes.ts:8970 | Main/direct-import candidate |
-| POST | /api/water-logs | server/routes.ts:8982 | Main/direct-import candidate |
-| GET | /api/universal-plans | server/routes.ts:9000 | Main/direct-import candidate |
-| POST | /api/universal-plans | server/routes.ts:9012 | Main/direct-import candidate |
-| PATCH | /api/universal-plans/:id | server/routes.ts:9029 | Main/direct-import candidate |
-| GET | /api/completion-status | server/routes.ts:9053 | Main/direct-import candidate |
-| POST | /api/completion-status | server/routes.ts:9077 | Main/direct-import candidate |
-| GET | /api/achievements | server/routes.ts:9105 | Main/direct-import candidate |
-| POST | /api/achievements | server/routes.ts:9115 | Main/direct-import candidate |
-| GET | /api/streaks | server/routes.ts:9129 | Main/direct-import candidate |
-| POST | /api/streaks | server/routes.ts:9143 | Main/direct-import candidate |
-| PATCH | /api/streaks/:id | server/routes.ts:9156 | Main/direct-import candidate |
-| GET | /api/life-dimension-assessments | server/routes.ts:9190 | Main/direct-import candidate |
-| POST | /api/life-dimension-assessments | server/routes.ts:9201 | Main/direct-import candidate |
-| GET | /api/dimension-systems | server/routes.ts:9219 | Main/direct-import candidate |
-| POST | /api/dimension-systems | server/routes.ts:9231 | Main/direct-import candidate |
-| PATCH | /api/dimension-systems/:id | server/routes.ts:9248 | Main/direct-import candidate |
-| DELETE | /api/dimension-systems/:id | server/routes.ts:9270 | Main/direct-import candidate |
-| GET | /api/wellness-preferences | server/routes.ts:9283 | Main/direct-import candidate |
-| POST | /api/wellness-preferences | server/routes.ts:9294 | Main/direct-import candidate |
-| PATCH | /api/wellness-preferences/:id | server/routes.ts:9311 | Main/direct-import candidate |
-| GET | /api/cosmic/consent | server/routes.ts:9335 | Main/direct-import candidate |
-| PATCH | /api/cosmic/consent | server/routes.ts:9349 | Main/direct-import candidate |
-| GET | /api/user-values-rules | server/routes.ts:9394 | Main/direct-import candidate |
-| POST | /api/user-values-rules | server/routes.ts:9405 | Main/direct-import candidate |
-| PATCH | /api/user-values-rules/:id | server/routes.ts:9422 | Main/direct-import candidate |
-| GET | /api/feature-settings | server/routes.ts:9445 | Main/direct-import candidate |
-| POST | /api/feature-settings | server/routes.ts:9456 | Main/direct-import candidate |
-| PATCH | /api/feature-settings/:id | server/routes.ts:9473 | Main/direct-import candidate |
-| GET | /api/household-cleaning-tasks | server/routes.ts:9496 | Main/direct-import candidate |
-| POST | /api/household-cleaning-tasks | server/routes.ts:9507 | Main/direct-import candidate |
-| PATCH | /api/household-cleaning-tasks/:id | server/routes.ts:9524 | Main/direct-import candidate |
-| DELETE | /api/household-cleaning-tasks/:id | server/routes.ts:9546 | Main/direct-import candidate |
-| GET | /api/household-laundry-schedule | server/routes.ts:9559 | Main/direct-import candidate |
-| POST | /api/household-laundry-schedule | server/routes.ts:9570 | Main/direct-import candidate |
-| PATCH | /api/household-laundry-schedule/:id | server/routes.ts:9587 | Main/direct-import candidate |
-| DELETE | /api/household-laundry-schedule/:id | server/routes.ts:9609 | Main/direct-import candidate |
-| GET | /api/ai-feature-usage | server/routes.ts:9622 | Main/direct-import candidate |
-| POST | /api/ai-feature-usage/track | server/routes.ts:9638 | Main/direct-import candidate |
-| GET | /api/ai-feature-usage/most-used | server/routes.ts:9653 | Main/direct-import candidate |
-| GET | /api/ai-suggestions | server/routes.ts:9672 | Main/direct-import candidate |
-| POST | /api/ai-suggestions | server/routes.ts:9684 | Main/direct-import candidate |
-| PATCH | /api/ai-suggestions/:id | server/routes.ts:9701 | Main/direct-import candidate |
-| GET | /api/insights | server/routes.ts:9739 | Main/direct-import candidate |
-| POST | /api/insights | server/routes.ts:9752 | Main/direct-import candidate |
-| POST | /api/insights/bulk | server/routes.ts:9768 | Main/direct-import candidate |
-| PATCH | /api/insights/:id | server/routes.ts:9790 | Main/direct-import candidate |
-| DELETE | /api/insights/:id | server/routes.ts:9816 | Main/direct-import candidate |
-| POST | /api/dw/processConversation | server/routes.ts:9850 | Main/direct-import candidate |
-| POST | /api/dw/processConversation/preview | server/routes.ts:9914 | Main/direct-import candidate |
-| GET | /api/dw/latestInsight | server/routes.ts:9935 | Main/direct-import candidate |
-| GET | /api/dw/insights | server/routes.ts:9947 | Main/direct-import candidate |
-| GET | /api/dw/latestJournal | server/routes.ts:9960 | Main/direct-import candidate |
-| GET | /api/dw/journalEntries | server/routes.ts:9972 | Main/direct-import candidate |
-| GET | /api/dw/followups | server/routes.ts:9985 | Main/direct-import candidate |
-| PATCH | /api/dw/followups/:id | server/routes.ts:9999 | Main/direct-import candidate |
-| GET | /api/elevation/check | server/routes.ts:10145 | Main/direct-import candidate |
-| POST | /api/elevation/check | server/routes.ts:10166 | Main/direct-import candidate |
-| POST | /api/support/detailed-report | server/routes.ts:10265 | Main/direct-import candidate |
-| POST | /api/elevation-plans/preview | server/routes.ts:10404 | Main/direct-import candidate |
-| POST | /api/elevation-plans/draft | server/routes.ts:10421 | Main/direct-import candidate |
-| GET | /api/elevation-plans/active | server/routes.ts:10534 | Main/direct-import candidate |
-| GET | /api/elevation-plans | server/routes.ts:10551 | Main/direct-import candidate |
-| GET | /api/elevation-plans/:id | server/routes.ts:10564 | Main/direct-import candidate |
-| PATCH | /api/elevation-plans/:id | server/routes.ts:10581 | Main/direct-import candidate |
-| PATCH | /api/elevation-plan-actions/:id | server/routes.ts:10657 | Main/direct-import candidate |
-| GET | /api/weekly-review/:planId | server/routes.ts:10692 | Main/direct-import candidate |
-| POST | /api/weekly-review/:planId | server/routes.ts:10750 | Main/direct-import candidate |
-| POST | /api/elevation-plan-actions/:id/add-to-calendar | server/routes.ts:10805 | Main/direct-import candidate |
-| DELETE | /api/elevation-plan-actions/:id/remove-from-calendar | server/routes.ts:10857 | Main/direct-import candidate |
-| POST | /api/elevation-plan-actions/:id/add-to-tasks | server/routes.ts:10879 | Main/direct-import candidate |
-| DELETE | /api/elevation-plan-actions/:id/remove-from-tasks | server/routes.ts:10921 | Main/direct-import candidate |
-| GET | /api/reminders | server/routes.ts:10945 | Main/direct-import candidate |
-| POST | /api/reminders | server/routes.ts:10958 | Main/direct-import candidate |
-| PATCH | /api/reminders/:id | server/routes.ts:10974 | Main/direct-import candidate |
-| POST | /api/reminders/cancel-by-source | server/routes.ts:11004 | Main/direct-import candidate |
-| GET | /api/learning-profile | server/routes.ts:11025 | Main/direct-import candidate |
-| PATCH | /api/learning-profile | server/routes.ts:11051 | Main/direct-import candidate |
-| POST | /api/learning-profile/reset | server/routes.ts:11067 | Main/direct-import candidate |
-| POST | /api/learning-profile/auto-update | server/routes.ts:11080 | Main/direct-import candidate |
-| POST | /api/analytics/events | server/routes.ts:11246 | Main/direct-import candidate |
-| GET | /api/health/ai | server/routes.ts:11292 | Main/direct-import candidate |
-| GET | /api/health/email | server/routes.ts:11303 | Main/direct-import candidate |
-| GET | /api/ocr/status | server/routes.ts:11330 | Main/direct-import candidate |
-| POST | /api/week-planner/chat | server/routes.ts:11357 | Main/direct-import candidate |
-| POST | /api/week-planner/confirm | server/routes.ts:11490 | Main/direct-import candidate |
-| GET | /api/browse/entertainment | server/routes.ts:11593 | Main/direct-import candidate |
-| GET | /api/browse/activities | server/routes.ts:11668 | Main/direct-import candidate |
-| GET | /api/browse/learning | server/routes.ts:11740 | Main/direct-import candidate |
-| GET | /api/discover/feed | server/routes.ts:11846 | Main/direct-import candidate |
-| GET | /api/notifications | server/routes.ts:12109 | Main/direct-import candidate |
-| GET | /api/notifications/count | server/routes.ts:12119 | Main/direct-import candidate |
-| PUT | /api/notifications/:id/read | server/routes.ts:12128 | Main/direct-import candidate |
-| PUT | /api/notifications/read-all | server/routes.ts:12137 | Main/direct-import candidate |
-| DELETE | /api/notifications/:id | server/routes.ts:12146 | Main/direct-import candidate |
-| POST | /api/notifications/dw-daily | server/routes.ts:12156 | Main/direct-import candidate |
-| GET | /api/users/check-username | server/routes.ts:12200 | Main/direct-import candidate |
-| POST | /api/users/set-username | server/routes.ts:12212 | Main/direct-import candidate |
-| PATCH | /api/users/me | server/routes.ts:12227 | Main/direct-import candidate |
-| GET | /api/discover/filter | server/routes.ts:12249 | Main/direct-import candidate |
-| POST | /api/life-system/import/parse | server/routes.ts:12286 | Main/direct-import candidate |
-| POST | /api/life-system/import/apply | server/routes.ts:12305 | Main/direct-import candidate |
-| POST | /api/life-system/import/check-conflicts | server/routes.ts:12847 | Main/direct-import candidate |
-| POST | /api/tts | server/routes.ts:12883 | Main/direct-import candidate |
-| POST | /api/transcribe | server/routes.ts:12918 | Main/direct-import candidate |
-| POST | /api/assistant/log | server/routes.ts:12943 | Main/direct-import candidate |
-| GET | /api/workout-sessions/analytics | server/routes.ts:12961 | Main/direct-import candidate |
-| POST | /api/push/subscribe | server/routes.ts:13014 | Main/direct-import candidate |
-| DELETE | /api/push/subscribe | server/routes.ts:13037 | Main/direct-import candidate |
-| POST | /api/push/test | server/routes.ts:13054 | Main/direct-import candidate |
-| GET | /api/push/vapid-key | server/routes.ts:13084 | Main/direct-import candidate |
-| GET | /api/health-metrics | server/routes.ts:13101 | Main/direct-import candidate |
-| POST | /api/health-metrics | server/routes.ts:13129 | Main/direct-import candidate |
-| DELETE | /api/health-metrics/:id | server/routes.ts:13161 | Main/direct-import candidate |
-| POST | /api/accountability/commit | server/routes/accountability-routes.ts:16 | Main/direct-import candidate |
-| POST | /api/accountability/complete | server/routes/accountability-routes.ts:56 | Main/direct-import candidate |
-| GET | /api/accountability/stats | server/routes/accountability-routes.ts:92 | Main/direct-import candidate |
-| GET | /api/accountability/records | server/routes/accountability-routes.ts:102 | Main/direct-import candidate |
-| GET | /api/accountability/today | server/routes/accountability-routes.ts:122 | Main/direct-import candidate |
-| GET | /api/accountability/synopsis | server/routes/accountability-routes.ts:132 | Main/direct-import candidate |
-| GET | /api/accountability/preferences | server/routes/accountability-routes.ts:142 | Main/direct-import candidate |
-| PUT | /api/accountability/preferences | server/routes/accountability-routes.ts:152 | Main/direct-import candidate |
-| POST | /api/accountability/partner/invite | server/routes/accountability-routes.ts:178 | Main/direct-import candidate |
-| GET | /api/accountability/partner | server/routes/accountability-routes.ts:224 | Main/direct-import candidate |
-| GET | /api/accountability/partner/invite/:token | server/routes/accountability-routes.ts:238 | Main/direct-import candidate |
-| POST | /api/accountability/partner/accept/:token | server/routes/accountability-routes.ts:263 | Main/direct-import candidate |
-| POST | /api/accountability/partner/decline/:token | server/routes/accountability-routes.ts:282 | Main/direct-import candidate |
-| DELETE | /api/accountability/partner | server/routes/accountability-routes.ts:301 | Main/direct-import candidate |
-| DELETE | /api/accountability/partner/invite/:inviteId | server/routes/accountability-routes.ts:316 | Main/direct-import candidate |
-| POST | /api/accountability/reminders/skip | server/routes/accountability-routes.ts:332 | Main/direct-import candidate |
-| POST | /api/accountability/reminders/skip-batch | server/routes/accountability-routes.ts:355 | Main/direct-import candidate |
-| POST | /api/accountability/reminders/restore | server/routes/accountability-routes.ts:393 | Main/direct-import candidate |
-| POST | /api/accountability/reminders/restore-batch | server/routes/accountability-routes.ts:419 | Main/direct-import candidate |
-| GET | /api/accountability/check-in-status | server/routes/accountability-routes.ts:456 | Main/direct-import candidate |
-| POST | /api/accountability/evening-check-in | server/routes/accountability-routes.ts:601 | Main/direct-import candidate |
+| GET | /api/csrf-token | server/routes.ts:601 | Main/direct-import candidate |
+| PATCH | /api/* | server/routes.ts:665 | Main/direct-import candidate |
+| GET | /api/auth/google/callback | server/routes.ts:835 | Main/direct-import candidate |
+| GET | /api/auth/google | server/routes.ts:856 | Main/direct-import candidate |
+| GET | /api/auth/google/callback | server/routes.ts:872 | Main/direct-import candidate |
+| GET | /api/auth/google | server/routes.ts:924 | Main/direct-import candidate |
+| GET | /api/auth/facebook | server/routes.ts:946 | Main/direct-import candidate |
+| GET | /api/auth/facebook/callback | server/routes.ts:961 | Main/direct-import candidate |
+| GET | /api/auth/facebook | server/routes.ts:1002 | Main/direct-import candidate |
+| GET | /api/auth/facebook/callback | server/routes.ts:1005 | Main/direct-import candidate |
+| GET | /api/auth/providers | server/routes.ts:1011 | Main/direct-import candidate |
+| POST | /api/auth/register | server/routes.ts:1018 | Main/direct-import candidate |
+| POST | /api/auth/login | server/routes.ts:1173 | Main/direct-import candidate |
+| POST | /api/auth/logout | server/routes.ts:1228 | Main/direct-import candidate |
+| DELETE | /api/auth/delete-account | server/routes.ts:1234 | Main/direct-import candidate |
+| DELETE | /api/user/life-system/reset | server/routes.ts:1268 | Main/direct-import candidate |
+| GET | /api/auth/me | server/routes.ts:1311 | Main/direct-import candidate |
+| PATCH | /api/auth/me | server/routes.ts:1344 | Main/direct-import candidate |
+| POST | /api/lifecycle/return-event | server/routes.ts:1395 | Main/direct-import candidate |
+| POST | /api/today-checkin | server/routes.ts:1418 | Main/direct-import candidate |
+| GET | /api/today-checkin/:dateKey | server/routes.ts:1463 | Main/direct-import candidate |
+| POST | /api/tour-progress/:tourId/complete | server/routes.ts:1480 | Main/direct-import candidate |
+| GET | /api/tour-progress | server/routes.ts:1507 | Main/direct-import candidate |
+| POST | /api/feedback | server/routes.ts:1518 | Main/direct-import candidate |
+| POST | /api/support/report | server/routes.ts:1572 | Main/direct-import candidate |
+| GET | /api/conversations | server/routes.ts:1618 | Main/direct-import candidate |
+| POST | /api/conversations | server/routes.ts:1628 | Main/direct-import candidate |
+| POST | /api/conversations/sync | server/routes.ts:1644 | Main/direct-import candidate |
+| GET | /api/conversations/:id | server/routes.ts:1690 | Main/direct-import candidate |
+| PATCH | /api/conversations/:id | server/routes.ts:1703 | Main/direct-import candidate |
+| DELETE | /api/conversations/:id | server/routes.ts:1724 | Main/direct-import candidate |
+| GET | /api/sync/sessions | server/routes.ts:1738 | Main/direct-import candidate |
+| GET | /api/sync/sessions/active | server/routes.ts:1748 | Main/direct-import candidate |
+| POST | /api/sync/sessions | server/routes.ts:1776 | Main/direct-import candidate |
+| GET | /api/sync/sessions/:id | server/routes.ts:1798 | Main/direct-import candidate |
+| PATCH | /api/sync/sessions/:id | server/routes.ts:1812 | Main/direct-import candidate |
+| POST | /api/sync/items | server/routes.ts:1826 | Main/direct-import candidate |
+| PATCH | /api/sync/items/:id | server/routes.ts:1856 | Main/direct-import candidate |
+| POST | /api/sync/items/group/:sessionId/:groupKey/accept | server/routes.ts:1873 | Main/direct-import candidate |
+| POST | /api/sync/items/group/:sessionId/:groupKey/reject | server/routes.ts:1908 | Main/direct-import candidate |
+| POST | /api/interactions | server/routes.ts:1922 | Main/direct-import candidate |
+| GET | /api/patterns | server/routes.ts:1943 | Main/direct-import candidate |
+| GET | /api/ai/status | server/routes.ts:1955 | Main/direct-import candidate |
+| GET | /api/ai/insights | server/routes.ts:1964 | Main/direct-import candidate |
+| GET | /api/weekly-checkin/state | server/routes.ts:1976 | Main/direct-import candidate |
+| POST | /api/weekly-checkin/start | server/routes.ts:2010 | Main/direct-import candidate |
+| GET | /api/weekly-checkin/:weekNumber | server/routes.ts:2030 | Main/direct-import candidate |
+| POST | /api/weekly-checkin/:weekNumber/save | server/routes.ts:2045 | Main/direct-import candidate |
+| POST | /api/auth/forgot-password | server/routes.ts:2077 | Main/direct-import candidate |
+| POST | /api/auth/reset-password | server/routes.ts:2120 | Main/direct-import candidate |
+| GET | /api/auth/verify-reset-token | server/routes.ts:2169 | Main/direct-import candidate |
+| POST | /api/search | server/routes.ts:2189 | Main/direct-import candidate |
+| POST | /api/ingredient-substitutes | server/routes.ts:2214 | Main/direct-import candidate |
+| POST | /api/alternatives | server/routes.ts:2233 | Main/direct-import candidate |
+| POST | /api/ai/cook-session | server/routes.ts:2260 | Main/direct-import candidate |
+| POST | /api/chat | server/routes.ts:2321 | Main/direct-import candidate |
+| POST | /api/chat/smart | server/routes.ts:2322 | Main/direct-import candidate |
+| POST | /api/chat/command | server/routes.ts:2335 | Main/direct-import candidate |
+| POST | /api/chat/stream | server/routes.ts:2385 | Main/direct-import candidate |
+| POST | /api/workout/generate | server/routes.ts:2671 | Main/direct-import candidate |
+| POST | /api/meditation/suggest | server/routes.ts:2684 | Main/direct-import candidate |
+| POST | /api/learn-mode/question | server/routes.ts:2697 | Main/direct-import candidate |
+| GET | /api/category-entries | server/routes.ts:2708 | Main/direct-import candidate |
+| DELETE | /api/category-entries/:id | server/routes.ts:2722 | Main/direct-import candidate |
+| GET | /api/dashboard | server/routes.ts:2736 | Main/direct-import candidate |
+| GET | /api/proactive/nudges | server/routes.ts:2757 | Main/direct-import candidate |
+| GET | /api/proactive/briefing | server/routes.ts:2768 | Main/direct-import candidate |
+| POST | /api/ai/chips | server/routes.ts:2780 | Main/direct-import candidate |
+| GET | /api/browse/music | server/routes.ts:2812 | Main/direct-import candidate |
+| POST | /api/ai/explain | server/routes.ts:2884 | Main/direct-import candidate |
+| POST | /api/ai/fix-transcript | server/routes.ts:2917 | Main/direct-import candidate |
+| GET | /api/ai/proactive-opener | server/routes.ts:2953 | Main/direct-import candidate |
+| GET | /api/summary | server/routes.ts:2983 | Main/direct-import candidate |
+| POST | /api/search/unified | server/routes.ts:3048 | Main/direct-import candidate |
+| GET | /api/goals | server/routes.ts:3158 | Main/direct-import candidate |
+| GET | /api/goals/progress-data | server/routes.ts:3164 | Main/direct-import candidate |
+| POST | /api/goals | server/routes.ts:3284 | Main/direct-import candidate |
+| PATCH | /api/goals/:id | server/routes.ts:3315 | Main/direct-import candidate |
+| DELETE | /api/goals/:id | server/routes.ts:3335 | Main/direct-import candidate |
+| GET | /api/habits | server/routes.ts:3348 | Main/direct-import candidate |
+| POST | /api/habits | server/routes.ts:3360 | Main/direct-import candidate |
+| PATCH | /api/habits/:id | server/routes.ts:3391 | Main/direct-import candidate |
+| DELETE | /api/habits/:id | server/routes.ts:3426 | Main/direct-import candidate |
+| POST | /api/habits/:id/log | server/routes.ts:3439 | Main/direct-import candidate |
+| POST | /api/habits/:id/toggle | server/routes.ts:3461 | Main/direct-import candidate |
+| GET | /api/mood | server/routes.ts:3494 | Main/direct-import candidate |
+| GET | /api/mood/today | server/routes.ts:3499 | Main/direct-import candidate |
+| POST | /api/mood | server/routes.ts:3504 | Main/direct-import candidate |
+| GET | /api/mood/timeline | server/routes.ts:3533 | Main/direct-import candidate |
+| GET | /api/mood/insights | server/routes.ts:3614 | Main/direct-import candidate |
+| POST | /api/mood/insights/refresh | server/routes.ts:3626 | Main/direct-import candidate |
+| GET | /api/mood/patterns | server/routes.ts:3640 | Main/direct-import candidate |
+| POST | /api/mood/journal | server/routes.ts:3676 | Main/direct-import candidate |
+| GET | /api/mood/:id/journal | server/routes.ts:3716 | Main/direct-import candidate |
+| GET | /api/schedule | server/routes.ts:3731 | Main/direct-import candidate |
+| POST | /api/schedule | server/routes.ts:3736 | Main/direct-import candidate |
+| PATCH | /api/schedule/:id | server/routes.ts:3748 | Main/direct-import candidate |
+| DELETE | /api/schedule/:id | server/routes.ts:3768 | Main/direct-import candidate |
+| GET | /api/checkins | server/routes.ts:3781 | Main/direct-import candidate |
+| GET | /api/progress | server/routes.ts:3787 | Main/direct-import candidate |
+| GET | /api/insight | server/routes.ts:3800 | Main/direct-import candidate |
+| POST | /api/insights/analyze | server/routes.ts:3836 | Main/direct-import candidate |
+| GET | /api/blueprint | server/routes.ts:3871 | Main/direct-import candidate |
+| PATCH | /api/blueprint | server/routes.ts:3902 | Main/direct-import candidate |
+| POST | /api/blueprint/baseline | server/routes.ts:3923 | Main/direct-import candidate |
+| POST | /api/blueprint/signals | server/routes.ts:3955 | Main/direct-import candidate |
+| GET | /api/blueprint/actions | server/routes.ts:3987 | Main/direct-import candidate |
+| POST | /api/blueprint/actions | server/routes.ts:4001 | Main/direct-import candidate |
+| PATCH | /api/blueprint/actions/:id | server/routes.ts:4020 | Main/direct-import candidate |
+| DELETE | /api/blueprint/actions/:id | server/routes.ts:4042 | Main/direct-import candidate |
+| POST | /api/blueprint/support | server/routes.ts:4051 | Main/direct-import candidate |
+| GET | /api/blueprint/reflections | server/routes.ts:4076 | Main/direct-import candidate |
+| POST | /api/blueprint/reflections | server/routes.ts:4090 | Main/direct-import candidate |
+| PATCH | /api/blueprint/reflections/:id | server/routes.ts:4109 | Main/direct-import candidate |
+| DELETE | /api/blueprint/reflections/:id | server/routes.ts:4131 | Main/direct-import candidate |
+| GET | /api/routines | server/routes.ts:4140 | Main/direct-import candidate |
+| POST | /api/routines | server/routes.ts:4149 | Main/direct-import candidate |
+| PATCH | /api/routines/:id | server/routes.ts:4162 | Main/direct-import candidate |
+| DELETE | /api/routines/:id | server/routes.ts:4180 | Main/direct-import candidate |
+| POST | /api/routines/generate-steps | server/routes.ts:4202 | Main/direct-import candidate |
+| GET | /api/browse/ai-articles | server/routes.ts:4296 | Main/direct-import candidate |
+| GET | /api/browse/for-you | server/routes.ts:4444 | Main/direct-import candidate |
+| GET | /api/tasks | server/routes.ts:4624 | Main/direct-import candidate |
+| POST | /api/tasks | server/routes.ts:4633 | Main/direct-import candidate |
+| PATCH | /api/tasks/:id | server/routes.ts:4646 | Main/direct-import candidate |
+| DELETE | /api/tasks/:id | server/routes.ts:4713 | Main/direct-import candidate |
+| GET | /api/projects | server/routes.ts:4732 | Main/direct-import candidate |
+| GET | /api/projects/:id | server/routes.ts:4741 | Main/direct-import candidate |
+| POST | /api/projects | server/routes.ts:4753 | Main/direct-import candidate |
+| PATCH | /api/projects/:id | server/routes.ts:4766 | Main/direct-import candidate |
+| DELETE | /api/projects/:id | server/routes.ts:4782 | Main/direct-import candidate |
+| GET | /api/projects/:id/chats | server/routes.ts:4794 | Main/direct-import candidate |
+| POST | /api/projects/:id/chats | server/routes.ts:4803 | Main/direct-import candidate |
+| GET | /api/calendar | server/routes.ts:4819 | Main/direct-import candidate |
+| GET | /api/calendar/ical-token | server/routes.ts:4840 | Main/direct-import candidate |
+| GET | /api/ical/:token | server/routes.ts:4847 | Main/direct-import candidate |
+| GET | /api/calendar/:id | server/routes.ts:4891 | Main/direct-import candidate |
+| POST | /api/calendar | server/routes.ts:4903 | Main/direct-import candidate |
+| PATCH | /api/calendar/:id | server/routes.ts:4919 | Main/direct-import candidate |
+| DELETE | /api/calendar/:id | server/routes.ts:4946 | Main/direct-import candidate |
+| GET | /api/calendar/:eventId/tasks | server/routes.ts:4965 | Main/direct-import candidate |
+| POST | /api/calendar/:eventId/tasks | server/routes.ts:4974 | Main/direct-import candidate |
+| PATCH | /api/calendar/tasks/:taskId | server/routes.ts:5001 | Main/direct-import candidate |
+| DELETE | /api/calendar/tasks/:taskId | server/routes.ts:5015 | Main/direct-import candidate |
+| POST | /api/calendar/:eventId/suggest-tasks | server/routes.ts:5025 | Main/direct-import candidate |
+| GET | /api/profile/lifestyle-preferences | server/routes.ts:5158 | Main/direct-import candidate |
+| POST | /api/profile/lifestyle-preferences | server/routes.ts:5167 | Main/direct-import candidate |
+| GET | /api/profile | server/routes.ts:5184 | Main/direct-import candidate |
+| POST | /api/profile | server/routes.ts:5193 | Main/direct-import candidate |
+| PATCH | /api/profile | server/routes.ts:5211 | Main/direct-import candidate |
+| GET | /api/challenges | server/routes.ts:5236 | Main/direct-import candidate |
+| GET | /api/challenges/:id | server/routes.ts:5245 | Main/direct-import candidate |
+| POST | /api/challenges | server/routes.ts:5257 | Main/direct-import candidate |
+| PATCH | /api/challenges/:id | server/routes.ts:5270 | Main/direct-import candidate |
+| DELETE | /api/challenges/:id | server/routes.ts:5286 | Main/direct-import candidate |
+| POST | /api/body-scans | server/routes.ts:5301 | Main/direct-import candidate |
+| GET | /api/body-scan/availability | server/routes.ts:5309 | Main/direct-import candidate |
+| POST | /api/body-scan/analyze | server/routes.ts:5313 | Main/direct-import candidate |
+| GET | /api/my-plan | server/routes.ts:5369 | Main/direct-import candidate |
+| GET | /api/wellness-content | server/routes.ts:5428 | Main/direct-import candidate |
+| GET | /api/wellness-content/:id | server/routes.ts:5437 | Main/direct-import candidate |
+| GET | /api/saved-content | server/routes.ts:5450 | Main/direct-import candidate |
+| POST | /api/saved-content | server/routes.ts:5459 | Main/direct-import candidate |
+| PATCH | /api/saved-content/:id | server/routes.ts:5475 | Main/direct-import candidate |
+| DELETE | /api/saved-content/:id | server/routes.ts:5495 | Main/direct-import candidate |
+| GET | /api/library | server/routes.ts:5528 | Main/direct-import candidate |
+| POST | /api/library | server/routes.ts:5543 | Main/direct-import candidate |
+| DELETE | /api/library/:id | server/routes.ts:5575 | Main/direct-import candidate |
+| POST | /api/feed-interactions | server/routes.ts:5586 | Main/direct-import candidate |
+| GET | /api/feed-interactions/not-interested | server/routes.ts:5602 | Main/direct-import candidate |
+| POST | /api/feed/add-to-schedule | server/routes.ts:5615 | Main/direct-import candidate |
+| POST | /api/explore/youtube | server/routes.ts:5716 | Main/direct-import candidate |
+| POST | /api/explore/articles | server/routes.ts:5773 | Main/direct-import candidate |
+| POST | /api/explore/exercises | server/routes.ts:5829 | Main/direct-import candidate |
+| GET | /api/explore/suggestions | server/routes.ts:5892 | Main/direct-import candidate |
+| GET | /api/system-modules | server/routes.ts:5996 | Main/direct-import candidate |
+| GET | /api/system-modules/:id | server/routes.ts:6005 | Main/direct-import candidate |
+| POST | /api/system-modules | server/routes.ts:6018 | Main/direct-import candidate |
+| PATCH | /api/system-modules/:id | server/routes.ts:6031 | Main/direct-import candidate |
+| DELETE | /api/system-modules/:id | server/routes.ts:6052 | Main/direct-import candidate |
+| GET | /api/schedule-events | server/routes.ts:6066 | Main/direct-import candidate |
+| POST | /api/schedule-events | server/routes.ts:6081 | Main/direct-import candidate |
+| PATCH | /api/schedule-events/:id | server/routes.ts:6094 | Main/direct-import candidate |
+| DELETE | /api/schedule-events/:id | server/routes.ts:6115 | Main/direct-import candidate |
+| GET | /api/system-preferences | server/routes.ts:6129 | Main/direct-import candidate |
+| POST | /api/system-preferences | server/routes.ts:6138 | Main/direct-import candidate |
+| PATCH | /api/system-preferences | server/routes.ts:6156 | Main/direct-import candidate |
+| POST | /api/documents/upload | server/routes.ts:6187 | Main/direct-import candidate |
+| POST | /api/documents/:id/analyze | server/routes.ts:6257 | Main/direct-import candidate |
+| GET | /api/documents/:id | server/routes.ts:6351 | Main/direct-import candidate |
+| PATCH | /api/documents/:id/items | server/routes.ts:6369 | Main/direct-import candidate |
+| POST | /api/documents/:id/commit | server/routes.ts:6406 | Main/direct-import candidate |
+| GET | /api/documents | server/routes.ts:6547 | Main/direct-import candidate |
+| POST | /api/import/upload | server/routes.ts:6557 | Main/direct-import candidate |
+| POST | /api/import/analyze/:documentId | server/routes.ts:6625 | Main/direct-import candidate |
+| POST | /api/import/commit/:documentId | server/routes.ts:6655 | Main/direct-import candidate |
+| POST | /api/import/workout/:documentId | server/routes.ts:6731 | Main/direct-import candidate |
+| POST | /api/import/calendar/:documentId | server/routes.ts:6787 | Main/direct-import candidate |
+| GET | /api/meal-plans | server/routes.ts:6842 | Main/direct-import candidate |
+| PATCH | /api/meal-plans/:id | server/routes.ts:6852 | Main/direct-import candidate |
+| GET | /api/meal-plans/:id/meals | server/routes.ts:6883 | Main/direct-import candidate |
+| PATCH | /api/meals/:id | server/routes.ts:6897 | Main/direct-import candidate |
+| GET | /api/import/drafts | server/routes.ts:6918 | Main/direct-import candidate |
+| GET | /api/workout-plans | server/routes.ts:6930 | Main/direct-import candidate |
+| GET | /api/workout-plans/:id | server/routes.ts:6939 | Main/direct-import candidate |
+| POST | /api/workout-plans | server/routes.ts:6951 | Main/direct-import candidate |
+| PATCH | /api/workout-plans/:id | server/routes.ts:6979 | Main/direct-import candidate |
+| DELETE | /api/workout-plans/:id | server/routes.ts:7003 | Main/direct-import candidate |
+| GET | /api/workout-plans/:id/exercises | server/routes.ts:7016 | Main/direct-import candidate |
+| GET | /api/exercises | server/routes.ts:7029 | Main/direct-import candidate |
+| PATCH | /api/exercises/:id | server/routes.ts:7038 | Main/direct-import candidate |
+| GET | /api/workout-sessions | server/routes.ts:7060 | Main/direct-import candidate |
+| GET | /api/workout-sessions/:id | server/routes.ts:7069 | Main/direct-import candidate |
+| POST | /api/workout-sessions | server/routes.ts:7082 | Main/direct-import candidate |
+| PATCH | /api/workout-sessions/:id | server/routes.ts:7107 | Main/direct-import candidate |
+| DELETE | /api/workout-sessions/:id | server/routes.ts:7143 | Main/direct-import candidate |
+| PUT | /api/workout-sessions/:id/steps/:stepIndex | server/routes.ts:7157 | Main/direct-import candidate |
+| GET | /api/meal-prep-preferences | server/routes.ts:7193 | Main/direct-import candidate |
+| POST | /api/meal-prep-preferences | server/routes.ts:7204 | Main/direct-import candidate |
+| GET | /api/shopping-lists | server/routes.ts:7224 | Main/direct-import candidate |
+| GET | /api/shopping-lists/:id | server/routes.ts:7235 | Main/direct-import candidate |
+| POST | /api/shopping-lists | server/routes.ts:7250 | Main/direct-import candidate |
+| PATCH | /api/shopping-lists/:id | server/routes.ts:7278 | Main/direct-import candidate |
+| DELETE | /api/shopping-lists/:id | server/routes.ts:7297 | Main/direct-import candidate |
+| POST | /api/shopping-lists/:id/items | server/routes.ts:7312 | Main/direct-import candidate |
+| PATCH | /api/shopping-lists/:listId/items/:itemId | server/routes.ts:7354 | Main/direct-import candidate |
+| DELETE | /api/shopping-lists/:listId/items/:itemId | server/routes.ts:7373 | Main/direct-import candidate |
+| POST | /api/shopping-lists/generate-from-plan/:planId | server/routes.ts:7388 | Main/direct-import candidate |
+| POST | /api/life-system/extract | server/routes.ts:7455 | Main/direct-import candidate |
+| POST | /api/life-system/save-items | server/routes.ts:7544 | Main/direct-import candidate |
+| GET | /api/astrology/chart | server/routes.ts:7982 | Main/direct-import candidate |
+| POST | /api/astrology/chart | server/routes.ts:7996 | Main/direct-import candidate |
+| POST | /api/astrology/calculate | server/routes.ts:8088 | Main/direct-import candidate |
+| POST | /api/local-resources/search | server/routes.ts:8123 | Main/direct-import candidate |
+| GET | /api/admin/scheduler-slots | server/routes.ts:8278 | Main/direct-import candidate |
+| GET | /api/admin/monitoring-alerts | server/routes.ts:8319 | Main/direct-import candidate |
+| POST | /api/admin/monitoring-alerts/:alertType/snooze | server/routes.ts:8356 | Main/direct-import candidate |
+| GET | /api/dimension-blueprints | server/routes.ts:8401 | Main/direct-import candidate |
+| POST | /api/dimension-blueprints | server/routes.ts:8413 | Main/direct-import candidate |
+| PATCH | /api/dimension-blueprints/:id | server/routes.ts:8430 | Main/direct-import candidate |
+| GET | /api/reset-protocol | server/routes.ts:8454 | Main/direct-import candidate |
+| POST | /api/reset-protocol | server/routes.ts:8465 | Main/direct-import candidate |
+| PATCH | /api/reset-protocol/:id | server/routes.ts:8482 | Main/direct-import candidate |
+| GET | /api/patterns | server/routes.ts:8506 | Main/direct-import candidate |
+| POST | /api/patterns | server/routes.ts:8518 | Main/direct-import candidate |
+| GET | /api/tracking-logs | server/routes.ts:8536 | Main/direct-import candidate |
+| POST | /api/tracking-logs | server/routes.ts:8549 | Main/direct-import candidate |
+| GET | /api/meal-logs | server/routes.ts:8567 | Main/direct-import candidate |
+| POST | /api/meal-logs | server/routes.ts:8579 | Main/direct-import candidate |
+| GET | /api/water-logs | server/routes.ts:8597 | Main/direct-import candidate |
+| POST | /api/water-logs | server/routes.ts:8609 | Main/direct-import candidate |
+| GET | /api/universal-plans | server/routes.ts:8627 | Main/direct-import candidate |
+| POST | /api/universal-plans | server/routes.ts:8639 | Main/direct-import candidate |
+| PATCH | /api/universal-plans/:id | server/routes.ts:8656 | Main/direct-import candidate |
+| GET | /api/completion-status | server/routes.ts:8680 | Main/direct-import candidate |
+| POST | /api/completion-status | server/routes.ts:8704 | Main/direct-import candidate |
+| GET | /api/achievements | server/routes.ts:8732 | Main/direct-import candidate |
+| POST | /api/achievements | server/routes.ts:8742 | Main/direct-import candidate |
+| GET | /api/streaks | server/routes.ts:8756 | Main/direct-import candidate |
+| POST | /api/streaks | server/routes.ts:8770 | Main/direct-import candidate |
+| PATCH | /api/streaks/:id | server/routes.ts:8783 | Main/direct-import candidate |
+| GET | /api/life-dimension-assessments | server/routes.ts:8817 | Main/direct-import candidate |
+| POST | /api/life-dimension-assessments | server/routes.ts:8828 | Main/direct-import candidate |
+| GET | /api/dimension-systems | server/routes.ts:8846 | Main/direct-import candidate |
+| POST | /api/dimension-systems | server/routes.ts:8858 | Main/direct-import candidate |
+| PATCH | /api/dimension-systems/:id | server/routes.ts:8875 | Main/direct-import candidate |
+| DELETE | /api/dimension-systems/:id | server/routes.ts:8897 | Main/direct-import candidate |
+| GET | /api/wellness-preferences | server/routes.ts:8910 | Main/direct-import candidate |
+| POST | /api/wellness-preferences | server/routes.ts:8921 | Main/direct-import candidate |
+| PATCH | /api/wellness-preferences/:id | server/routes.ts:8938 | Main/direct-import candidate |
+| GET | /api/cosmic/consent | server/routes.ts:8962 | Main/direct-import candidate |
+| PATCH | /api/cosmic/consent | server/routes.ts:8976 | Main/direct-import candidate |
+| GET | /api/user-values-rules | server/routes.ts:9021 | Main/direct-import candidate |
+| POST | /api/user-values-rules | server/routes.ts:9032 | Main/direct-import candidate |
+| PATCH | /api/user-values-rules/:id | server/routes.ts:9049 | Main/direct-import candidate |
+| GET | /api/feature-settings | server/routes.ts:9072 | Main/direct-import candidate |
+| POST | /api/feature-settings | server/routes.ts:9083 | Main/direct-import candidate |
+| PATCH | /api/feature-settings/:id | server/routes.ts:9100 | Main/direct-import candidate |
+| GET | /api/household-cleaning-tasks | server/routes.ts:9123 | Main/direct-import candidate |
+| POST | /api/household-cleaning-tasks | server/routes.ts:9134 | Main/direct-import candidate |
+| PATCH | /api/household-cleaning-tasks/:id | server/routes.ts:9151 | Main/direct-import candidate |
+| DELETE | /api/household-cleaning-tasks/:id | server/routes.ts:9173 | Main/direct-import candidate |
+| GET | /api/household-laundry-schedule | server/routes.ts:9186 | Main/direct-import candidate |
+| POST | /api/household-laundry-schedule | server/routes.ts:9197 | Main/direct-import candidate |
+| PATCH | /api/household-laundry-schedule/:id | server/routes.ts:9214 | Main/direct-import candidate |
+| DELETE | /api/household-laundry-schedule/:id | server/routes.ts:9236 | Main/direct-import candidate |
+| GET | /api/ai-feature-usage | server/routes.ts:9249 | Main/direct-import candidate |
+| POST | /api/ai-feature-usage/track | server/routes.ts:9265 | Main/direct-import candidate |
+| GET | /api/ai-feature-usage/most-used | server/routes.ts:9280 | Main/direct-import candidate |
+| GET | /api/ai-suggestions | server/routes.ts:9299 | Main/direct-import candidate |
+| POST | /api/ai-suggestions | server/routes.ts:9311 | Main/direct-import candidate |
+| PATCH | /api/ai-suggestions/:id | server/routes.ts:9328 | Main/direct-import candidate |
+| GET | /api/insights | server/routes.ts:9366 | Main/direct-import candidate |
+| POST | /api/insights | server/routes.ts:9379 | Main/direct-import candidate |
+| POST | /api/insights/bulk | server/routes.ts:9395 | Main/direct-import candidate |
+| PATCH | /api/insights/:id | server/routes.ts:9417 | Main/direct-import candidate |
+| DELETE | /api/insights/:id | server/routes.ts:9443 | Main/direct-import candidate |
+| POST | /api/dw/processConversation | server/routes.ts:9477 | Main/direct-import candidate |
+| POST | /api/dw/processConversation/preview | server/routes.ts:9541 | Main/direct-import candidate |
+| GET | /api/dw/latestInsight | server/routes.ts:9562 | Main/direct-import candidate |
+| GET | /api/dw/insights | server/routes.ts:9574 | Main/direct-import candidate |
+| GET | /api/dw/latestJournal | server/routes.ts:9587 | Main/direct-import candidate |
+| GET | /api/dw/journalEntries | server/routes.ts:9599 | Main/direct-import candidate |
+| GET | /api/dw/followups | server/routes.ts:9612 | Main/direct-import candidate |
+| PATCH | /api/dw/followups/:id | server/routes.ts:9626 | Main/direct-import candidate |
+| GET | /api/elevation/check | server/routes.ts:9772 | Main/direct-import candidate |
+| POST | /api/elevation/check | server/routes.ts:9793 | Main/direct-import candidate |
+| POST | /api/support/detailed-report | server/routes.ts:9892 | Main/direct-import candidate |
+| POST | /api/elevation-plans/preview | server/routes.ts:10031 | Main/direct-import candidate |
+| POST | /api/elevation-plans/draft | server/routes.ts:10048 | Main/direct-import candidate |
+| GET | /api/elevation-plans/active | server/routes.ts:10161 | Main/direct-import candidate |
+| GET | /api/elevation-plans | server/routes.ts:10178 | Main/direct-import candidate |
+| GET | /api/elevation-plans/:id | server/routes.ts:10191 | Main/direct-import candidate |
+| PATCH | /api/elevation-plans/:id | server/routes.ts:10208 | Main/direct-import candidate |
+| PATCH | /api/elevation-plan-actions/:id | server/routes.ts:10284 | Main/direct-import candidate |
+| GET | /api/weekly-review/:planId | server/routes.ts:10319 | Main/direct-import candidate |
+| POST | /api/weekly-review/:planId | server/routes.ts:10377 | Main/direct-import candidate |
+| POST | /api/elevation-plan-actions/:id/add-to-calendar | server/routes.ts:10432 | Main/direct-import candidate |
+| DELETE | /api/elevation-plan-actions/:id/remove-from-calendar | server/routes.ts:10484 | Main/direct-import candidate |
+| POST | /api/elevation-plan-actions/:id/add-to-tasks | server/routes.ts:10506 | Main/direct-import candidate |
+| DELETE | /api/elevation-plan-actions/:id/remove-from-tasks | server/routes.ts:10548 | Main/direct-import candidate |
+| GET | /api/reminders | server/routes.ts:10572 | Main/direct-import candidate |
+| POST | /api/reminders | server/routes.ts:10585 | Main/direct-import candidate |
+| PATCH | /api/reminders/:id | server/routes.ts:10601 | Main/direct-import candidate |
+| POST | /api/reminders/cancel-by-source | server/routes.ts:10631 | Main/direct-import candidate |
+| GET | /api/learning-profile | server/routes.ts:10652 | Main/direct-import candidate |
+| PATCH | /api/learning-profile | server/routes.ts:10678 | Main/direct-import candidate |
+| POST | /api/learning-profile/reset | server/routes.ts:10694 | Main/direct-import candidate |
+| POST | /api/learning-profile/auto-update | server/routes.ts:10707 | Main/direct-import candidate |
+| POST | /api/analytics/events | server/routes.ts:10873 | Main/direct-import candidate |
+| GET | /api/health/ai | server/routes.ts:10919 | Main/direct-import candidate |
+| GET | /api/health/email | server/routes.ts:10930 | Main/direct-import candidate |
+| GET | /api/ocr/status | server/routes.ts:10957 | Main/direct-import candidate |
+| POST | /api/week-planner/chat | server/routes.ts:10984 | Main/direct-import candidate |
+| POST | /api/week-planner/confirm | server/routes.ts:11117 | Main/direct-import candidate |
+| GET | /api/browse/entertainment | server/routes.ts:11220 | Main/direct-import candidate |
+| GET | /api/browse/activities | server/routes.ts:11295 | Main/direct-import candidate |
+| GET | /api/browse/learning | server/routes.ts:11367 | Main/direct-import candidate |
+| GET | /api/discover/feed | server/routes.ts:11473 | Main/direct-import candidate |
+| GET | /api/notifications | server/routes.ts:11736 | Main/direct-import candidate |
+| GET | /api/notifications/count | server/routes.ts:11746 | Main/direct-import candidate |
+| PUT | /api/notifications/:id/read | server/routes.ts:11755 | Main/direct-import candidate |
+| PUT | /api/notifications/read-all | server/routes.ts:11764 | Main/direct-import candidate |
+| DELETE | /api/notifications/:id | server/routes.ts:11773 | Main/direct-import candidate |
+| POST | /api/notifications/dw-daily | server/routes.ts:11783 | Main/direct-import candidate |
+| GET | /api/users/check-username | server/routes.ts:11827 | Main/direct-import candidate |
+| POST | /api/users/set-username | server/routes.ts:11839 | Main/direct-import candidate |
+| PATCH | /api/users/me | server/routes.ts:11854 | Main/direct-import candidate |
+| GET | /api/discover/filter | server/routes.ts:11876 | Main/direct-import candidate |
+| POST | /api/life-system/import/parse | server/routes.ts:11913 | Main/direct-import candidate |
+| POST | /api/life-system/import/apply | server/routes.ts:11932 | Main/direct-import candidate |
+| POST | /api/life-system/import/check-conflicts | server/routes.ts:12474 | Main/direct-import candidate |
+| POST | /api/tts | server/routes.ts:12510 | Main/direct-import candidate |
+| POST | /api/transcribe | server/routes.ts:12545 | Main/direct-import candidate |
+| POST | /api/assistant/log | server/routes.ts:12570 | Main/direct-import candidate |
+| GET | /api/workout-sessions/analytics | server/routes.ts:12588 | Main/direct-import candidate |
+| POST | /api/push/subscribe | server/routes.ts:12641 | Main/direct-import candidate |
+| DELETE | /api/push/subscribe | server/routes.ts:12664 | Main/direct-import candidate |
+| POST | /api/push/test | server/routes.ts:12681 | Main/direct-import candidate |
+| GET | /api/push/vapid-key | server/routes.ts:12711 | Main/direct-import candidate |
+| GET | /api/health-metrics | server/routes.ts:12728 | Main/direct-import candidate |
+| POST | /api/health-metrics | server/routes.ts:12756 | Main/direct-import candidate |
+| DELETE | /api/health-metrics/:id | server/routes.ts:12788 | Main/direct-import candidate |
+| POST | /api/accountability/commit | server/routes/accountability-routes.ts:17 | Main/direct-import candidate |
+| POST | /api/accountability/complete | server/routes/accountability-routes.ts:57 | Main/direct-import candidate |
+| GET | /api/accountability/stats | server/routes/accountability-routes.ts:93 | Main/direct-import candidate |
+| GET | /api/accountability/records | server/routes/accountability-routes.ts:103 | Main/direct-import candidate |
+| GET | /api/accountability/today | server/routes/accountability-routes.ts:123 | Main/direct-import candidate |
+| GET | /api/accountability/synopsis | server/routes/accountability-routes.ts:133 | Main/direct-import candidate |
+| GET | /api/accountability/preferences | server/routes/accountability-routes.ts:143 | Main/direct-import candidate |
+| PUT | /api/accountability/preferences | server/routes/accountability-routes.ts:153 | Main/direct-import candidate |
+| POST | /api/accountability/partner/invite | server/routes/accountability-routes.ts:179 | Main/direct-import candidate |
+| GET | /api/accountability/partner | server/routes/accountability-routes.ts:225 | Main/direct-import candidate |
+| GET | /api/accountability/partner/invite/:token | server/routes/accountability-routes.ts:239 | Main/direct-import candidate |
+| POST | /api/accountability/partner/accept/:token | server/routes/accountability-routes.ts:265 | Main/direct-import candidate |
+| POST | /api/accountability/partner/decline/:token | server/routes/accountability-routes.ts:284 | Main/direct-import candidate |
+| DELETE | /api/accountability/partner | server/routes/accountability-routes.ts:303 | Main/direct-import candidate |
+| DELETE | /api/accountability/partner/invite/:inviteId | server/routes/accountability-routes.ts:318 | Main/direct-import candidate |
+| POST | /api/accountability/reminders/skip | server/routes/accountability-routes.ts:334 | Main/direct-import candidate |
+| POST | /api/accountability/reminders/skip-batch | server/routes/accountability-routes.ts:357 | Main/direct-import candidate |
+| POST | /api/accountability/reminders/restore | server/routes/accountability-routes.ts:395 | Main/direct-import candidate |
+| POST | /api/accountability/reminders/restore-batch | server/routes/accountability-routes.ts:421 | Main/direct-import candidate |
+| GET | /api/accountability/check-in-status | server/routes/accountability-routes.ts:458 | Main/direct-import candidate |
+| POST | /api/accountability/evening-check-in | server/routes/accountability-routes.ts:602 | Main/direct-import candidate |
 | GET | /api/admin/dw-role-picks/summary | server/routes/admin-progress.ts:12 | Main/direct-import candidate |
 | GET | /api/auth/role | server/routes/admin-progress.ts:23 | Main/direct-import candidate |
 | GET | /api/admin/metrics/summary | server/routes/admin-progress.ts:48 | Main/direct-import candidate |
@@ -860,30 +847,22 @@ Router-only: /chat, /today, /account/delete, /welcome-back, /community/b/:slug, 
 | POST | /api/sync/items/group/:sessionId/:groupKey/reject | server/routes/conversations.ts:305 | No direct main import found |
 | POST | /api/interactions | server/routes/conversations.ts:319 | No direct main import found |
 | GET | /api/patterns | server/routes/conversations.ts:334 | No direct main import found |
+| GET | /api/daily-checkins/today | server/routes/daily-checkins.ts:31 | No direct main import found |
+| GET | /api/daily-checkins/recent | server/routes/daily-checkins.ts:47 | No direct main import found |
+| GET | /api/daily-checkins | server/routes/daily-checkins.ts:67 | No direct main import found |
+| POST | /api/daily-checkins | server/routes/daily-checkins.ts:78 | No direct main import found |
 | GET | /api/dashboard | server/routes/dashboard.ts:13 | No direct main import found |
 | GET | /api/proactive/nudges | server/routes/dashboard.ts:34 | No direct main import found |
 | GET | /api/proactive/briefing | server/routes/dashboard.ts:45 | No direct main import found |
 | POST | /api/ai/chips | server/routes/dashboard.ts:57 | No direct main import found |
-| GET | /api/life-dimension-assessments | server/routes/dimensions-config.ts:13 | Main/direct-import candidate |
-| POST | /api/life-dimension-assessments | server/routes/dimensions-config.ts:24 | Main/direct-import candidate |
-| GET | /api/dimension-systems | server/routes/dimensions-config.ts:42 | Main/direct-import candidate |
-| POST | /api/dimension-systems | server/routes/dimensions-config.ts:54 | Main/direct-import candidate |
-| PATCH | /api/dimension-systems/:id | server/routes/dimensions-config.ts:71 | Main/direct-import candidate |
-| DELETE | /api/dimension-systems/:id | server/routes/dimensions-config.ts:86 | Main/direct-import candidate |
-| GET | /api/wellness-preferences | server/routes/dimensions-config.ts:99 | Main/direct-import candidate |
-| POST | /api/wellness-preferences | server/routes/dimensions-config.ts:110 | Main/direct-import candidate |
-| PATCH | /api/wellness-preferences/:id | server/routes/dimensions-config.ts:127 | Main/direct-import candidate |
-| GET | /api/cosmic/consent | server/routes/dimensions-config.ts:151 | Main/direct-import candidate |
-| PATCH | /api/cosmic/consent | server/routes/dimensions-config.ts:165 | Main/direct-import candidate |
-| GET | /api/user-values-rules | server/routes/dimensions-config.ts:199 | Main/direct-import candidate |
-| POST | /api/user-values-rules | server/routes/dimensions-config.ts:210 | Main/direct-import candidate |
-| PATCH | /api/user-values-rules/:id | server/routes/dimensions-config.ts:227 | Main/direct-import candidate |
-| GET | /api/feature-settings | server/routes/dimensions-config.ts:247 | Main/direct-import candidate |
-| POST | /api/feature-settings | server/routes/dimensions-config.ts:258 | Main/direct-import candidate |
-| PATCH | /api/feature-settings/:id | server/routes/dimensions-config.ts:275 | Main/direct-import candidate |
-| GET | /api/pillar-checkins | server/routes/dimensions-config.ts:291 | Main/direct-import candidate |
-| GET | /api/pillar-checkins/latest | server/routes/dimensions-config.ts:305 | Main/direct-import candidate |
-| POST | /api/pillar-checkins | server/routes/dimensions-config.ts:316 | Main/direct-import candidate |
+| PATCH | /api/dimension-systems/:id | server/routes/dimensions-config.ts:14 | Main/direct-import candidate |
+| PATCH | /api/wellness-preferences/:id | server/routes/dimensions-config.ts:29 | Main/direct-import candidate |
+| PATCH | /api/cosmic/consent | server/routes/dimensions-config.ts:51 | Main/direct-import candidate |
+| PATCH | /api/user-values-rules/:id | server/routes/dimensions-config.ts:84 | Main/direct-import candidate |
+| PATCH | /api/feature-settings/:id | server/routes/dimensions-config.ts:103 | Main/direct-import candidate |
+| GET | /api/pillar-checkins | server/routes/dimensions-config.ts:119 | Main/direct-import candidate |
+| GET | /api/pillar-checkins/latest | server/routes/dimensions-config.ts:133 | Main/direct-import candidate |
+| POST | /api/pillar-checkins | server/routes/dimensions-config.ts:144 | Main/direct-import candidate |
 | GET | /api/discover/feed | server/routes/discover-feed.ts:14 | No direct main import found |
 | POST | /api/documents/upload | server/routes/documents.ts:15 | No direct main import found |
 | POST | /api/documents/:id/analyze | server/routes/documents.ts:84 | No direct main import found |
@@ -924,15 +903,17 @@ Router-only: /chat, /today, /account/delete, /welcome-back, /community/b/:slug, 
 | POST | /api/execution/jobs/:id/command | server/routes/execution.ts:39 | No direct main import found |
 | POST | /api/execution/jobs/:id/run | server/routes/execution.ts:40 | No direct main import found |
 | PUT | /api/execution/preferences | server/routes/execution.ts:46 | No direct main import found |
-| GET | /api/transformation | server/routes/experience-state.ts:26 | Main/direct-import candidate |
-| GET | /api/feed | server/routes/experience-state.ts:35 | Main/direct-import candidate |
-| GET | /api/feed/interactions | server/routes/experience-state.ts:205 | Main/direct-import candidate |
-| POST | /api/feed/interactions | server/routes/experience-state.ts:218 | Main/direct-import candidate |
-| PATCH | /api/reminders/:id/response-state | server/routes/experience-state.ts:253 | Main/direct-import candidate |
-| GET | /api/tours/:tourId/progress | server/routes/experience-state.ts:309 | Main/direct-import candidate |
-| PUT | /api/tours/:tourId/progress | server/routes/experience-state.ts:319 | Main/direct-import candidate |
-| GET | /api/whats-new/state | server/routes/experience-state.ts:343 | Main/direct-import candidate |
-| POST | /api/whats-new/state | server/routes/experience-state.ts:358 | Main/direct-import candidate |
+| GET | /api/coach-mode | server/routes/experience-state.ts:30 | Main/direct-import candidate |
+| PATCH | /api/coach-mode | server/routes/experience-state.ts:41 | Main/direct-import candidate |
+| GET | /api/transformation | server/routes/experience-state.ts:63 | Main/direct-import candidate |
+| GET | /api/feed | server/routes/experience-state.ts:72 | Main/direct-import candidate |
+| GET | /api/feed/interactions | server/routes/experience-state.ts:242 | Main/direct-import candidate |
+| POST | /api/feed/interactions | server/routes/experience-state.ts:255 | Main/direct-import candidate |
+| PATCH | /api/reminders/:id/response-state | server/routes/experience-state.ts:290 | Main/direct-import candidate |
+| GET | /api/tours/:tourId/progress | server/routes/experience-state.ts:346 | Main/direct-import candidate |
+| PUT | /api/tours/:tourId/progress | server/routes/experience-state.ts:356 | Main/direct-import candidate |
+| GET | /api/whats-new/state | server/routes/experience-state.ts:380 | Main/direct-import candidate |
+| POST | /api/whats-new/state | server/routes/experience-state.ts:395 | Main/direct-import candidate |
 | POST | /api/feedback | server/routes/feedback.ts:13 | No direct main import found |
 | POST | /api/support/report | server/routes/feedback.ts:67 | No direct main import found |
 | GET | /api/finance/accounts | server/routes/finances.ts:80 | Main/direct-import candidate |
@@ -1236,21 +1217,21 @@ Router-only: /chat, /today, /account/delete, /welcome-back, /community/b/:slug, 
 | POST | /api/routines/generate-steps | server/routes/routines-browse.ts:14 | No direct main import found |
 | GET | /api/browse/ai-articles | server/routes/routines-browse.ts:111 | No direct main import found |
 | GET | /api/browse/for-you | server/routes/routines-browse.ts:259 | No direct main import found |
-| GET | /api/meditations | server/routes/spiritual.ts:384 | Main/direct-import candidate |
-| GET | /api/meditations/:id | server/routes/spiritual.ts:410 | Main/direct-import candidate |
-| GET | /api/meditations/audio/:slug | server/routes/spiritual.ts:430 | Main/direct-import candidate |
-| GET | /api/meditation-sessions | server/routes/spiritual.ts:454 | Main/direct-import candidate |
-| POST | /api/meditation-sessions | server/routes/spiritual.ts:471 | Main/direct-import candidate |
-| PATCH | /api/meditation-sessions/:id | server/routes/spiritual.ts:491 | Main/direct-import candidate |
-| GET | /api/prayer-entries | server/routes/spiritual.ts:520 | Main/direct-import candidate |
-| POST | /api/prayer-entries | server/routes/spiritual.ts:537 | Main/direct-import candidate |
-| DELETE | /api/prayer-entries/:id | server/routes/spiritual.ts:560 | Main/direct-import candidate |
-| GET | /api/prayer-entries/collective | server/routes/spiritual.ts:578 | Main/direct-import candidate |
-| GET | /api/cosmic/personal | server/routes/spiritual.ts:616 | Main/direct-import candidate |
+| GET | /api/meditations | server/routes/spiritual.ts:383 | Main/direct-import candidate |
+| GET | /api/meditations/:id | server/routes/spiritual.ts:409 | Main/direct-import candidate |
+| GET | /api/meditations/audio/:slug | server/routes/spiritual.ts:429 | Main/direct-import candidate |
+| GET | /api/meditation-sessions | server/routes/spiritual.ts:453 | Main/direct-import candidate |
+| POST | /api/meditation-sessions | server/routes/spiritual.ts:470 | Main/direct-import candidate |
+| PATCH | /api/meditation-sessions/:id | server/routes/spiritual.ts:490 | Main/direct-import candidate |
+| GET | /api/prayer-entries | server/routes/spiritual.ts:519 | Main/direct-import candidate |
+| POST | /api/prayer-entries | server/routes/spiritual.ts:536 | Main/direct-import candidate |
+| DELETE | /api/prayer-entries/:id | server/routes/spiritual.ts:559 | Main/direct-import candidate |
+| GET | /api/prayer-entries/collective | server/routes/spiritual.ts:577 | Main/direct-import candidate |
+| GET | /api/cosmic/personal | server/routes/spiritual.ts:615 | Main/direct-import candidate |
 | GET | /api/cosmic/today | server/routes/spiritual.ts:661 | Main/direct-import candidate |
-| GET | /api/cosmic/calendar | server/routes/spiritual.ts:717 | Main/direct-import candidate |
-| GET | /api/cosmic/collective | server/routes/spiritual.ts:776 | Main/direct-import candidate |
-| GET | /api/spiritual/summary | server/routes/spiritual.ts:822 | Main/direct-import candidate |
+| GET | /api/cosmic/calendar | server/routes/spiritual.ts:718 | Main/direct-import candidate |
+| GET | /api/cosmic/collective | server/routes/spiritual.ts:777 | Main/direct-import candidate |
+| GET | /api/spiritual/summary | server/routes/spiritual.ts:823 | Main/direct-import candidate |
 | POST | /api/support/detailed-report | server/routes/support-detailed.ts:50 | No direct main import found |
 | GET | /api/system-modules | server/routes/system-modules.ts:9 | No direct main import found |
 | GET | /api/system-modules/:id | server/routes/system-modules.ts:18 | No direct main import found |
@@ -1281,10 +1262,12 @@ Router-only: /chat, /today, /account/delete, /welcome-back, /community/b/:slug, 
 | GET | /api/today/preferences | server/routes/today.ts:198 | Main/direct-import candidate |
 | PUT | /api/today/preferences | server/routes/today.ts:209 | Main/direct-import candidate |
 | POST | /api/today/refresh | server/routes/today.ts:247 | Main/direct-import candidate |
-| GET | path | server/routes/together.ts:11 | No direct main import found |
-| GET | path+"/conversation-readiness" | server/routes/together.ts:23 | No direct main import found |
-| POST | path+"/conversation" | server/routes/together.ts:24 | No direct main import found |
-| PUT | path | server/routes/together.ts:48 | No direct main import found |
+| GET | path | server/routes/together.ts:29 | No direct main import found |
+| GET | path + "/export" | server/routes/together.ts:41 | No direct main import found |
+| GET | path+"/conversation-readiness" | server/routes/together.ts:62 | No direct main import found |
+| POST | path+"/conversation" | server/routes/together.ts:63 | No direct main import found |
+| POST | path + "/calendar-outcome" | server/routes/together.ts:87 | No direct main import found |
+| PUT | path | server/routes/together.ts:135 | No direct main import found |
 | GET | /api/transitions | server/routes/transitions.ts:16 | Main/direct-import candidate |
 | PUT | /api/transitions/preferences | server/routes/transitions.ts:21 | Main/direct-import candidate |
 | POST | /api/transitions/action | server/routes/transitions.ts:28 | Main/direct-import candidate |
@@ -1301,20 +1284,20 @@ Router-only: /chat, /today, /account/delete, /welcome-back, /community/b/:slug, 
 | POST | /api/integrations/calendar/google/connect | server/routes/voice-extras.ts:15 | Main/direct-import candidate |
 | POST | /api/voice/query | server/routes/voice-extras.ts:23 | Main/direct-import candidate |
 | POST | /api/voice/response | server/routes/voice-extras.ts:30 | Main/direct-import candidate |
-| GET | /api/wearables/yesterday-headline | server/routes/wearables.ts:407 | Main/direct-import candidate |
-| GET | /api/wearables/sources | server/routes/wearables.ts:439 | Main/direct-import candidate |
-| POST | /api/wearables/connect/:source | server/routes/wearables.ts:476 | Main/direct-import candidate |
-| POST | /api/wearables/disconnect/:source | server/routes/wearables.ts:495 | Main/direct-import candidate |
-| GET | /api/wearables/data | server/routes/wearables.ts:508 | Main/direct-import candidate |
-| POST | /api/wearables/sync/:source | server/routes/wearables.ts:578 | Main/direct-import candidate |
-| POST | /api/wearables/apple-health/import | server/routes/wearables.ts:631 | Main/direct-import candidate |
-| POST | /api/wearables/screen-time/import | server/routes/wearables.ts:678 | Main/direct-import candidate |
-| GET | /api/wearables/:source/auth | server/routes/wearables.ts:708 | Main/direct-import candidate |
-| GET | /api/wearables/:source/callback | server/routes/wearables.ts:763 | Main/direct-import candidate |
-| GET | /api/wearables/devices | server/routes/wearables.ts:847 | Main/direct-import candidate |
-| POST | /api/wearables/devices | server/routes/wearables.ts:858 | Main/direct-import candidate |
-| POST | /api/wearables/sync | server/routes/wearables.ts:875 | Main/direct-import candidate |
-| GET | /api/wearables/latest-mood | server/routes/wearables.ts:916 | Main/direct-import candidate |
+| GET | /api/wearables/yesterday-headline | server/routes/wearables.ts:419 | Main/direct-import candidate |
+| GET | /api/wearables/sources | server/routes/wearables.ts:451 | Main/direct-import candidate |
+| POST | /api/wearables/connect/:source | server/routes/wearables.ts:488 | Main/direct-import candidate |
+| POST | /api/wearables/disconnect/:source | server/routes/wearables.ts:507 | Main/direct-import candidate |
+| GET | /api/wearables/data | server/routes/wearables.ts:520 | Main/direct-import candidate |
+| POST | /api/wearables/sync/:source | server/routes/wearables.ts:595 | Main/direct-import candidate |
+| POST | /api/wearables/apple-health/import | server/routes/wearables.ts:648 | Main/direct-import candidate |
+| POST | /api/wearables/screen-time/import | server/routes/wearables.ts:695 | Main/direct-import candidate |
+| GET | /api/wearables/:source/auth | server/routes/wearables.ts:725 | Main/direct-import candidate |
+| GET | /api/wearables/:source/callback | server/routes/wearables.ts:780 | Main/direct-import candidate |
+| GET | /api/wearables/devices | server/routes/wearables.ts:864 | Main/direct-import candidate |
+| POST | /api/wearables/devices | server/routes/wearables.ts:875 | Main/direct-import candidate |
+| POST | /api/wearables/sync | server/routes/wearables.ts:889 | Main/direct-import candidate |
+| GET | /api/wearables/latest-mood | server/routes/wearables.ts:922 | Main/direct-import candidate |
 | POST | /api/week-planner/chat | server/routes/week-planner.ts:15 | No direct main import found |
 | POST | /api/week-planner/confirm | server/routes/week-planner.ts:148 | No direct main import found |
 | GET | /api/weekly-review/:planId | server/routes/weekly-review.ts:16 | No direct main import found |
@@ -1353,350 +1336,322 @@ Router-only: /chat, /today, /account/delete, /welcome-back, /community/b/:slug, 
 Identical declarations can be compatibility routes, split modules, intentional shadowing, or real duplicates. This is not authorization to delete or switch route order.
 | Method/path | Source locations |
 | --- | --- |
-| GET /api/auth/google/callback | server/routes.ts:834; server/routes.ts:871 |
-| GET /api/auth/google | server/routes.ts:855; server/routes.ts:923 |
-| GET /api/auth/facebook | server/routes.ts:945; server/routes.ts:1001 |
-| GET /api/auth/facebook/callback | server/routes.ts:960; server/routes.ts:1004 |
-| POST /api/auth/register | server/routes.ts:1017; server/routes/auth-extra.ts:19 |
-| POST /api/auth/login | server/routes.ts:1172; server/routes/auth-extra.ts:170 |
-| POST /api/auth/logout | server/routes.ts:1227; server/routes/auth-extra.ts:216 |
-| DELETE /api/auth/delete-account | server/routes.ts:1233; server/routes/auth-extra.ts:222 |
-| DELETE /api/user/life-system/reset | server/routes.ts:1267; server/routes/auth-extra.ts:256 |
-| GET /api/auth/me | server/routes.ts:1310; server/routes/auth-extra.ts:294 |
-| POST /api/feedback | server/routes.ts:1517; server/routes/feedback.ts:13 |
-| POST /api/support/report | server/routes.ts:1571; server/routes/feedback.ts:67 |
-| GET /api/conversations | server/routes.ts:1617; server/routes/conversations.ts:38 |
-| POST /api/conversations | server/routes.ts:1627; server/routes/conversations.ts:48 |
-| POST /api/conversations/sync | server/routes.ts:1643; server/routes/conversations.ts:64 |
-| GET /api/conversations/:id | server/routes.ts:1689; server/routes/conversations.ts:110 |
-| PATCH /api/conversations/:id | server/routes.ts:1702; server/routes/conversations.ts:123 |
-| DELETE /api/conversations/:id | server/routes.ts:1723; server/routes/conversations.ts:140 |
-| GET /api/sync/sessions | server/routes.ts:1737; server/routes/conversations.ts:154 |
-| GET /api/sync/sessions/active | server/routes.ts:1747; server/routes/conversations.ts:164 |
-| POST /api/sync/sessions | server/routes.ts:1775; server/routes/conversations.ts:192 |
-| GET /api/sync/sessions/:id | server/routes.ts:1797; server/routes/conversations.ts:210 |
-| PATCH /api/sync/sessions/:id | server/routes.ts:1811; server/routes/conversations.ts:224 |
-| POST /api/sync/items | server/routes.ts:1825; server/routes/conversations.ts:237 |
-| PATCH /api/sync/items/:id | server/routes.ts:1855; server/routes/conversations.ts:254 |
-| POST /api/sync/items/group/:sessionId/:groupKey/accept | server/routes.ts:1872; server/routes/conversations.ts:270 |
-| POST /api/sync/items/group/:sessionId/:groupKey/reject | server/routes.ts:1907; server/routes/conversations.ts:305 |
-| POST /api/interactions | server/routes.ts:1921; server/routes/conversations.ts:319 |
-| GET /api/patterns | server/routes.ts:1942; server/routes.ts:8879; server/routes/conversations.ts:334; server/routes/wellness-tracking.ts:107 |
-| GET /api/ai/status | server/routes.ts:1954; server/routes/checkin-status.ts:12 |
-| GET /api/ai/insights | server/routes.ts:1963; server/routes/checkin-status.ts:21 |
-| GET /api/weekly-checkin/state | server/routes.ts:1975; server/routes/checkin-status.ts:33 |
-| POST /api/weekly-checkin/start | server/routes.ts:2009; server/routes/checkin-status.ts:67 |
-| GET /api/weekly-checkin/:weekNumber | server/routes.ts:2029; server/routes/checkin-status.ts:87 |
-| POST /api/weekly-checkin/:weekNumber/save | server/routes.ts:2044; server/routes/checkin-status.ts:102 |
-| POST /api/auth/forgot-password | server/routes.ts:2076; server/routes/password-reset.ts:14 |
-| POST /api/auth/reset-password | server/routes.ts:2119; server/routes/password-reset.ts:48 |
-| GET /api/auth/verify-reset-token | server/routes.ts:2168; server/routes/password-reset.ts:83 |
-| POST /api/search | server/routes.ts:2188; server/routes/helpers-routes.ts:9 |
-| POST /api/ingredient-substitutes | server/routes.ts:2213; server/routes/helpers-routes.ts:36 |
-| POST /api/alternatives | server/routes.ts:2232; server/routes/helpers-routes.ts:55 |
-| POST /api/ai/cook-session | server/routes.ts:2259; server/routes/helpers-routes.ts:82 |
-| POST /api/workout/generate | server/routes.ts:2676; server/routes/workout-suggest.ts:13 |
-| POST /api/meditation/suggest | server/routes.ts:2689; server/routes/workout-suggest.ts:26 |
-| POST /api/learn-mode/question | server/routes.ts:2702; server/routes/workout-suggest.ts:39 |
-| GET /api/category-entries | server/routes.ts:2713; server/routes/workout-suggest.ts:50 |
-| DELETE /api/category-entries/:id | server/routes.ts:2727; server/routes/workout-suggest.ts:64 |
-| GET /api/dashboard | server/routes.ts:2741; server/routes/dashboard.ts:13 |
-| GET /api/proactive/nudges | server/routes.ts:2762; server/routes/dashboard.ts:34 |
-| GET /api/proactive/briefing | server/routes.ts:2773; server/routes/dashboard.ts:45 |
-| POST /api/ai/chips | server/routes.ts:2785; server/routes/dashboard.ts:57 |
-| GET /api/browse/music | server/routes.ts:2817; server/routes/music-explain.ts:11 |
-| POST /api/ai/explain | server/routes.ts:2889; server/routes/music-explain.ts:83 |
-| POST /api/ai/fix-transcript | server/routes.ts:2922; server/routes/music-explain.ts:117 |
-| GET /api/goals | server/routes.ts:3163; server/routes/goals-habits.ts:9 |
-| GET /api/goals/progress-data | server/routes.ts:3169; server/routes/goals-habits.ts:15 |
-| POST /api/goals | server/routes.ts:3289; server/routes/goals-habits.ts:135 |
-| PATCH /api/goals/:id | server/routes.ts:3320; server/routes/goals-habits.ts:166 |
-| DELETE /api/goals/:id | server/routes.ts:3340; server/routes/goals-habits.ts:185 |
-| GET /api/habits | server/routes.ts:3353; server/routes/goals-habits.ts:198 |
-| POST /api/habits | server/routes.ts:3365; server/routes/goals-habits.ts:210 |
-| PATCH /api/habits/:id | server/routes.ts:3396; server/routes/goals-habits.ts:241 |
-| DELETE /api/habits/:id | server/routes.ts:3431; server/routes/goals-habits.ts:287 |
-| POST /api/habits/:id/log | server/routes.ts:3444; server/routes/goals-habits.ts:300 |
-| POST /api/habits/:id/toggle | server/routes.ts:3466; server/routes/goals-habits.ts:314 |
-| GET /api/mood | server/routes.ts:3499; server/routes/goals-habits.ts:347 |
-| GET /api/mood/today | server/routes.ts:3504; server/routes/goals-habits.ts:352 |
-| POST /api/mood | server/routes.ts:3509; server/routes/goals-habits.ts:357 |
-| GET /api/schedule | server/routes.ts:3736; server/routes/goals-habits.ts:369 |
-| POST /api/schedule | server/routes.ts:3741; server/routes/goals-habits.ts:374 |
-| PATCH /api/schedule/:id | server/routes.ts:3753; server/routes/goals-habits.ts:386 |
-| DELETE /api/schedule/:id | server/routes.ts:3773; server/routes/goals-habits.ts:405 |
-| GET /api/checkins | server/routes.ts:3786; server/routes/checkins-blueprint.ts:11 |
-| GET /api/progress | server/routes.ts:3792; server/routes/checkins-blueprint.ts:17 |
-| GET /api/insight | server/routes.ts:3805; server/routes/checkins-blueprint.ts:30 |
-| POST /api/insights/analyze | server/routes.ts:3841; server/routes/checkins-blueprint.ts:66 |
-| GET /api/blueprint | server/routes.ts:3876; server/routes/checkins-blueprint.ts:101 |
-| PATCH /api/blueprint | server/routes.ts:3907; server/routes/checkins-blueprint.ts:132 |
-| POST /api/blueprint/baseline | server/routes.ts:3928; server/routes/checkins-blueprint.ts:146 |
-| POST /api/blueprint/signals | server/routes.ts:3960; server/routes/checkins-blueprint.ts:171 |
-| GET /api/blueprint/actions | server/routes.ts:3992; server/routes/checkins-blueprint.ts:196 |
-| POST /api/blueprint/actions | server/routes.ts:4006; server/routes/checkins-blueprint.ts:210 |
-| PATCH /api/blueprint/actions/:id | server/routes.ts:4025; server/routes/checkins-blueprint.ts:229 |
-| DELETE /api/blueprint/actions/:id | server/routes.ts:4047; server/routes/checkins-blueprint.ts:247 |
-| POST /api/blueprint/support | server/routes.ts:4056; server/routes/checkins-blueprint.ts:256 |
-| GET /api/blueprint/reflections | server/routes.ts:4081; server/routes/checkins-blueprint.ts:281 |
-| POST /api/blueprint/reflections | server/routes.ts:4095; server/routes/checkins-blueprint.ts:295 |
-| PATCH /api/blueprint/reflections/:id | server/routes.ts:4114; server/routes/checkins-blueprint.ts:314 |
-| DELETE /api/blueprint/reflections/:id | server/routes.ts:4136; server/routes/checkins-blueprint.ts:332 |
-| GET /api/routines | server/routes.ts:4145; server/routes/checkins-blueprint.ts:341 |
-| POST /api/routines | server/routes.ts:4154; server/routes/checkins-blueprint.ts:350 |
-| PATCH /api/routines/:id | server/routes.ts:4167; server/routes/checkins-blueprint.ts:363 |
-| DELETE /api/routines/:id | server/routes.ts:4185; server/routes/checkins-blueprint.ts:377 |
-| POST /api/routines/generate-steps | server/routes.ts:4207; server/routes/routines-browse.ts:14 |
-| GET /api/browse/ai-articles | server/routes.ts:4301; server/routes/routines-browse.ts:111 |
-| GET /api/browse/for-you | server/routes.ts:4449; server/routes/routines-browse.ts:259 |
-| GET /api/tasks | server/routes.ts:4629; server/routes/tasks-projects.ts:9 |
-| POST /api/tasks | server/routes.ts:4638; server/routes/tasks-projects.ts:18 |
-| PATCH /api/tasks/:id | server/routes.ts:4651; server/routes/tasks-projects.ts:31 |
-| DELETE /api/tasks/:id | server/routes.ts:4718; server/routes/tasks-projects.ts:63 |
-| GET /api/projects | server/routes.ts:4737; server/routes/tasks-projects.ts:76 |
-| GET /api/projects/:id | server/routes.ts:4746; server/routes/tasks-projects.ts:85 |
-| POST /api/projects | server/routes.ts:4758; server/routes/tasks-projects.ts:97 |
-| PATCH /api/projects/:id | server/routes.ts:4771; server/routes/tasks-projects.ts:110 |
-| DELETE /api/projects/:id | server/routes.ts:4787; server/routes/tasks-projects.ts:122 |
-| GET /api/projects/:id/chats | server/routes.ts:4799; server/routes/tasks-projects.ts:134 |
-| POST /api/projects/:id/chats | server/routes.ts:4808; server/routes/tasks-projects.ts:143 |
-| GET /api/calendar | server/routes.ts:4824; server/routes/calendar-routes.ts:17 |
-| GET /api/calendar/ical-token | server/routes.ts:4845; server/routes/calendar-routes.ts:70 |
-| GET /api/ical/:token | server/routes.ts:4852; server/routes/calendar-routes.ts:77 |
-| GET /api/calendar/:id | server/routes.ts:4896; server/routes/calendar-routes.ts:121 |
-| POST /api/calendar | server/routes.ts:4908; server/routes/calendar-routes.ts:133 |
-| PATCH /api/calendar/:id | server/routes.ts:4921; server/routes/calendar-routes.ts:146 |
-| DELETE /api/calendar/:id | server/routes.ts:4948; server/routes/calendar-routes.ts:158 |
-| GET /api/calendar/:eventId/tasks | server/routes.ts:4967; server/routes/calendar-routes.ts:171 |
-| POST /api/calendar/:eventId/tasks | server/routes.ts:4976; server/routes/calendar-routes.ts:180 |
-| PATCH /api/calendar/tasks/:taskId | server/routes.ts:5003; server/routes/calendar-routes.ts:195 |
-| DELETE /api/calendar/tasks/:taskId | server/routes.ts:5017; server/routes/calendar-routes.ts:205 |
-| POST /api/calendar/:eventId/suggest-tasks | server/routes.ts:5027; server/routes/calendar-routes.ts:215 |
-| GET /api/profile/lifestyle-preferences | server/routes.ts:5160; server/routes/profile-challenges.ts:10 |
-| POST /api/profile/lifestyle-preferences | server/routes.ts:5169; server/routes/profile-challenges.ts:19 |
-| GET /api/profile | server/routes.ts:5186; server/routes/profile-challenges.ts:36 |
-| POST /api/profile | server/routes.ts:5195; server/routes/profile-challenges.ts:45 |
-| PATCH /api/profile | server/routes.ts:5213; server/routes/profile-challenges.ts:63 |
-| GET /api/challenges | server/routes.ts:5238; server/routes/profile-challenges.ts:78 |
-| GET /api/challenges/:id | server/routes.ts:5247; server/routes/profile-challenges.ts:87 |
-| POST /api/challenges | server/routes.ts:5259; server/routes/profile-challenges.ts:99 |
-| PATCH /api/challenges/:id | server/routes.ts:5272; server/routes/profile-challenges.ts:112 |
-| DELETE /api/challenges/:id | server/routes.ts:5288; server/routes/profile-challenges.ts:124 |
-| POST /api/body-scans | server/routes.ts:5303; server/routes/profile-challenges.ts:139 |
-| POST /api/body-scan/analyze | server/routes.ts:5310; server/routes/profile-challenges.ts:146 |
-| GET /api/my-plan | server/routes.ts:5354; server/routes/content-feed.ts:11 |
-| GET /api/wellness-content | server/routes.ts:5413; server/routes/content-feed.ts:70 |
-| GET /api/wellness-content/:id | server/routes.ts:5422; server/routes/content-feed.ts:79 |
-| GET /api/saved-content | server/routes.ts:5435; server/routes/content-feed.ts:92 |
-| POST /api/saved-content | server/routes.ts:5444; server/routes/content-feed.ts:101 |
-| PATCH /api/saved-content/:id | server/routes.ts:5460; server/routes/content-feed.ts:117 |
-| DELETE /api/saved-content/:id | server/routes.ts:5480; server/routes/content-feed.ts:133 |
-| POST /api/feed-interactions | server/routes.ts:5571; server/routes/content-feed.ts:149 |
-| GET /api/feed-interactions/not-interested | server/routes.ts:5587; server/routes/content-feed.ts:165 |
-| POST /api/feed/add-to-schedule | server/routes.ts:5600; server/routes/content-feed.ts:178 |
-| POST /api/explore/youtube | server/routes.ts:5701; server/routes/content-feed.ts:279 |
-| POST /api/explore/articles | server/routes.ts:5758; server/routes/content-feed.ts:336 |
-| POST /api/explore/exercises | server/routes.ts:5814; server/routes/content-feed.ts:392 |
-| GET /api/explore/suggestions | server/routes.ts:5877; server/routes/content-feed.ts:455 |
-| GET /api/system-modules | server/routes.ts:5981; server/routes/system-modules.ts:9 |
-| GET /api/system-modules/:id | server/routes.ts:5990; server/routes/system-modules.ts:18 |
-| POST /api/system-modules | server/routes.ts:6003; server/routes/system-modules.ts:30 |
-| PATCH /api/system-modules/:id | server/routes.ts:6016; server/routes/system-modules.ts:43 |
-| DELETE /api/system-modules/:id | server/routes.ts:6037; server/routes/system-modules.ts:60 |
-| GET /api/schedule-events | server/routes.ts:6051; server/routes/system-modules.ts:69 |
-| POST /api/schedule-events | server/routes.ts:6066; server/routes/system-modules.ts:84 |
-| PATCH /api/schedule-events/:id | server/routes.ts:6079; server/routes/system-modules.ts:97 |
-| DELETE /api/schedule-events/:id | server/routes.ts:6100; server/routes/system-modules.ts:114 |
-| GET /api/system-preferences | server/routes.ts:6114; server/routes/system-modules.ts:123 |
-| POST /api/system-preferences | server/routes.ts:6123; server/routes/system-modules.ts:132 |
-| PATCH /api/system-preferences | server/routes.ts:6141; server/routes/system-modules.ts:150 |
-| POST /api/documents/upload | server/routes.ts:6172; server/routes/documents.ts:15 |
-| POST /api/documents/:id/analyze | server/routes.ts:6242; server/routes/documents.ts:84 |
-| GET /api/documents/:id | server/routes.ts:6336; server/routes/documents.ts:178 |
-| PATCH /api/documents/:id/items | server/routes.ts:6354; server/routes/documents.ts:196 |
-| POST /api/documents/:id/commit | server/routes.ts:6391; server/routes/documents.ts:219 |
-| GET /api/documents | server/routes.ts:6532; server/routes/documents.ts:360 |
-| POST /api/import/upload | server/routes.ts:6542; server/routes/import-routes.ts:15 |
-| POST /api/import/analyze/:documentId | server/routes.ts:6610; server/routes/import-routes.ts:83 |
-| POST /api/import/commit/:documentId | server/routes.ts:6640; server/routes/import-routes.ts:113 |
-| POST /api/import/workout/:documentId | server/routes.ts:6716; server/routes/import-routes.ts:189 |
-| POST /api/import/calendar/:documentId | server/routes.ts:6772; server/routes/import-routes.ts:245 |
-| GET /api/meal-plans | server/routes.ts:6827; server/routes/plans-shopping.ts:8 |
-| PATCH /api/meal-plans/:id | server/routes.ts:6837; server/routes/plans-shopping.ts:18 |
-| GET /api/meal-plans/:id/meals | server/routes.ts:6868; server/routes/plans-shopping.ts:39 |
-| PATCH /api/meals/:id | server/routes.ts:6882; server/routes/plans-shopping.ts:53 |
-| GET /api/import/drafts | server/routes.ts:6903; server/routes/plans-shopping.ts:84 |
-| GET /api/workout-plans | server/routes.ts:6915; server/routes/plans-shopping.ts:96 |
-| GET /api/workout-plans/:id | server/routes.ts:6924; server/routes/plans-shopping.ts:105 |
-| POST /api/workout-plans | server/routes.ts:6936; server/routes/plans-shopping.ts:117 |
-| PATCH /api/workout-plans/:id | server/routes.ts:6964; server/routes/plans-shopping.ts:134 |
-| DELETE /api/workout-plans/:id | server/routes.ts:6988; server/routes/plans-shopping.ts:159 |
-| GET /api/workout-plans/:id/exercises | server/routes.ts:7001; server/routes/plans-shopping.ts:172 |
-| GET /api/exercises | server/routes.ts:7014; server/routes/plans-shopping.ts:185 |
-| PATCH /api/exercises/:id | server/routes.ts:7023; server/routes/plans-shopping.ts:194 |
-| GET /api/workout-sessions | server/routes.ts:7045; server/routes/plans-shopping.ts:229 |
-| GET /api/workout-sessions/:id | server/routes.ts:7054; server/routes/plans-shopping.ts:238 |
-| POST /api/workout-sessions | server/routes.ts:7067; server/routes/plans-shopping.ts:251 |
-| PATCH /api/workout-sessions/:id | server/routes.ts:7092; server/routes/plans-shopping.ts:276 |
-| DELETE /api/workout-sessions/:id | server/routes.ts:7128; server/routes/plans-shopping.ts:320 |
-| PUT /api/workout-sessions/:id/steps/:stepIndex | server/routes.ts:7142; server/routes/plans-shopping.ts:334 |
-| GET /api/meal-prep-preferences | server/routes.ts:7178; server/routes/plans-shopping.ts:375 |
-| POST /api/meal-prep-preferences | server/routes.ts:7189; server/routes/plans-shopping.ts:386 |
-| GET /api/shopping-lists | server/routes.ts:7209; server/routes/plans-shopping.ts:406 |
-| GET /api/shopping-lists/:id | server/routes.ts:7220; server/routes/plans-shopping.ts:417 |
-| POST /api/shopping-lists | server/routes.ts:7235; server/routes/plans-shopping.ts:432 |
-| PATCH /api/shopping-lists/:id | server/routes.ts:7263; server/routes/plans-shopping.ts:460 |
-| DELETE /api/shopping-lists/:id | server/routes.ts:7282; server/routes/plans-shopping.ts:475 |
-| POST /api/shopping-lists/:id/items | server/routes.ts:7297; server/routes/plans-shopping.ts:490 |
-| PATCH /api/shopping-lists/:listId/items/:itemId | server/routes.ts:7339; server/routes/plans-shopping.ts:532 |
-| DELETE /api/shopping-lists/:listId/items/:itemId | server/routes.ts:7358; server/routes/plans-shopping.ts:547 |
-| POST /api/shopping-lists/generate-from-plan/:planId | server/routes.ts:7373; server/routes/plans-shopping.ts:562 |
-| POST /api/life-system/extract | server/routes.ts:7440; server/routes/life-system-extract.ts:12 |
-| POST /api/life-system/save-items | server/routes.ts:7529; server/routes/life-system-extract.ts:101 |
-| GET /api/astrology/chart | server/routes.ts:7967; server/routes/astrology.ts:12 |
-| POST /api/astrology/chart | server/routes.ts:7981; server/routes/astrology.ts:26 |
-| POST /api/astrology/calculate | server/routes.ts:8073; server/routes/astrology.ts:118 |
-| POST /api/local-resources/search | server/routes.ts:8108; server/routes/local-resources.ts:7 |
-| GET /api/auth/role | server/routes.ts:8260; server/routes/admin-progress.ts:23 |
-| GET /api/admin/metrics/summary | server/routes.ts:8402; server/routes/admin-progress.ts:48 |
-| GET /api/admin/metrics/funnel | server/routes.ts:8441; server/routes/admin-progress.ts:87 |
-| GET /api/admin/metrics/switches | server/routes.ts:8465; server/routes/admin-progress.ts:111 |
-| GET /api/admin/metrics/recommendations | server/routes.ts:8505; server/routes/admin-progress.ts:151 |
-| GET /api/admin/metrics/timeband | server/routes.ts:8532; server/routes/admin-progress.ts:178 |
-| GET /api/admin/metrics/flags | server/routes.ts:8562; server/routes/admin-progress.ts:208 |
-| GET /api/admin/metrics/errors | server/routes.ts:8580; server/routes/admin-progress.ts:226 |
-| GET /api/admin/analytics | server/routes.ts:8599; server/routes/admin-progress.ts:245 |
-| GET /api/progress/summary | server/routes.ts:8612; server/routes/admin-progress.ts:258 |
-| GET /api/progress/switches | server/routes.ts:8644; server/routes/admin-progress.ts:290 |
-| GET /api/progress/patterns | server/routes.ts:8667; server/routes/admin-progress.ts:313 |
-| GET /api/recommendation/today | server/routes.ts:8699; server/routes/admin-progress.ts:345 |
-| GET /api/user/progress | server/routes.ts:8722; server/routes/admin-progress.ts:368 |
-| GET /api/astrology/predictions | server/routes.ts:8738; server/routes/admin-progress.ts:384 |
-| POST /api/astrology/predictions | server/routes.ts:8752; server/routes/admin-progress.ts:398 |
-| GET /api/dimension-blueprints | server/routes.ts:8774; server/routes/wellness-tracking.ts:10 |
-| POST /api/dimension-blueprints | server/routes.ts:8786; server/routes/wellness-tracking.ts:22 |
-| PATCH /api/dimension-blueprints/:id | server/routes.ts:8803; server/routes/wellness-tracking.ts:39 |
-| GET /api/reset-protocol | server/routes.ts:8827; server/routes/wellness-tracking.ts:59 |
-| POST /api/reset-protocol | server/routes.ts:8838; server/routes/wellness-tracking.ts:70 |
-| PATCH /api/reset-protocol/:id | server/routes.ts:8855; server/routes/wellness-tracking.ts:87 |
-| POST /api/patterns | server/routes.ts:8891; server/routes/wellness-tracking.ts:119 |
-| GET /api/tracking-logs | server/routes.ts:8909; server/routes/wellness-tracking.ts:137 |
-| POST /api/tracking-logs | server/routes.ts:8922; server/routes/wellness-tracking.ts:150 |
-| GET /api/meal-logs | server/routes.ts:8940; server/routes/wellness-tracking.ts:168 |
-| POST /api/meal-logs | server/routes.ts:8952; server/routes/wellness-tracking.ts:180 |
-| GET /api/water-logs | server/routes.ts:8970; server/routes/wellness-tracking.ts:198 |
-| POST /api/water-logs | server/routes.ts:8982; server/routes/wellness-tracking.ts:210 |
-| GET /api/universal-plans | server/routes.ts:9000; server/routes/wellness-tracking.ts:228 |
-| POST /api/universal-plans | server/routes.ts:9012; server/routes/wellness-tracking.ts:240 |
-| PATCH /api/universal-plans/:id | server/routes.ts:9029; server/routes/wellness-tracking.ts:257 |
-| GET /api/completion-status | server/routes.ts:9053; server/routes/wellness-tracking.ts:277 |
-| POST /api/completion-status | server/routes.ts:9077; server/routes/wellness-tracking.ts:301 |
-| GET /api/achievements | server/routes.ts:9105; server/routes/wellness-tracking.ts:329 |
-| POST /api/achievements | server/routes.ts:9115; server/routes/wellness-tracking.ts:339 |
-| GET /api/streaks | server/routes.ts:9129; server/routes/wellness-tracking.ts:353 |
-| POST /api/streaks | server/routes.ts:9143; server/routes/wellness-tracking.ts:367 |
-| PATCH /api/streaks/:id | server/routes.ts:9156; server/routes/wellness-tracking.ts:380 |
-| GET /api/life-dimension-assessments | server/routes.ts:9190; server/routes/dimensions-config.ts:13 |
-| POST /api/life-dimension-assessments | server/routes.ts:9201; server/routes/dimensions-config.ts:24 |
-| GET /api/dimension-systems | server/routes.ts:9219; server/routes/dimensions-config.ts:42 |
-| POST /api/dimension-systems | server/routes.ts:9231; server/routes/dimensions-config.ts:54 |
-| PATCH /api/dimension-systems/:id | server/routes.ts:9248; server/routes/dimensions-config.ts:71 |
-| DELETE /api/dimension-systems/:id | server/routes.ts:9270; server/routes/dimensions-config.ts:86 |
-| GET /api/wellness-preferences | server/routes.ts:9283; server/routes/dimensions-config.ts:99 |
-| POST /api/wellness-preferences | server/routes.ts:9294; server/routes/dimensions-config.ts:110 |
-| PATCH /api/wellness-preferences/:id | server/routes.ts:9311; server/routes/dimensions-config.ts:127 |
-| GET /api/cosmic/consent | server/routes.ts:9335; server/routes/dimensions-config.ts:151 |
-| PATCH /api/cosmic/consent | server/routes.ts:9349; server/routes/dimensions-config.ts:165 |
-| GET /api/user-values-rules | server/routes.ts:9394; server/routes/dimensions-config.ts:199 |
-| POST /api/user-values-rules | server/routes.ts:9405; server/routes/dimensions-config.ts:210 |
-| PATCH /api/user-values-rules/:id | server/routes.ts:9422; server/routes/dimensions-config.ts:227 |
-| GET /api/feature-settings | server/routes.ts:9445; server/routes/dimensions-config.ts:247 |
-| POST /api/feature-settings | server/routes.ts:9456; server/routes/dimensions-config.ts:258 |
-| PATCH /api/feature-settings/:id | server/routes.ts:9473; server/routes/dimensions-config.ts:275 |
-| GET /api/household-cleaning-tasks | server/routes.ts:9496; server/routes/household.ts:10 |
-| POST /api/household-cleaning-tasks | server/routes.ts:9507; server/routes/household.ts:21 |
-| PATCH /api/household-cleaning-tasks/:id | server/routes.ts:9524; server/routes/household.ts:38 |
-| DELETE /api/household-cleaning-tasks/:id | server/routes.ts:9546; server/routes/household.ts:53 |
-| GET /api/household-laundry-schedule | server/routes.ts:9559; server/routes/household.ts:66 |
-| POST /api/household-laundry-schedule | server/routes.ts:9570; server/routes/household.ts:77 |
-| PATCH /api/household-laundry-schedule/:id | server/routes.ts:9587; server/routes/household.ts:94 |
-| DELETE /api/household-laundry-schedule/:id | server/routes.ts:9609; server/routes/household.ts:109 |
-| GET /api/ai-feature-usage | server/routes.ts:9622; server/routes/ai-features.ts:10 |
-| POST /api/ai-feature-usage/track | server/routes.ts:9638; server/routes/ai-features.ts:26 |
-| GET /api/ai-feature-usage/most-used | server/routes.ts:9653; server/routes/ai-features.ts:41 |
-| GET /api/ai-suggestions | server/routes.ts:9672; server/routes/ai-features.ts:60 |
-| POST /api/ai-suggestions | server/routes.ts:9684; server/routes/ai-features.ts:72 |
-| PATCH /api/ai-suggestions/:id | server/routes.ts:9701; server/routes/ai-features.ts:89 |
-| GET /api/insights | server/routes.ts:9739; server/routes/ai-features.ts:123 |
-| POST /api/insights | server/routes.ts:9752; server/routes/ai-features.ts:136 |
-| POST /api/insights/bulk | server/routes.ts:9768; server/routes/ai-features.ts:152 |
-| PATCH /api/insights/:id | server/routes.ts:9790; server/routes/ai-features.ts:174 |
-| DELETE /api/insights/:id | server/routes.ts:9816; server/routes/ai-features.ts:193 |
-| POST /api/dw/processConversation | server/routes.ts:9850; server/routes/dw-process.ts:15 |
-| POST /api/dw/processConversation/preview | server/routes.ts:9914; server/routes/dw-process.ts:79 |
-| GET /api/dw/latestInsight | server/routes.ts:9935; server/routes/dw-process.ts:100 |
-| GET /api/dw/insights | server/routes.ts:9947; server/routes/dw-process.ts:112 |
-| GET /api/dw/latestJournal | server/routes.ts:9960; server/routes/dw-process.ts:125 |
-| GET /api/dw/journalEntries | server/routes.ts:9972; server/routes/dw-process.ts:137 |
-| GET /api/dw/followups | server/routes.ts:9985; server/routes/dw-process.ts:150 |
-| PATCH /api/dw/followups/:id | server/routes.ts:9999; server/routes/dw-process.ts:164 |
-| GET /api/elevation/check | server/routes.ts:10145; server/routes/elevation-check.ts:14 |
-| POST /api/elevation/check | server/routes.ts:10166; server/routes/elevation-check.ts:35 |
-| POST /api/support/detailed-report | server/routes.ts:10265; server/routes/support-detailed.ts:50 |
-| POST /api/elevation-plans/preview | server/routes.ts:10404; server/routes/elevation-plans.ts:17 |
-| POST /api/elevation-plans/draft | server/routes.ts:10421; server/routes/elevation-plans.ts:34 |
-| GET /api/elevation-plans/active | server/routes.ts:10534; server/routes/elevation-plans.ts:147 |
-| GET /api/elevation-plans | server/routes.ts:10551; server/routes/elevation-plans.ts:164 |
-| GET /api/elevation-plans/:id | server/routes.ts:10564; server/routes/elevation-plans.ts:177 |
-| PATCH /api/elevation-plans/:id | server/routes.ts:10581; server/routes/elevation-plans.ts:194 |
-| PATCH /api/elevation-plan-actions/:id | server/routes.ts:10657; server/routes/elevation-plans.ts:270 |
-| GET /api/weekly-review/:planId | server/routes.ts:10692; server/routes/weekly-review.ts:16 |
-| POST /api/weekly-review/:planId | server/routes.ts:10750; server/routes/weekly-review.ts:88 |
-| POST /api/elevation-plan-actions/:id/add-to-calendar | server/routes.ts:10805; server/routes/elevation-actions.ts:12 |
-| DELETE /api/elevation-plan-actions/:id/remove-from-calendar | server/routes.ts:10857; server/routes/elevation-actions.ts:64 |
-| POST /api/elevation-plan-actions/:id/add-to-tasks | server/routes.ts:10879; server/routes/elevation-actions.ts:86 |
-| DELETE /api/elevation-plan-actions/:id/remove-from-tasks | server/routes.ts:10921; server/routes/elevation-actions.ts:128 |
-| GET /api/reminders | server/routes.ts:10945; server/routes/reminders.ts:10 |
-| POST /api/reminders | server/routes.ts:10958; server/routes/reminders.ts:23 |
-| PATCH /api/reminders/:id | server/routes.ts:10974; server/routes/reminders.ts:39 |
-| POST /api/reminders/cancel-by-source | server/routes.ts:11004; server/routes/reminders.ts:64 |
-| GET /api/learning-profile | server/routes.ts:11025; server/routes/learning-profile.ts:12 |
-| PATCH /api/learning-profile | server/routes.ts:11051; server/routes/learning-profile.ts:38 |
-| POST /api/learning-profile/reset | server/routes.ts:11067; server/routes/learning-profile.ts:54 |
-| POST /api/learning-profile/auto-update | server/routes.ts:11080; server/routes/learning-profile.ts:67 |
-| POST /api/analytics/events | server/routes.ts:11246; server/routes/analytics-health.ts:24 |
-| GET /api/health/ai | server/routes.ts:11292; server/routes/analytics-health.ts:68 |
-| GET /api/health/email | server/routes.ts:11303; server/routes/analytics-health.ts:79 |
-| GET /api/ocr/status | server/routes.ts:11330; server/routes/analytics-health.ts:106 |
-| POST /api/week-planner/chat | server/routes.ts:11357; server/routes/week-planner.ts:15 |
-| POST /api/week-planner/confirm | server/routes.ts:11490; server/routes/week-planner.ts:148 |
-| GET /api/browse/entertainment | server/routes.ts:11593; server/routes/browse-misc.ts:12 |
-| GET /api/browse/activities | server/routes.ts:11668; server/routes/browse-misc.ts:87 |
-| GET /api/browse/learning | server/routes.ts:11740; server/routes/browse-misc.ts:159 |
-| GET /api/discover/feed | server/routes.ts:11846; server/routes/discover-feed.ts:14 |
-| GET /api/notifications | server/routes.ts:12109; server/routes/notifications.ts:9 |
-| GET /api/notifications/count | server/routes.ts:12119; server/routes/notifications.ts:19 |
-| PUT /api/notifications/:id/read | server/routes.ts:12128; server/routes/notifications.ts:28 |
-| PUT /api/notifications/read-all | server/routes.ts:12137; server/routes/notifications.ts:37 |
-| DELETE /api/notifications/:id | server/routes.ts:12146; server/routes/notifications.ts:46 |
-| POST /api/notifications/dw-daily | server/routes.ts:12156; server/routes/notifications.ts:56 |
-| GET /api/users/check-username | server/routes.ts:12200; server/routes/users.ts:11 |
-| POST /api/users/set-username | server/routes.ts:12212; server/routes/users.ts:23 |
-| PATCH /api/users/me | server/routes.ts:12227; server/routes/users.ts:38 |
-| GET /api/discover/filter | server/routes.ts:12249; server/routes/users.ts:53 |
-| POST /api/life-system/import/parse | server/routes.ts:12286; server/routes/life-system-import.ts:11 |
-| POST /api/life-system/import/apply | server/routes.ts:12305; server/routes/life-system-import.ts:30 |
-| POST /api/life-system/import/check-conflicts | server/routes.ts:12847; server/routes/life-system-import.ts:572 |
-| POST /api/tts | server/routes.ts:12883; server/routes/media-misc.ts:13 |
-| POST /api/transcribe | server/routes.ts:12918; server/routes/media-misc.ts:48 |
-| POST /api/assistant/log | server/routes.ts:12943; server/routes/media-misc.ts:106 |
-| GET /api/workout-sessions/analytics | server/routes.ts:12961; server/routes/health-metrics.ts:9 |
-| POST /api/push/subscribe | server/routes.ts:13014; server/routes/health-metrics.ts:62 |
-| DELETE /api/push/subscribe | server/routes.ts:13037; server/routes/health-metrics.ts:83 |
-| GET /api/push/vapid-key | server/routes.ts:13084; server/routes/health-metrics.ts:98 |
-| GET /api/health-metrics | server/routes.ts:13101; server/routes/health-metrics.ts:104 |
-| POST /api/health-metrics | server/routes.ts:13129; server/routes/health-metrics.ts:132 |
-| DELETE /api/health-metrics/:id | server/routes.ts:13161; server/routes/health-metrics.ts:164 |
+| GET /api/auth/google/callback | server/routes.ts:835; server/routes.ts:872 |
+| GET /api/auth/google | server/routes.ts:856; server/routes.ts:924 |
+| GET /api/auth/facebook | server/routes.ts:946; server/routes.ts:1002 |
+| GET /api/auth/facebook/callback | server/routes.ts:961; server/routes.ts:1005 |
+| POST /api/auth/register | server/routes.ts:1018; server/routes/auth-extra.ts:19 |
+| POST /api/auth/login | server/routes.ts:1173; server/routes/auth-extra.ts:170 |
+| POST /api/auth/logout | server/routes.ts:1228; server/routes/auth-extra.ts:216 |
+| DELETE /api/auth/delete-account | server/routes.ts:1234; server/routes/auth-extra.ts:222 |
+| DELETE /api/user/life-system/reset | server/routes.ts:1268; server/routes/auth-extra.ts:256 |
+| GET /api/auth/me | server/routes.ts:1311; server/routes/auth-extra.ts:294 |
+| POST /api/feedback | server/routes.ts:1518; server/routes/feedback.ts:13 |
+| POST /api/support/report | server/routes.ts:1572; server/routes/feedback.ts:67 |
+| GET /api/conversations | server/routes.ts:1618; server/routes/conversations.ts:38 |
+| POST /api/conversations | server/routes.ts:1628; server/routes/conversations.ts:48 |
+| POST /api/conversations/sync | server/routes.ts:1644; server/routes/conversations.ts:64 |
+| GET /api/conversations/:id | server/routes.ts:1690; server/routes/conversations.ts:110 |
+| PATCH /api/conversations/:id | server/routes.ts:1703; server/routes/conversations.ts:123 |
+| DELETE /api/conversations/:id | server/routes.ts:1724; server/routes/conversations.ts:140 |
+| GET /api/sync/sessions | server/routes.ts:1738; server/routes/conversations.ts:154 |
+| GET /api/sync/sessions/active | server/routes.ts:1748; server/routes/conversations.ts:164 |
+| POST /api/sync/sessions | server/routes.ts:1776; server/routes/conversations.ts:192 |
+| GET /api/sync/sessions/:id | server/routes.ts:1798; server/routes/conversations.ts:210 |
+| PATCH /api/sync/sessions/:id | server/routes.ts:1812; server/routes/conversations.ts:224 |
+| POST /api/sync/items | server/routes.ts:1826; server/routes/conversations.ts:237 |
+| PATCH /api/sync/items/:id | server/routes.ts:1856; server/routes/conversations.ts:254 |
+| POST /api/sync/items/group/:sessionId/:groupKey/accept | server/routes.ts:1873; server/routes/conversations.ts:270 |
+| POST /api/sync/items/group/:sessionId/:groupKey/reject | server/routes.ts:1908; server/routes/conversations.ts:305 |
+| POST /api/interactions | server/routes.ts:1922; server/routes/conversations.ts:319 |
+| GET /api/patterns | server/routes.ts:1943; server/routes.ts:8506; server/routes/conversations.ts:334; server/routes/wellness-tracking.ts:107 |
+| GET /api/ai/status | server/routes.ts:1955; server/routes/checkin-status.ts:12 |
+| GET /api/ai/insights | server/routes.ts:1964; server/routes/checkin-status.ts:21 |
+| GET /api/weekly-checkin/state | server/routes.ts:1976; server/routes/checkin-status.ts:33 |
+| POST /api/weekly-checkin/start | server/routes.ts:2010; server/routes/checkin-status.ts:67 |
+| GET /api/weekly-checkin/:weekNumber | server/routes.ts:2030; server/routes/checkin-status.ts:87 |
+| POST /api/weekly-checkin/:weekNumber/save | server/routes.ts:2045; server/routes/checkin-status.ts:102 |
+| POST /api/auth/forgot-password | server/routes.ts:2077; server/routes/password-reset.ts:14 |
+| POST /api/auth/reset-password | server/routes.ts:2120; server/routes/password-reset.ts:48 |
+| GET /api/auth/verify-reset-token | server/routes.ts:2169; server/routes/password-reset.ts:83 |
+| POST /api/search | server/routes.ts:2189; server/routes/helpers-routes.ts:9 |
+| POST /api/ingredient-substitutes | server/routes.ts:2214; server/routes/helpers-routes.ts:36 |
+| POST /api/alternatives | server/routes.ts:2233; server/routes/helpers-routes.ts:55 |
+| POST /api/ai/cook-session | server/routes.ts:2260; server/routes/helpers-routes.ts:82 |
+| POST /api/workout/generate | server/routes.ts:2671; server/routes/workout-suggest.ts:13 |
+| POST /api/meditation/suggest | server/routes.ts:2684; server/routes/workout-suggest.ts:26 |
+| POST /api/learn-mode/question | server/routes.ts:2697; server/routes/workout-suggest.ts:39 |
+| GET /api/category-entries | server/routes.ts:2708; server/routes/workout-suggest.ts:50 |
+| DELETE /api/category-entries/:id | server/routes.ts:2722; server/routes/workout-suggest.ts:64 |
+| GET /api/dashboard | server/routes.ts:2736; server/routes/dashboard.ts:13 |
+| GET /api/proactive/nudges | server/routes.ts:2757; server/routes/dashboard.ts:34 |
+| GET /api/proactive/briefing | server/routes.ts:2768; server/routes/dashboard.ts:45 |
+| POST /api/ai/chips | server/routes.ts:2780; server/routes/dashboard.ts:57 |
+| GET /api/browse/music | server/routes.ts:2812; server/routes/music-explain.ts:11 |
+| POST /api/ai/explain | server/routes.ts:2884; server/routes/music-explain.ts:83 |
+| POST /api/ai/fix-transcript | server/routes.ts:2917; server/routes/music-explain.ts:117 |
+| GET /api/goals | server/routes.ts:3158; server/routes/goals-habits.ts:9 |
+| GET /api/goals/progress-data | server/routes.ts:3164; server/routes/goals-habits.ts:15 |
+| POST /api/goals | server/routes.ts:3284; server/routes/goals-habits.ts:135 |
+| PATCH /api/goals/:id | server/routes.ts:3315; server/routes/goals-habits.ts:166 |
+| DELETE /api/goals/:id | server/routes.ts:3335; server/routes/goals-habits.ts:185 |
+| GET /api/habits | server/routes.ts:3348; server/routes/goals-habits.ts:198 |
+| POST /api/habits | server/routes.ts:3360; server/routes/goals-habits.ts:210 |
+| PATCH /api/habits/:id | server/routes.ts:3391; server/routes/goals-habits.ts:241 |
+| DELETE /api/habits/:id | server/routes.ts:3426; server/routes/goals-habits.ts:287 |
+| POST /api/habits/:id/log | server/routes.ts:3439; server/routes/goals-habits.ts:300 |
+| POST /api/habits/:id/toggle | server/routes.ts:3461; server/routes/goals-habits.ts:314 |
+| GET /api/mood | server/routes.ts:3494; server/routes/goals-habits.ts:347 |
+| GET /api/mood/today | server/routes.ts:3499; server/routes/goals-habits.ts:352 |
+| POST /api/mood | server/routes.ts:3504; server/routes/goals-habits.ts:357 |
+| GET /api/schedule | server/routes.ts:3731; server/routes/goals-habits.ts:369 |
+| POST /api/schedule | server/routes.ts:3736; server/routes/goals-habits.ts:374 |
+| PATCH /api/schedule/:id | server/routes.ts:3748; server/routes/goals-habits.ts:386 |
+| DELETE /api/schedule/:id | server/routes.ts:3768; server/routes/goals-habits.ts:405 |
+| GET /api/checkins | server/routes.ts:3781; server/routes/checkins-blueprint.ts:11 |
+| GET /api/progress | server/routes.ts:3787; server/routes/checkins-blueprint.ts:17 |
+| GET /api/insight | server/routes.ts:3800; server/routes/checkins-blueprint.ts:30 |
+| POST /api/insights/analyze | server/routes.ts:3836; server/routes/checkins-blueprint.ts:66 |
+| GET /api/blueprint | server/routes.ts:3871; server/routes/checkins-blueprint.ts:101 |
+| PATCH /api/blueprint | server/routes.ts:3902; server/routes/checkins-blueprint.ts:132 |
+| POST /api/blueprint/baseline | server/routes.ts:3923; server/routes/checkins-blueprint.ts:146 |
+| POST /api/blueprint/signals | server/routes.ts:3955; server/routes/checkins-blueprint.ts:171 |
+| GET /api/blueprint/actions | server/routes.ts:3987; server/routes/checkins-blueprint.ts:196 |
+| POST /api/blueprint/actions | server/routes.ts:4001; server/routes/checkins-blueprint.ts:210 |
+| PATCH /api/blueprint/actions/:id | server/routes.ts:4020; server/routes/checkins-blueprint.ts:229 |
+| DELETE /api/blueprint/actions/:id | server/routes.ts:4042; server/routes/checkins-blueprint.ts:247 |
+| POST /api/blueprint/support | server/routes.ts:4051; server/routes/checkins-blueprint.ts:256 |
+| GET /api/blueprint/reflections | server/routes.ts:4076; server/routes/checkins-blueprint.ts:281 |
+| POST /api/blueprint/reflections | server/routes.ts:4090; server/routes/checkins-blueprint.ts:295 |
+| PATCH /api/blueprint/reflections/:id | server/routes.ts:4109; server/routes/checkins-blueprint.ts:314 |
+| DELETE /api/blueprint/reflections/:id | server/routes.ts:4131; server/routes/checkins-blueprint.ts:332 |
+| GET /api/routines | server/routes.ts:4140; server/routes/checkins-blueprint.ts:341 |
+| POST /api/routines | server/routes.ts:4149; server/routes/checkins-blueprint.ts:350 |
+| PATCH /api/routines/:id | server/routes.ts:4162; server/routes/checkins-blueprint.ts:363 |
+| DELETE /api/routines/:id | server/routes.ts:4180; server/routes/checkins-blueprint.ts:377 |
+| POST /api/routines/generate-steps | server/routes.ts:4202; server/routes/routines-browse.ts:14 |
+| GET /api/browse/ai-articles | server/routes.ts:4296; server/routes/routines-browse.ts:111 |
+| GET /api/browse/for-you | server/routes.ts:4444; server/routes/routines-browse.ts:259 |
+| GET /api/tasks | server/routes.ts:4624; server/routes/tasks-projects.ts:9 |
+| POST /api/tasks | server/routes.ts:4633; server/routes/tasks-projects.ts:18 |
+| PATCH /api/tasks/:id | server/routes.ts:4646; server/routes/tasks-projects.ts:31 |
+| DELETE /api/tasks/:id | server/routes.ts:4713; server/routes/tasks-projects.ts:63 |
+| GET /api/projects | server/routes.ts:4732; server/routes/tasks-projects.ts:76 |
+| GET /api/projects/:id | server/routes.ts:4741; server/routes/tasks-projects.ts:85 |
+| POST /api/projects | server/routes.ts:4753; server/routes/tasks-projects.ts:97 |
+| PATCH /api/projects/:id | server/routes.ts:4766; server/routes/tasks-projects.ts:110 |
+| DELETE /api/projects/:id | server/routes.ts:4782; server/routes/tasks-projects.ts:122 |
+| GET /api/projects/:id/chats | server/routes.ts:4794; server/routes/tasks-projects.ts:134 |
+| POST /api/projects/:id/chats | server/routes.ts:4803; server/routes/tasks-projects.ts:143 |
+| GET /api/calendar | server/routes.ts:4819; server/routes/calendar-routes.ts:17 |
+| GET /api/calendar/ical-token | server/routes.ts:4840; server/routes/calendar-routes.ts:70 |
+| GET /api/ical/:token | server/routes.ts:4847; server/routes/calendar-routes.ts:77 |
+| GET /api/calendar/:id | server/routes.ts:4891; server/routes/calendar-routes.ts:121 |
+| POST /api/calendar | server/routes.ts:4903; server/routes/calendar-routes.ts:133 |
+| PATCH /api/calendar/:id | server/routes.ts:4919; server/routes/calendar-routes.ts:146 |
+| DELETE /api/calendar/:id | server/routes.ts:4946; server/routes/calendar-routes.ts:158 |
+| GET /api/calendar/:eventId/tasks | server/routes.ts:4965; server/routes/calendar-routes.ts:171 |
+| POST /api/calendar/:eventId/tasks | server/routes.ts:4974; server/routes/calendar-routes.ts:180 |
+| PATCH /api/calendar/tasks/:taskId | server/routes.ts:5001; server/routes/calendar-routes.ts:195 |
+| DELETE /api/calendar/tasks/:taskId | server/routes.ts:5015; server/routes/calendar-routes.ts:205 |
+| POST /api/calendar/:eventId/suggest-tasks | server/routes.ts:5025; server/routes/calendar-routes.ts:215 |
+| GET /api/profile/lifestyle-preferences | server/routes.ts:5158; server/routes/profile-challenges.ts:10 |
+| POST /api/profile/lifestyle-preferences | server/routes.ts:5167; server/routes/profile-challenges.ts:19 |
+| GET /api/profile | server/routes.ts:5184; server/routes/profile-challenges.ts:36 |
+| POST /api/profile | server/routes.ts:5193; server/routes/profile-challenges.ts:45 |
+| PATCH /api/profile | server/routes.ts:5211; server/routes/profile-challenges.ts:63 |
+| GET /api/challenges | server/routes.ts:5236; server/routes/profile-challenges.ts:78 |
+| GET /api/challenges/:id | server/routes.ts:5245; server/routes/profile-challenges.ts:87 |
+| POST /api/challenges | server/routes.ts:5257; server/routes/profile-challenges.ts:99 |
+| PATCH /api/challenges/:id | server/routes.ts:5270; server/routes/profile-challenges.ts:112 |
+| DELETE /api/challenges/:id | server/routes.ts:5286; server/routes/profile-challenges.ts:124 |
+| POST /api/body-scans | server/routes.ts:5301; server/routes/profile-challenges.ts:139 |
+| POST /api/body-scan/analyze | server/routes.ts:5313; server/routes/profile-challenges.ts:146 |
+| GET /api/my-plan | server/routes.ts:5369; server/routes/content-feed.ts:11 |
+| GET /api/wellness-content | server/routes.ts:5428; server/routes/content-feed.ts:70 |
+| GET /api/wellness-content/:id | server/routes.ts:5437; server/routes/content-feed.ts:79 |
+| GET /api/saved-content | server/routes.ts:5450; server/routes/content-feed.ts:92 |
+| POST /api/saved-content | server/routes.ts:5459; server/routes/content-feed.ts:101 |
+| PATCH /api/saved-content/:id | server/routes.ts:5475; server/routes/content-feed.ts:117 |
+| DELETE /api/saved-content/:id | server/routes.ts:5495; server/routes/content-feed.ts:133 |
+| POST /api/feed-interactions | server/routes.ts:5586; server/routes/content-feed.ts:149 |
+| GET /api/feed-interactions/not-interested | server/routes.ts:5602; server/routes/content-feed.ts:165 |
+| POST /api/feed/add-to-schedule | server/routes.ts:5615; server/routes/content-feed.ts:178 |
+| POST /api/explore/youtube | server/routes.ts:5716; server/routes/content-feed.ts:279 |
+| POST /api/explore/articles | server/routes.ts:5773; server/routes/content-feed.ts:336 |
+| POST /api/explore/exercises | server/routes.ts:5829; server/routes/content-feed.ts:392 |
+| GET /api/explore/suggestions | server/routes.ts:5892; server/routes/content-feed.ts:455 |
+| GET /api/system-modules | server/routes.ts:5996; server/routes/system-modules.ts:9 |
+| GET /api/system-modules/:id | server/routes.ts:6005; server/routes/system-modules.ts:18 |
+| POST /api/system-modules | server/routes.ts:6018; server/routes/system-modules.ts:30 |
+| PATCH /api/system-modules/:id | server/routes.ts:6031; server/routes/system-modules.ts:43 |
+| DELETE /api/system-modules/:id | server/routes.ts:6052; server/routes/system-modules.ts:60 |
+| GET /api/schedule-events | server/routes.ts:6066; server/routes/system-modules.ts:69 |
+| POST /api/schedule-events | server/routes.ts:6081; server/routes/system-modules.ts:84 |
+| PATCH /api/schedule-events/:id | server/routes.ts:6094; server/routes/system-modules.ts:97 |
+| DELETE /api/schedule-events/:id | server/routes.ts:6115; server/routes/system-modules.ts:114 |
+| GET /api/system-preferences | server/routes.ts:6129; server/routes/system-modules.ts:123 |
+| POST /api/system-preferences | server/routes.ts:6138; server/routes/system-modules.ts:132 |
+| PATCH /api/system-preferences | server/routes.ts:6156; server/routes/system-modules.ts:150 |
+| POST /api/documents/upload | server/routes.ts:6187; server/routes/documents.ts:15 |
+| POST /api/documents/:id/analyze | server/routes.ts:6257; server/routes/documents.ts:84 |
+| GET /api/documents/:id | server/routes.ts:6351; server/routes/documents.ts:178 |
+| PATCH /api/documents/:id/items | server/routes.ts:6369; server/routes/documents.ts:196 |
+| POST /api/documents/:id/commit | server/routes.ts:6406; server/routes/documents.ts:219 |
+| GET /api/documents | server/routes.ts:6547; server/routes/documents.ts:360 |
+| POST /api/import/upload | server/routes.ts:6557; server/routes/import-routes.ts:15 |
+| POST /api/import/analyze/:documentId | server/routes.ts:6625; server/routes/import-routes.ts:83 |
+| POST /api/import/commit/:documentId | server/routes.ts:6655; server/routes/import-routes.ts:113 |
+| POST /api/import/workout/:documentId | server/routes.ts:6731; server/routes/import-routes.ts:189 |
+| POST /api/import/calendar/:documentId | server/routes.ts:6787; server/routes/import-routes.ts:245 |
+| GET /api/meal-plans | server/routes.ts:6842; server/routes/plans-shopping.ts:8 |
+| PATCH /api/meal-plans/:id | server/routes.ts:6852; server/routes/plans-shopping.ts:18 |
+| GET /api/meal-plans/:id/meals | server/routes.ts:6883; server/routes/plans-shopping.ts:39 |
+| PATCH /api/meals/:id | server/routes.ts:6897; server/routes/plans-shopping.ts:53 |
+| GET /api/import/drafts | server/routes.ts:6918; server/routes/plans-shopping.ts:84 |
+| GET /api/workout-plans | server/routes.ts:6930; server/routes/plans-shopping.ts:96 |
+| GET /api/workout-plans/:id | server/routes.ts:6939; server/routes/plans-shopping.ts:105 |
+| POST /api/workout-plans | server/routes.ts:6951; server/routes/plans-shopping.ts:117 |
+| PATCH /api/workout-plans/:id | server/routes.ts:6979; server/routes/plans-shopping.ts:134 |
+| DELETE /api/workout-plans/:id | server/routes.ts:7003; server/routes/plans-shopping.ts:159 |
+| GET /api/workout-plans/:id/exercises | server/routes.ts:7016; server/routes/plans-shopping.ts:172 |
+| GET /api/exercises | server/routes.ts:7029; server/routes/plans-shopping.ts:185 |
+| PATCH /api/exercises/:id | server/routes.ts:7038; server/routes/plans-shopping.ts:194 |
+| GET /api/workout-sessions | server/routes.ts:7060; server/routes/plans-shopping.ts:229 |
+| GET /api/workout-sessions/:id | server/routes.ts:7069; server/routes/plans-shopping.ts:238 |
+| POST /api/workout-sessions | server/routes.ts:7082; server/routes/plans-shopping.ts:251 |
+| PATCH /api/workout-sessions/:id | server/routes.ts:7107; server/routes/plans-shopping.ts:276 |
+| DELETE /api/workout-sessions/:id | server/routes.ts:7143; server/routes/plans-shopping.ts:320 |
+| PUT /api/workout-sessions/:id/steps/:stepIndex | server/routes.ts:7157; server/routes/plans-shopping.ts:334 |
+| GET /api/meal-prep-preferences | server/routes.ts:7193; server/routes/plans-shopping.ts:375 |
+| POST /api/meal-prep-preferences | server/routes.ts:7204; server/routes/plans-shopping.ts:386 |
+| GET /api/shopping-lists | server/routes.ts:7224; server/routes/plans-shopping.ts:406 |
+| GET /api/shopping-lists/:id | server/routes.ts:7235; server/routes/plans-shopping.ts:417 |
+| POST /api/shopping-lists | server/routes.ts:7250; server/routes/plans-shopping.ts:432 |
+| PATCH /api/shopping-lists/:id | server/routes.ts:7278; server/routes/plans-shopping.ts:460 |
+| DELETE /api/shopping-lists/:id | server/routes.ts:7297; server/routes/plans-shopping.ts:475 |
+| POST /api/shopping-lists/:id/items | server/routes.ts:7312; server/routes/plans-shopping.ts:490 |
+| PATCH /api/shopping-lists/:listId/items/:itemId | server/routes.ts:7354; server/routes/plans-shopping.ts:532 |
+| DELETE /api/shopping-lists/:listId/items/:itemId | server/routes.ts:7373; server/routes/plans-shopping.ts:547 |
+| POST /api/shopping-lists/generate-from-plan/:planId | server/routes.ts:7388; server/routes/plans-shopping.ts:562 |
+| POST /api/life-system/extract | server/routes.ts:7455; server/routes/life-system-extract.ts:12 |
+| POST /api/life-system/save-items | server/routes.ts:7544; server/routes/life-system-extract.ts:101 |
+| GET /api/astrology/chart | server/routes.ts:7982; server/routes/astrology.ts:12 |
+| POST /api/astrology/chart | server/routes.ts:7996; server/routes/astrology.ts:26 |
+| POST /api/astrology/calculate | server/routes.ts:8088; server/routes/astrology.ts:118 |
+| POST /api/local-resources/search | server/routes.ts:8123; server/routes/local-resources.ts:7 |
+| GET /api/dimension-blueprints | server/routes.ts:8401; server/routes/wellness-tracking.ts:10 |
+| POST /api/dimension-blueprints | server/routes.ts:8413; server/routes/wellness-tracking.ts:22 |
+| PATCH /api/dimension-blueprints/:id | server/routes.ts:8430; server/routes/wellness-tracking.ts:39 |
+| GET /api/reset-protocol | server/routes.ts:8454; server/routes/wellness-tracking.ts:59 |
+| POST /api/reset-protocol | server/routes.ts:8465; server/routes/wellness-tracking.ts:70 |
+| PATCH /api/reset-protocol/:id | server/routes.ts:8482; server/routes/wellness-tracking.ts:87 |
+| POST /api/patterns | server/routes.ts:8518; server/routes/wellness-tracking.ts:119 |
+| GET /api/tracking-logs | server/routes.ts:8536; server/routes/wellness-tracking.ts:137 |
+| POST /api/tracking-logs | server/routes.ts:8549; server/routes/wellness-tracking.ts:150 |
+| GET /api/meal-logs | server/routes.ts:8567; server/routes/wellness-tracking.ts:168 |
+| POST /api/meal-logs | server/routes.ts:8579; server/routes/wellness-tracking.ts:180 |
+| GET /api/water-logs | server/routes.ts:8597; server/routes/wellness-tracking.ts:198 |
+| POST /api/water-logs | server/routes.ts:8609; server/routes/wellness-tracking.ts:210 |
+| GET /api/universal-plans | server/routes.ts:8627; server/routes/wellness-tracking.ts:228 |
+| POST /api/universal-plans | server/routes.ts:8639; server/routes/wellness-tracking.ts:240 |
+| PATCH /api/universal-plans/:id | server/routes.ts:8656; server/routes/wellness-tracking.ts:257 |
+| GET /api/completion-status | server/routes.ts:8680; server/routes/wellness-tracking.ts:277 |
+| POST /api/completion-status | server/routes.ts:8704; server/routes/wellness-tracking.ts:301 |
+| GET /api/achievements | server/routes.ts:8732; server/routes/wellness-tracking.ts:329 |
+| POST /api/achievements | server/routes.ts:8742; server/routes/wellness-tracking.ts:339 |
+| GET /api/streaks | server/routes.ts:8756; server/routes/wellness-tracking.ts:353 |
+| POST /api/streaks | server/routes.ts:8770; server/routes/wellness-tracking.ts:367 |
+| PATCH /api/streaks/:id | server/routes.ts:8783; server/routes/wellness-tracking.ts:380 |
+| PATCH /api/dimension-systems/:id | server/routes.ts:8875; server/routes/dimensions-config.ts:14 |
+| PATCH /api/wellness-preferences/:id | server/routes.ts:8938; server/routes/dimensions-config.ts:29 |
+| PATCH /api/cosmic/consent | server/routes.ts:8976; server/routes/dimensions-config.ts:51 |
+| PATCH /api/user-values-rules/:id | server/routes.ts:9049; server/routes/dimensions-config.ts:84 |
+| PATCH /api/feature-settings/:id | server/routes.ts:9100; server/routes/dimensions-config.ts:103 |
+| GET /api/household-cleaning-tasks | server/routes.ts:9123; server/routes/household.ts:10 |
+| POST /api/household-cleaning-tasks | server/routes.ts:9134; server/routes/household.ts:21 |
+| PATCH /api/household-cleaning-tasks/:id | server/routes.ts:9151; server/routes/household.ts:38 |
+| DELETE /api/household-cleaning-tasks/:id | server/routes.ts:9173; server/routes/household.ts:53 |
+| GET /api/household-laundry-schedule | server/routes.ts:9186; server/routes/household.ts:66 |
+| POST /api/household-laundry-schedule | server/routes.ts:9197; server/routes/household.ts:77 |
+| PATCH /api/household-laundry-schedule/:id | server/routes.ts:9214; server/routes/household.ts:94 |
+| DELETE /api/household-laundry-schedule/:id | server/routes.ts:9236; server/routes/household.ts:109 |
+| GET /api/ai-feature-usage | server/routes.ts:9249; server/routes/ai-features.ts:10 |
+| POST /api/ai-feature-usage/track | server/routes.ts:9265; server/routes/ai-features.ts:26 |
+| GET /api/ai-feature-usage/most-used | server/routes.ts:9280; server/routes/ai-features.ts:41 |
+| GET /api/ai-suggestions | server/routes.ts:9299; server/routes/ai-features.ts:60 |
+| POST /api/ai-suggestions | server/routes.ts:9311; server/routes/ai-features.ts:72 |
+| PATCH /api/ai-suggestions/:id | server/routes.ts:9328; server/routes/ai-features.ts:89 |
+| GET /api/insights | server/routes.ts:9366; server/routes/ai-features.ts:123 |
+| POST /api/insights | server/routes.ts:9379; server/routes/ai-features.ts:136 |
+| POST /api/insights/bulk | server/routes.ts:9395; server/routes/ai-features.ts:152 |
+| PATCH /api/insights/:id | server/routes.ts:9417; server/routes/ai-features.ts:174 |
+| DELETE /api/insights/:id | server/routes.ts:9443; server/routes/ai-features.ts:193 |
+| POST /api/dw/processConversation | server/routes.ts:9477; server/routes/dw-process.ts:15 |
+| POST /api/dw/processConversation/preview | server/routes.ts:9541; server/routes/dw-process.ts:79 |
+| GET /api/dw/latestInsight | server/routes.ts:9562; server/routes/dw-process.ts:100 |
+| GET /api/dw/insights | server/routes.ts:9574; server/routes/dw-process.ts:112 |
+| GET /api/dw/latestJournal | server/routes.ts:9587; server/routes/dw-process.ts:125 |
+| GET /api/dw/journalEntries | server/routes.ts:9599; server/routes/dw-process.ts:137 |
+| GET /api/dw/followups | server/routes.ts:9612; server/routes/dw-process.ts:150 |
+| PATCH /api/dw/followups/:id | server/routes.ts:9626; server/routes/dw-process.ts:164 |
+| GET /api/elevation/check | server/routes.ts:9772; server/routes/elevation-check.ts:14 |
+| POST /api/elevation/check | server/routes.ts:9793; server/routes/elevation-check.ts:35 |
+| POST /api/support/detailed-report | server/routes.ts:9892; server/routes/support-detailed.ts:50 |
+| POST /api/elevation-plans/preview | server/routes.ts:10031; server/routes/elevation-plans.ts:17 |
+| POST /api/elevation-plans/draft | server/routes.ts:10048; server/routes/elevation-plans.ts:34 |
+| GET /api/elevation-plans/active | server/routes.ts:10161; server/routes/elevation-plans.ts:147 |
+| GET /api/elevation-plans | server/routes.ts:10178; server/routes/elevation-plans.ts:164 |
+| GET /api/elevation-plans/:id | server/routes.ts:10191; server/routes/elevation-plans.ts:177 |
+| PATCH /api/elevation-plans/:id | server/routes.ts:10208; server/routes/elevation-plans.ts:194 |
+| PATCH /api/elevation-plan-actions/:id | server/routes.ts:10284; server/routes/elevation-plans.ts:270 |
+| GET /api/weekly-review/:planId | server/routes.ts:10319; server/routes/weekly-review.ts:16 |
+| POST /api/weekly-review/:planId | server/routes.ts:10377; server/routes/weekly-review.ts:88 |
+| POST /api/elevation-plan-actions/:id/add-to-calendar | server/routes.ts:10432; server/routes/elevation-actions.ts:12 |
+| DELETE /api/elevation-plan-actions/:id/remove-from-calendar | server/routes.ts:10484; server/routes/elevation-actions.ts:64 |
+| POST /api/elevation-plan-actions/:id/add-to-tasks | server/routes.ts:10506; server/routes/elevation-actions.ts:86 |
+| DELETE /api/elevation-plan-actions/:id/remove-from-tasks | server/routes.ts:10548; server/routes/elevation-actions.ts:128 |
+| GET /api/reminders | server/routes.ts:10572; server/routes/reminders.ts:10 |
+| POST /api/reminders | server/routes.ts:10585; server/routes/reminders.ts:23 |
+| PATCH /api/reminders/:id | server/routes.ts:10601; server/routes/reminders.ts:39 |
+| POST /api/reminders/cancel-by-source | server/routes.ts:10631; server/routes/reminders.ts:64 |
+| GET /api/learning-profile | server/routes.ts:10652; server/routes/learning-profile.ts:12 |
+| PATCH /api/learning-profile | server/routes.ts:10678; server/routes/learning-profile.ts:38 |
+| POST /api/learning-profile/reset | server/routes.ts:10694; server/routes/learning-profile.ts:54 |
+| POST /api/learning-profile/auto-update | server/routes.ts:10707; server/routes/learning-profile.ts:67 |
+| POST /api/analytics/events | server/routes.ts:10873; server/routes/analytics-health.ts:24 |
+| GET /api/health/ai | server/routes.ts:10919; server/routes/analytics-health.ts:68 |
+| GET /api/health/email | server/routes.ts:10930; server/routes/analytics-health.ts:79 |
+| GET /api/ocr/status | server/routes.ts:10957; server/routes/analytics-health.ts:106 |
+| POST /api/week-planner/chat | server/routes.ts:10984; server/routes/week-planner.ts:15 |
+| POST /api/week-planner/confirm | server/routes.ts:11117; server/routes/week-planner.ts:148 |
+| GET /api/browse/entertainment | server/routes.ts:11220; server/routes/browse-misc.ts:12 |
+| GET /api/browse/activities | server/routes.ts:11295; server/routes/browse-misc.ts:87 |
+| GET /api/browse/learning | server/routes.ts:11367; server/routes/browse-misc.ts:159 |
+| GET /api/discover/feed | server/routes.ts:11473; server/routes/discover-feed.ts:14 |
+| GET /api/notifications | server/routes.ts:11736; server/routes/notifications.ts:9 |
+| GET /api/notifications/count | server/routes.ts:11746; server/routes/notifications.ts:19 |
+| PUT /api/notifications/:id/read | server/routes.ts:11755; server/routes/notifications.ts:28 |
+| PUT /api/notifications/read-all | server/routes.ts:11764; server/routes/notifications.ts:37 |
+| DELETE /api/notifications/:id | server/routes.ts:11773; server/routes/notifications.ts:46 |
+| POST /api/notifications/dw-daily | server/routes.ts:11783; server/routes/notifications.ts:56 |
+| GET /api/users/check-username | server/routes.ts:11827; server/routes/users.ts:11 |
+| POST /api/users/set-username | server/routes.ts:11839; server/routes/users.ts:23 |
+| PATCH /api/users/me | server/routes.ts:11854; server/routes/users.ts:38 |
+| GET /api/discover/filter | server/routes.ts:11876; server/routes/users.ts:53 |
+| POST /api/life-system/import/parse | server/routes.ts:11913; server/routes/life-system-import.ts:11 |
+| POST /api/life-system/import/apply | server/routes.ts:11932; server/routes/life-system-import.ts:30 |
+| POST /api/life-system/import/check-conflicts | server/routes.ts:12474; server/routes/life-system-import.ts:572 |
+| POST /api/tts | server/routes.ts:12510; server/routes/media-misc.ts:13 |
+| POST /api/transcribe | server/routes.ts:12545; server/routes/media-misc.ts:48 |
+| POST /api/assistant/log | server/routes.ts:12570; server/routes/media-misc.ts:106 |
+| GET /api/workout-sessions/analytics | server/routes.ts:12588; server/routes/health-metrics.ts:9 |
+| POST /api/push/subscribe | server/routes.ts:12641; server/routes/health-metrics.ts:62 |
+| DELETE /api/push/subscribe | server/routes.ts:12664; server/routes/health-metrics.ts:83 |
+| GET /api/push/vapid-key | server/routes.ts:12711; server/routes/health-metrics.ts:98 |
+| GET /api/health-metrics | server/routes.ts:12728; server/routes/health-metrics.ts:104 |
+| POST /api/health-metrics | server/routes.ts:12756; server/routes/health-metrics.ts:132 |
+| DELETE /api/health-metrics/:id | server/routes.ts:12788; server/routes/health-metrics.ts:164 |
 
 ## Direct schema table inventory
 | Symbol | Table name | Source |
@@ -1773,115 +1728,117 @@ Identical declarations can be compatibility routes, split modules, intentional s
 | userFeedback | user_feedback | shared/schema.ts:1902 |
 | weeklyFeedbackResponses | weekly_feedback_responses | shared/schema.ts:1928 |
 | dailyMoodCheckins | daily_mood_checkins | shared/schema.ts:1954 |
-| activityCompletions | activity_completions | shared/schema.ts:1978 |
-| trackerSettings | tracker_settings | shared/schema.ts:2005 |
-| wearableDevices | wearable_devices | shared/schema.ts:2033 |
-| wearableData | wearable_data | shared/schema.ts:2058 |
-| astrologyPredictions | astrology_predictions | shared/schema.ts:2096 |
-| dimensionBlueprints | dimension_blueprints | shared/schema.ts:2135 |
-| resetProtocol | reset_protocol | shared/schema.ts:2153 |
-| userPatterns | user_patterns | shared/schema.ts:2171 |
-| trackingLogs | tracking_logs | shared/schema.ts:2191 |
-| mealLogs | meal_logs | shared/schema.ts:2209 |
-| waterLogs | water_logs | shared/schema.ts:2233 |
-| lifeDimensionAssessments | life_dimension_assessments | shared/schema.ts:2251 |
-| dimensionSystems | dimension_systems | shared/schema.ts:2267 |
-| wellnessPreferences | wellness_preferences | shared/schema.ts:2295 |
-| userValuesRules | user_values_rules | shared/schema.ts:2329 |
-| featureSettings | feature_settings | shared/schema.ts:2362 |
-| householdCleaningTasks | household_cleaning_tasks | shared/schema.ts:2387 |
-| householdLaundrySchedule | household_laundry_schedule | shared/schema.ts:2412 |
-| aiFeatureUsage | ai_feature_usage | shared/schema.ts:2436 |
-| aiSuggestions | ai_suggestions | shared/schema.ts:2457 |
-| universalPlans | universal_plans | shared/schema.ts:2476 |
-| completionStatus | completion_status | shared/schema.ts:2502 |
-| achievements | achievements | shared/schema.ts:2519 |
-| streaks | streaks | shared/schema.ts:2543 |
-| taskAccountability | task_accountability | shared/schema.ts:2562 |
-| accountabilityStats | accountability_stats | shared/schema.ts:2596 |
-| notificationPreferences | notification_preferences | shared/schema.ts:2629 |
-| operatingCyclePreferences | operating_cycle_preferences | shared/schema.ts:2678 |
-| operatingCycleNoticeLedger | operating_cycle_notice_ledger | shared/schema.ts:2689 |
-| vapidKeys | vapid_keys | shared/schema.ts:2725 |
-| reminderLedger | reminder_ledger | shared/schema.ts:2739 |
-| schedulerLeases | scheduler_leases | shared/schema.ts:2756 |
-| monitoringAlerts | monitoring_alerts | shared/schema.ts:2769 |
-| conversationInsights | conversation_insights | shared/schema.ts:2777 |
-| dwConversationProcessingLog | dw_conversation_processing_log | shared/schema.ts:2818 |
-| dwInsights | dw_insights | shared/schema.ts:3012 |
-| dwJournalEntries | dw_journal_entries | shared/schema.ts:3044 |
-| moodInsights | mood_insights | shared/schema.ts:3064 |
-| dailyBriefs | daily_briefs | shared/schema.ts:3140 |
-| dailyBriefTaps | daily_brief_taps | shared/schema.ts:3176 |
-| dailyBriefPreferences | daily_brief_preferences | shared/schema.ts:3202 |
-| dwFollowups | dw_followups | shared/schema.ts:3227 |
-| elevationChecks | elevation_checks | shared/schema.ts:3269 |
-| elevationPlans | elevation_plans | shared/schema.ts:3307 |
-| elevationPlanDays | elevation_plan_days | shared/schema.ts:3343 |
-| elevationPlanActions | elevation_plan_actions | shared/schema.ts:3366 |
-| reminders | reminders | shared/schema.ts:3413 |
-| userLearningProfile | user_learning_profile | shared/schema.ts:3453 |
-| weeklyPlanReviews | weekly_plan_reviews | shared/schema.ts:3501 |
-| accountabilityPartners | accountability_partners | shared/schema.ts:3553 |
-| notifications | notifications | shared/schema.ts:3605 |
-| eveningCheckIns | evening_check_ins | shared/schema.ts:3630 |
-| pushSubscriptions | push_subscriptions | shared/schema.ts:3650 |
-| healthMetrics | health_metrics | shared/schema.ts:3677 |
-| lifeSystemPillars | life_system_pillars | shared/schema.ts:3700 |
-| lifeSystemProjects | life_system_projects | shared/schema.ts:3728 |
-| lifeSystemDocuments | life_system_documents | shared/schema.ts:3759 |
-| triggerEvents | trigger_events | shared/schema.ts:3778 |
-| dwRolePicks | dw_role_picks | shared/schema.ts:3816 |
-| financialAccounts | financial_accounts | shared/schema.ts:3867 |
-| transactions | transactions | shared/schema.ts:3892 |
-| budgets | budgets | shared/schema.ts:3931 |
-| investmentHoldings | investment_holdings | shared/schema.ts:3950 |
-| netWorthSnapshots | net_worth_snapshots | shared/schema.ts:3977 |
-| plaidItems | plaid_items | shared/schema.ts:3997 |
-| savingsGoals | savings_goals | shared/schema.ts:4032 |
-| savingsGoalRules | savings_goal_rules | shared/schema.ts:4064 |
-| meditationLibrary | meditation_library | shared/schema.ts:4104 |
-| meditationSessions | meditation_sessions | shared/schema.ts:4126 |
-| prayerEntries | prayer_entries | shared/schema.ts:4146 |
-| screenTimeUsage | screen_time_usage | shared/schema.ts:4177 |
-| wearableSyncJobs | wearable_sync_jobs | shared/schema.ts:4197 |
-| importedConversations | imported_conversations | shared/schema.ts:4221 |
-| learningThreads | learning_threads | shared/schema.ts:4456 |
-| roleMaps | role_maps | shared/schema.ts:4512 |
-| roleMapInterviews | role_map_interviews | shared/schema.ts:4548 |
-| communityProfiles | community_profiles | shared/schema.ts:4580 |
-| communityBoards | community_boards | shared/schema.ts:4605 |
-| communityPosts | community_posts | shared/schema.ts:4620 |
-| communityReplies | community_replies | shared/schema.ts:4647 |
-| communityReactions | community_reactions | shared/schema.ts:4663 |
-| communityReports | community_reports | shared/schema.ts:4682 |
-| communityBlocks | community_blocks | shared/schema.ts:4696 |
-| groupChallenges | group_challenges | shared/schema.ts:4720 |
-| groupChallengeParticipants | group_challenge_participants | shared/schema.ts:4746 |
-| groupChallengeCheckins | group_challenge_checkins | shared/schema.ts:4763 |
-| growthSnapshots | growth_snapshots | shared/schema.ts:4786 |
-| todayCheckins | today_checkins | shared/schema.ts:4829 |
-| tourProgress | tour_progress | shared/schema.ts:4857 |
-| whatsNewSeen | whats_new_seen | shared/schema.ts:4878 |
-| returnEvents | return_events | shared/schema.ts:4905 |
-| energyPractices | energy_practices | shared/schema.ts:4920 |
-| pillarCheckins | pillar_checkins | shared/schema.ts:4952 |
-| transformationJourneys | transformation_journeys | shared/schema.ts:4980 |
-| lifeOsProfiles | life_os_profiles | shared/schema.ts:4994 |
-| adaptiveTransitionPreferences | adaptive_transition_preferences | shared/schema.ts:5006 |
-| adaptiveTransitionRecords | adaptive_transition_records | shared/schema.ts:5012 |
-| dwJourneys | dw_journeys | shared/schema.ts:5025 |
-| dwExecutionPreferences | dw_execution_preferences | shared/schema.ts:5033 |
-| dwExecutionAssignments | dw_execution_assignments | shared/schema.ts:5041 |
-| dwExecutionEvents | dw_execution_events | shared/schema.ts:5064 |
-| dwKnowledgeCredentials | dw_knowledge_credentials | shared/schema.ts:5075 |
-| dwKnowledgeSources | dw_knowledge_sources | shared/schema.ts:5082 |
-| dwKnowledgeVersions | dw_knowledge_versions | shared/schema.ts:5102 |
-| dwKnowledgeLinks | dw_knowledge_links | shared/schema.ts:5109 |
-| dwWorkerChecks | dw_worker_checks | shared/schema.ts:5118 |
-| dwRecoveryCycles | dw_recovery_cycles | shared/schema.ts:5128 |
-| dwSupportPreferences | dw_support_preferences | shared/schema.ts:5136 |
-| togetherSessions | dw_together_sessions | shared/schema.ts:5143 |
+| dailyCheckins | daily_checkins | shared/schema.ts:1978 |
+| activityCompletions | activity_completions | shared/schema.ts:1989 |
+| trackerSettings | tracker_settings | shared/schema.ts:2016 |
+| wearableDevices | wearable_devices | shared/schema.ts:2044 |
+| wearableData | wearable_data | shared/schema.ts:2069 |
+| astrologyPredictions | astrology_predictions | shared/schema.ts:2107 |
+| dimensionBlueprints | dimension_blueprints | shared/schema.ts:2146 |
+| resetProtocol | reset_protocol | shared/schema.ts:2164 |
+| userPatterns | user_patterns | shared/schema.ts:2182 |
+| trackingLogs | tracking_logs | shared/schema.ts:2202 |
+| mealLogs | meal_logs | shared/schema.ts:2220 |
+| waterLogs | water_logs | shared/schema.ts:2244 |
+| lifeDimensionAssessments | life_dimension_assessments | shared/schema.ts:2262 |
+| dimensionSystems | dimension_systems | shared/schema.ts:2278 |
+| wellnessPreferences | wellness_preferences | shared/schema.ts:2306 |
+| userValuesRules | user_values_rules | shared/schema.ts:2340 |
+| featureSettings | feature_settings | shared/schema.ts:2373 |
+| householdCleaningTasks | household_cleaning_tasks | shared/schema.ts:2398 |
+| householdLaundrySchedule | household_laundry_schedule | shared/schema.ts:2423 |
+| aiFeatureUsage | ai_feature_usage | shared/schema.ts:2447 |
+| aiSuggestions | ai_suggestions | shared/schema.ts:2468 |
+| universalPlans | universal_plans | shared/schema.ts:2487 |
+| completionStatus | completion_status | shared/schema.ts:2513 |
+| achievements | achievements | shared/schema.ts:2530 |
+| streaks | streaks | shared/schema.ts:2554 |
+| taskAccountability | task_accountability | shared/schema.ts:2573 |
+| accountabilityStats | accountability_stats | shared/schema.ts:2607 |
+| notificationPreferences | notification_preferences | shared/schema.ts:2640 |
+| operatingCyclePreferences | operating_cycle_preferences | shared/schema.ts:2689 |
+| operatingCycleNoticeLedger | operating_cycle_notice_ledger | shared/schema.ts:2700 |
+| vapidKeys | vapid_keys | shared/schema.ts:2736 |
+| reminderLedger | reminder_ledger | shared/schema.ts:2750 |
+| schedulerLeases | scheduler_leases | shared/schema.ts:2767 |
+| monitoringAlerts | monitoring_alerts | shared/schema.ts:2780 |
+| conversationInsights | conversation_insights | shared/schema.ts:2788 |
+| dwConversationProcessingLog | dw_conversation_processing_log | shared/schema.ts:2829 |
+| dwInsights | dw_insights | shared/schema.ts:3023 |
+| dwJournalEntries | dw_journal_entries | shared/schema.ts:3055 |
+| moodInsights | mood_insights | shared/schema.ts:3075 |
+| dailyBriefs | daily_briefs | shared/schema.ts:3151 |
+| dailyBriefTaps | daily_brief_taps | shared/schema.ts:3187 |
+| dailyBriefPreferences | daily_brief_preferences | shared/schema.ts:3213 |
+| dwFollowups | dw_followups | shared/schema.ts:3238 |
+| elevationChecks | elevation_checks | shared/schema.ts:3280 |
+| elevationPlans | elevation_plans | shared/schema.ts:3318 |
+| elevationPlanDays | elevation_plan_days | shared/schema.ts:3354 |
+| elevationPlanActions | elevation_plan_actions | shared/schema.ts:3377 |
+| reminders | reminders | shared/schema.ts:3424 |
+| userLearningProfile | user_learning_profile | shared/schema.ts:3464 |
+| weeklyPlanReviews | weekly_plan_reviews | shared/schema.ts:3512 |
+| accountabilityPartners | accountability_partners | shared/schema.ts:3564 |
+| notifications | notifications | shared/schema.ts:3616 |
+| eveningCheckIns | evening_check_ins | shared/schema.ts:3641 |
+| pushSubscriptions | push_subscriptions | shared/schema.ts:3661 |
+| healthMetrics | health_metrics | shared/schema.ts:3688 |
+| lifeSystemPillars | life_system_pillars | shared/schema.ts:3711 |
+| lifeSystemProjects | life_system_projects | shared/schema.ts:3739 |
+| lifeSystemDocuments | life_system_documents | shared/schema.ts:3770 |
+| triggerEvents | trigger_events | shared/schema.ts:3789 |
+| dwRolePicks | dw_role_picks | shared/schema.ts:3827 |
+| financialAccounts | financial_accounts | shared/schema.ts:3878 |
+| transactions | transactions | shared/schema.ts:3903 |
+| budgets | budgets | shared/schema.ts:3942 |
+| investmentHoldings | investment_holdings | shared/schema.ts:3961 |
+| netWorthSnapshots | net_worth_snapshots | shared/schema.ts:3988 |
+| plaidItems | plaid_items | shared/schema.ts:4008 |
+| savingsGoals | savings_goals | shared/schema.ts:4043 |
+| savingsGoalRules | savings_goal_rules | shared/schema.ts:4075 |
+| meditationLibrary | meditation_library | shared/schema.ts:4115 |
+| meditationSessions | meditation_sessions | shared/schema.ts:4137 |
+| prayerEntries | prayer_entries | shared/schema.ts:4157 |
+| screenTimeUsage | screen_time_usage | shared/schema.ts:4188 |
+| wearableSyncJobs | wearable_sync_jobs | shared/schema.ts:4208 |
+| importedConversations | imported_conversations | shared/schema.ts:4232 |
+| learningThreads | learning_threads | shared/schema.ts:4467 |
+| roleMaps | role_maps | shared/schema.ts:4523 |
+| roleMapInterviews | role_map_interviews | shared/schema.ts:4559 |
+| communityProfiles | community_profiles | shared/schema.ts:4591 |
+| communityBoards | community_boards | shared/schema.ts:4616 |
+| communityPosts | community_posts | shared/schema.ts:4631 |
+| communityReplies | community_replies | shared/schema.ts:4658 |
+| communityReactions | community_reactions | shared/schema.ts:4674 |
+| communityReports | community_reports | shared/schema.ts:4693 |
+| communityBlocks | community_blocks | shared/schema.ts:4707 |
+| groupChallenges | group_challenges | shared/schema.ts:4731 |
+| groupChallengeParticipants | group_challenge_participants | shared/schema.ts:4757 |
+| groupChallengeCheckins | group_challenge_checkins | shared/schema.ts:4774 |
+| growthSnapshots | growth_snapshots | shared/schema.ts:4797 |
+| todayCheckins | today_checkins | shared/schema.ts:4840 |
+| tourProgress | tour_progress | shared/schema.ts:4868 |
+| whatsNewSeen | whats_new_seen | shared/schema.ts:4889 |
+| returnEvents | return_events | shared/schema.ts:4916 |
+| energyPractices | energy_practices | shared/schema.ts:4931 |
+| pillarCheckins | pillar_checkins | shared/schema.ts:4963 |
+| transformationJourneys | transformation_journeys | shared/schema.ts:4991 |
+| lifeOsProfiles | life_os_profiles | shared/schema.ts:5005 |
+| adaptiveTransitionPreferences | adaptive_transition_preferences | shared/schema.ts:5017 |
+| adaptiveTransitionRecords | adaptive_transition_records | shared/schema.ts:5023 |
+| dwJourneys | dw_journeys | shared/schema.ts:5036 |
+| dwExecutionPreferences | dw_execution_preferences | shared/schema.ts:5044 |
+| dwExecutionAssignments | dw_execution_assignments | shared/schema.ts:5052 |
+| dwExecutionEvents | dw_execution_events | shared/schema.ts:5075 |
+| dwKnowledgeCredentials | dw_knowledge_credentials | shared/schema.ts:5086 |
+| dwKnowledgeSources | dw_knowledge_sources | shared/schema.ts:5093 |
+| dwKnowledgeVersions | dw_knowledge_versions | shared/schema.ts:5113 |
+| dwKnowledgeLinks | dw_knowledge_links | shared/schema.ts:5120 |
+| dwWorkerChecks | dw_worker_checks | shared/schema.ts:5129 |
+| dwRecoveryCycles | dw_recovery_cycles | shared/schema.ts:5139 |
+| dwSupportPreferences | dw_support_preferences | shared/schema.ts:5147 |
+| togetherSessions | dw_together_sessions | shared/schema.ts:5154 |
+| guidedCalendarReports | dw_guided_calendar_reports | shared/schema.ts:5164 |
 
 ## Literal feature-flag defaults (not effective runtime values)
 | Flag | Literal | Source |

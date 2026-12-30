@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { GuidedWorkout } from "@/components/guided-workout";
 import { KnowledgeCenter } from "@/components/knowledge-center";
 import { SupportPreferences } from "@/components/recovery-center";
@@ -222,12 +223,13 @@ function PlanSkeleton() {
 }
 
 export default function MyPlanPage() {
+  const ownerId = useAuth().user?.id;
   usePageMeta("My Plan", "Your unified weekly system.");
   const [, setLocation] = useLocation();
   const view=new URLSearchParams(useSearch()).get("view");
   const focused=view==="movement"||view==="assignments"||view==="learning"||view==="agenda"||view==="routines"||view==="knowledge"||view==="health"||view==="support";
   const [bodyScanOpen, setBodyScanOpen] = useState(false);
-  const [bodyScanDone, setBodyScanDone] = useState(hasCompletedBodyScan());
+  const [bodyScanDone, setBodyScanDone] = useState(hasCompletedBodyScan(ownerId));
 
   const [weekly,setWeekly]=useState(false);
   const { data: plan, isLoading, refetch, isFetching } = useQuery<any>({
@@ -473,7 +475,7 @@ export default function MyPlanPage() {
         )}
       </ScrollArea>
 
-      <BodyScanDialog
+      <BodyScanDialog ownerId={ownerId}
         open={bodyScanOpen}
         onClose={() => setBodyScanOpen(false)}
         onComplete={handleBodyScanComplete}

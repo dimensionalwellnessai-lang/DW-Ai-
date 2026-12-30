@@ -74,9 +74,9 @@ function mapSoftOnboardingMood(mood: SoftOnboardingMood): EnergyLevel {
   }
 }
 
-export function getCurrentEnergyContext(): EnergyContext {
+export function getCurrentEnergyContext(ownerId?: string): EnergyContext {
   const guestData = getGuestData();
-  const bodyProfile = getBodyProfile();
+  const bodyProfile = getBodyProfile(ownerId);
   const softMood = getSoftOnboardingMood();
   
   let energy: EnergyLevel = "medium";
@@ -114,8 +114,8 @@ export function getCurrentEnergyContext(): EnergyContext {
   };
 }
 
-export function getEnergyContextForAPI(): Record<string, unknown> {
-  const ctx = getCurrentEnergyContext();
+export function getEnergyContextForAPI(ownerId?: string): Record<string, unknown> {
+  const ctx = getCurrentEnergyContext(ownerId);
   return {
     currentEnergy: ctx.energy,
     currentMood: ctx.mood,

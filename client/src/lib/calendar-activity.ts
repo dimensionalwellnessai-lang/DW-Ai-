@@ -11,6 +11,10 @@ const activitySections: Record<string, string> = {
   meal: "/meal-prep",
   routine: "/routines",
   meditation: "/spiritual",
+  wake_up: "/systems/wake-up",
+  wind_down: "/systems/wind-down",
+  meal_prep: "/meal-prep",
+  learning: "/guidance",
 };
 
 export function calendarActivityHref(event: ActivityLink): string | undefined {

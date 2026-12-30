@@ -9,7 +9,7 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
-import { getQueryFn, apiRequest } from "@/lib/queryClient";
+import { apiRequest } from "@/lib/queryClient";
 import { coachingModeEnum, type CoachingMode } from "@shared/schema";
 
 export { type CoachingMode };
@@ -57,8 +57,8 @@ export function useCoachMode() {
 
   // Auth path — fetch from server
   const { data: serverData } = useQuery<{ coachingMode: CoachingMode } | null>({
-    queryKey: QUERY_KEY,
-    queryFn: getQueryFn({ on401: "returnNull" }),
+    queryKey: [...QUERY_KEY, user?.id],
+    queryFn: async () => (await apiRequest("GET", "/api/coach-mode")).json(),
     enabled: isAuthenticated,
     staleTime: 5 * 60 * 1000,
   });
@@ -72,28 +72,28 @@ export function useCoachMode() {
 
   // Auth mutation
   const mutation = useMutation({
-    mutationFn: async (mode: CoachingMode) => {
-      if (isAuthenticated) {
-        await apiRequest("PATCH", "/api/coach-mode", { coachingMode: mode });
-        return mode;
+    networkMode: "always",
+    mutationFn: async ({ mode, owner }: { mode: CoachingMode; owner?: string }) => {
+      if (owner) {
+        await apiRequest("PATCH", "/api/coach-mode", { coachingMode: mode, expectedOwner: owner });
       } else {
         setGuestCoachMode(mode);
-        return mode;
       }
+      return mode;
     },
-    onSuccess: (mode) => {
-      if (isAuthenticated) {
-        queryClient.setQueryData(QUERY_KEY, { coachingMode: mode });
+    onSuccess: (mode, { owner }) => {
+      if (owner && queryClient.getQueryData<{ user?: { id?: string } }>(["/api/auth/me"])?.user?.id === owner) {
+        queryClient.setQueryData([...QUERY_KEY, owner], { coachingMode: mode });
       }
     },
   });
 
   return {
     coachMode,
-    setCoachMode: mutation.mutate,
+    setCoachMode: (mode: CoachingMode) => mutation.mutate({ mode, owner: user?.id }),
     /** Promise-returning variant — useful when callers want to chain a save
      * indicator (e.g. `usePrefSync`) onto the mutation. */
-    setCoachModeAsync: mutation.mutateAsync,
+    setCoachModeAsync: (mode: CoachingMode) => mutation.mutateAsync({ mode, owner: user?.id }),
     isUpdating: mutation.isPending,
   };
 }

@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { TogetherButton } from "@/components/together";
 import { useState, useRef, useEffect } from "react";
 import { useLocation, useSearch } from "wouter";
@@ -1058,6 +1059,7 @@ function DbPlanMeals({ planId, onCook }: { planId: string; onCook: (meal: Meal) 
 }
 
 export default function MealPrepPage() {
+  const ownerId = useAuth().user?.id;
   usePageMeta("Nutrition", "Plan meals, track nutrition, and discover healthy recipes.");
   const [, setLocation] = useLocation();
   const searchParams = useSearch();
@@ -1097,7 +1099,7 @@ export default function MealPrepPage() {
     queryKey: ["/api/meal-plans"],
   });
   
-  const energyContext = getCurrentEnergyContext();
+  const energyContext = getCurrentEnergyContext(ownerId);
   const currentEnergy = energyContext?.energy || "medium";
   const nutritionAIPicks = NUTRITION_AI_PICKS[currentEnergy];
   
@@ -1169,8 +1171,8 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
       });
     },
   });
-  const bodyProfile = getBodyProfile();
-  const signals = getDimensionSignals();
+  const bodyProfile = getBodyProfile(ownerId);
+  const signals = getDimensionSignals(ownerId);
   const hasPreferences = prefs?.dietaryStyle != null;
   const isBudgetConscious = signals.costTier === "frugal" || signals.costTier === "moderate";
 

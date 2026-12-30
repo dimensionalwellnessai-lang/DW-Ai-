@@ -8,6 +8,7 @@ import {
   lastRouteStorageKey,
   ownerStorageKey,
   isSetupSurface,
+  getAuthReturnPath,
 } from "../lib/onboarding";
 
 describe("onboarding completion helpers", () => {
@@ -52,14 +53,15 @@ describe("onboarding completion helpers", () => {
   it("recognizes setup pages and does not match unrelated routes", () => {
     expect(isSetupSurface("/voice-onboarding?v=2")).toBe(true);
     expect(isSetupSurface("/account/delete")).toBe(true);
+    expect(isSetupSurface("/accountability/accept-invite/example-token")).toBe(true);
     expect(isSetupSurface("/command-center")).toBe(false);
     expect(isSetupSurface("/login-history")).toBe(false);
   });
 
-  it("opens the life headquarters for a new signed-in user, preserving returning and guest routes", () => {
-    expect(getHomeDestination(null, true)).toBe("/command-center");
-    expect(getHomeDestination("/my-plan?view=agenda", true)).toBe("/my-plan?view=agenda");
-    expect(getHomeDestination(null, false)).toBe("/talk");
+  it("starts each signed-in root launch on Home even after visiting an activity", () => {
+    localStorage.setItem(lastRouteStorageKey("owner-a"), "/workout");
+    expect(getHomeDestination(true)).toBe("/command-center");
+    expect(getHomeDestination(false)).toBe("/talk");
   });
 
   it("routes new users to onboarding v2 entry when flag is enabled", () => {
@@ -72,5 +74,21 @@ describe("onboarding completion helpers", () => {
     const version = getOnboardingRouteVersion(null, false);
     expect(version).toBe("v1");
     expect(getOnboardingRoute(version)).toBe("/voice-onboarding");
+  });
+});
+
+describe("authentication return paths", () => {
+  it("preserves an invite through sign-in and accepts older invite links", () => {
+    const invite = "/accountability/accept-invite/example-token";
+    expect(getAuthReturnPath(new URLSearchParams({ returnTo: invite }).toString())).toBe(invite);
+    expect(getAuthReturnPath(new URLSearchParams({ redirect: invite }).toString())).toBe(invite);
+    expect(getAuthReturnPath("returnTo=%2Fmy-life%3Fview%3Dreview")).toBe("/my-life?view=review");
+  });
+
+  it("rejects off-site destinations and unrelated legacy redirects", () => {
+    for (const returnTo of ["https://outside.example/", "//outside.example/", "/\\outside.example"]) {
+      expect(getAuthReturnPath(new URLSearchParams({ returnTo }).toString())).toBeNull();
+    }
+    expect(getAuthReturnPath("redirect=%2Fmy-life")).toBeNull();
   });
 });

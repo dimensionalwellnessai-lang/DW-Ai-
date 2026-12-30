@@ -1,3 +1,5 @@
+import { scheduleDeviceActivity } from "@/lib/calendar-records";
+import { useAuth } from "@/hooks/use-auth";
 import { useState, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -25,7 +27,6 @@ import {
 import { 
   getSavedRoutinesByType, 
   saveRoutine, 
-  saveCalendarEvent,
   type SavedRoutine 
 } from "@/lib/guest-storage";
 import { getCurrentEnergyContext, type EnergyLevel } from "@/lib/energy-context";
@@ -258,6 +259,7 @@ const getTagIcon = (tag: string) => {
 };
 
 export function RecoveryPage() {
+  const ownerId = useAuth().user?.id;
   usePageMeta("Recovery", "Rest, restore, and optimize your recovery between workouts.");
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -278,7 +280,7 @@ export function RecoveryPage() {
     setAlternativesOpen(true);
   };
   
-  const energyContext = getCurrentEnergyContext();
+  const energyContext = getCurrentEnergyContext(ownerId);
   const currentEnergy = energyContext?.energy || "medium";
 
   useEffect(() => {
@@ -323,7 +325,7 @@ export function RecoveryPage() {
     setCalendarConfirmOpen(true);
   };
 
-  const confirmAddToCalendar = () => {
+  const confirmAddToCalendar = async () => {
     if (!pendingCalendarItem) return;
     
     const today = new Date();
@@ -339,7 +341,8 @@ export function RecoveryPage() {
       ? [pendingCalendarItem.tag.toLowerCase(), "recovery"]
       : [(pendingCalendarItem as RecoveryItem).category, "recovery"];
     
-    saveCalendarEvent({
+    try {
+      await scheduleDeviceActivity({
       title: pendingCalendarItem.title,
       description,
       dimension: "physical",
@@ -354,7 +357,11 @@ export function RecoveryPage() {
       recurrenceEndDate: null,
       relatedFoundationIds: [],
       tags,
-    });
+      }, "recovery", "/recovery");
+    } catch {
+      toast({ title: "Calendar couldn’t confirm the save", description: "Try again when connected.", variant: "destructive" });
+      return;
+    }
     
     toast({
       title: "Added to calendar.",

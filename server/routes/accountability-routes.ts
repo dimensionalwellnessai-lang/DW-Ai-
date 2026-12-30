@@ -235,15 +235,16 @@ export function registerAccountabilityRoutes(app: Express): void {
   });
 
   // GET /api/accountability/partner/invite/:token
-  // Public-ish: look up an invite by token (used on the accept-invite page)
-  app.get("/api/accountability/partner/invite/:token", async (req, res) => {
+  // The recipient sees contact details only after signing in with the invited email.
+  app.get("/api/accountability/partner/invite/:token", requireAuth, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     try {
       const { token } = req.params;
       if (!token || token.length !== 64 || !/^[0-9a-f]+$/.test(token)) {
         return res.status(400).json({ error: "Invalid token." });
       }
-      const invite = await accountability.getInviteByToken(token);
-      if (!invite || invite.status !== "pending") {
+      const invite = await accountability.getInviteForRecipient(token, req.session.userId!);
+      if (!invite) {
         return res.status(404).json({ error: "Invite not found or already used." });
       }
       // Only expose safe fields to the client

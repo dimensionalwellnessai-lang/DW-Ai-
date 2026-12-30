@@ -21,6 +21,8 @@ export async function persistBirthData(data: BirthData, userId: string | null): 
   try {
     await apiRequest("POST", "/api/astrology/chart", data);
     void queryClient.invalidateQueries({ queryKey: ["/api/astrology/chart", userId] });
+    void queryClient.invalidateQueries({ queryKey: ["/api/cosmic/today", userId] });
+    void queryClient.invalidateQueries({ queryKey: ["/api/cosmic/personal", userId] });
   } catch (err) {
     // Device storage already has the data; a transient failure only affects
     // other devices. Surfacing is left to callers that need it.

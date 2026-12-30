@@ -93,7 +93,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { id: "wearable-manager", name: "Wearables & Screen Time", path: "/wearable-manager", icon: Activity, dimension: "body" },
       { id: "meal-prep", name: "Meal Prep", path: "/meal-prep", icon: Utensils, dimension: "body" },
       { id: "shopping-list", name: "Shopping List", path: "/shopping-list", icon: CheckSquare, dimension: "body" },
-      { id: "body-scan", name: "Body Scan", path: "/recovery", icon: RefreshCw, dimension: "body" },
+      { id: "body-scan", name: "Body Scan", path: "/body-scan", icon: RefreshCw, dimension: "body" },
     ],
   },
   {

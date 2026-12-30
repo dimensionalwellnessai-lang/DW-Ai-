@@ -8,15 +8,16 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sparkles, ArrowLeft, Loader2, Mail, TestTube, Eye, EyeOff } from "lucide-react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { getGuestData, clearGuestData, getGuestMessageCount } from "@/lib/guest-storage";
+import { getGuestMessageCount } from "@/lib/guest-storage";
 import { initializeDemoMode, DEMO_CREDENTIALS } from "@/lib/demo-mode";
 import { BRAND } from "@/config/brand";
 import { usePageMeta } from "@/hooks/use-page-meta";
+import { getAuthReturnPath } from "@/lib/onboarding";
 
 const TERMS_OF_USE = `
 Terms of Use & Disclaimer
@@ -66,14 +67,7 @@ By creating an account, you confirm that you have read, understood, and agree to
 export function LoginPage() {
   usePageMeta("Sign In", "Sign in to your DW.ai account to continue your wellness journey.");
   const [, setLocation] = useLocation();
-  const requestedReturnTo =
-    typeof window !== "undefined"
-      ? new URLSearchParams(window.location.search).get("returnTo")
-      : null;
-  const safeReturnTo =
-    requestedReturnTo?.startsWith("/") && !requestedReturnTo.startsWith("//")
-      ? requestedReturnTo
-      : null;
+  const safeReturnTo = getAuthReturnPath(useSearch());
   const { toast } = useToast();
   const [loginData, setLoginData] = useState({ email: "", password: "", rememberMe: false });
   const [registerData, setRegisterData] = useState({ email: "", password: "", confirmPassword: "" });
@@ -99,12 +93,11 @@ export function LoginPage() {
       }
       return res.json() as Promise<{ user: { onboardingCompleted: boolean } }>;
     },
-    onSuccess: async (data) => {
-      // Invalidate auth data so all components refetch the full user from /api/auth/me
-      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
       setShowDemoFallback(false);
       toast({ title: "Welcome back!" });
-      setLocation(safeReturnTo || "/");
+      setLocation(safeReturnTo ?? "/", { replace: !!safeReturnTo });
     },
     onError: (error: Error) => {
       if (import.meta.env.DEV) {
@@ -145,21 +138,16 @@ export function LoginPage() {
       }
       return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries();
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
       setShowDemoFallback(false);
-      const guestData = getGuestData();
-      const messageCount = guestData?.conversations.reduce((sum, conv) => sum + conv.messages.length, 0) || 0;
-      if (messageCount > 0) {
-        toast({ 
-          title: "Account created!", 
-          description: `Your ${messageCount} messages have been saved to your account.` 
-        });
-        clearGuestData();
-      } else {
-        toast({ title: "Account created successfully!" });
-      }
-      setLocation("/welcome");
+      toast({
+        title: "Account created!",
+        description: getGuestMessageCount() > 0
+          ? "Your guest messages are still saved on this device."
+          : undefined,
+      });
+      setLocation(safeReturnTo ?? "/welcome", { replace: !!safeReturnTo });
     },
     onError: (error: Error) => {
       if (import.meta.env.DEV) {
@@ -255,7 +243,7 @@ export function LoginPage() {
             <CardTitle className="text-2xl sm:text-3xl font-display">Welcome</CardTitle>
             <CardDescription className="font-body text-sm sm:text-base">
               {guestMessageCount > 0 
-                ? `Sign up to save your ${guestMessageCount} messages and sync across devices`
+                ? "Your guest messages stay on this device when you sign up."
                 : "Sign in to your account or create a new one"}
             </CardDescription>
           </CardHeader>

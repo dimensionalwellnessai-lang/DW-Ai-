@@ -23,7 +23,7 @@ function isProfileSetupComplete(): boolean {
 /**
  * Returns true when the user has completed onboarding (either the full wizard
  * or the guest quick-setup flow).  This is the single source of truth used by
- * routing guards, the avatar overlay, and last-route persistence.
+ * routing guards and the avatar overlay.
  */
 export const ownerStorageKey = (key: string, ownerId?: string | null) => ownerId ? `${key}:${ownerId}` : key;
 export const onboardingStorageKey = (ownerId?: string | null) =>
@@ -53,10 +53,9 @@ export function markOnboardingComplete(ownerId?: string | null): void {
   }
 }
 
-/** After first-run setup, account owners get their life headquarters.
- * Returning users retain their previous route; the guest chat stays available. */
-export function getHomeDestination(lastRoute: string | null, signedIn: boolean): string {
-  return lastRoute ?? (signedIn ? "/command-center" : "/talk");
+/** Root startup opens Home so owners can choose whether to resume saved work. */
+export function getHomeDestination(signedIn: boolean): string {
+  return signedIn ? "/command-center" : "/talk";
 }
 
 export type OnboardingRouteVersion = "v1" | "v2";
@@ -83,7 +82,7 @@ export function getOnboardingRoute(version: OnboardingRouteVersion): string {
  * Path prefixes for auth and onboarding flows.
  *
  * These are shared across:
- * - `App.tsx` – `PAGES_WITHOUT_BOTTOM_NAV` and `NON_RESTORABLE_PREFIXES`
+ * - `App.tsx` – main navigation and prompt visibility
  * - `dw-avatar-overlay.tsx` – pages where the avatar must not appear
  *
  * Keeping a single list prevents the lists from drifting independently.
@@ -92,6 +91,7 @@ export const AUTH_ONBOARDING_PAGES: readonly string[] = [
   "/welcome",
   "/login",
   "/reset-password",
+  "/accountability/accept-invite",
   "/onboarding",
   "/voice-onboarding",
   "/enhanced-onboarding",
@@ -106,4 +106,22 @@ export const AUTH_ONBOARDING_PAGES: readonly string[] = [
 
 export function isSetupSurface(location: string): boolean {
   return AUTH_ONBOARDING_PAGES.some(path => location === path || location.startsWith(path + "/") || location.startsWith(path + "?"));
+}
+
+
+export function getAuthReturnPath(search: string): string | null {
+  const params = new URLSearchParams(search);
+  const legacyInvite = params.get("redirect");
+  const path = params.get("returnTo") ??
+    (legacyInvite?.startsWith("/accountability/accept-invite/") ? legacyInvite : null);
+
+  if (!path?.startsWith("/") || path.startsWith("//")) return null;
+
+  const base = "https://dwai.example";
+  try {
+    const url = new URL(path, base);
+    return url.origin === base ? url.pathname + url.search + url.hash : null;
+  } catch {
+    return null;
+  }
 }

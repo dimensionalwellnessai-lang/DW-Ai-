@@ -10,7 +10,7 @@ import { useState } from "react";
 import { CheckCircle, Edit2, ClipboardCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DWCardContainer } from "./DWCardContainer";
-import { useDailyCheckin } from "@/hooks/use-daily-checkin";
+import { useDailyCheckin, type DailyCheckinData } from "@/hooks/use-daily-checkin";
 import { useLearningProfile } from "@/hooks/use-learning-profile";
 import { DAILY_CHECKIN_MOOD_OPTIONS, DAILY_CHECKIN_CONSTRAINT_OPTIONS } from "@/lib/daily-checkin-constants";
 import { trackEvent, EVENTS } from "@/lib/analytics";
@@ -20,13 +20,14 @@ import { trackEvent, EVENTS } from "@/lib/analytics";
 interface CheckinFormProps {
   onSubmit: (moodScore: number, constraintType: string, constraintNote?: string) => void;
   isSubmitting: boolean;
+  initialCheckin: Pick<DailyCheckinData, "moodScore" | "constraintType" | "constraintNote"> | null;
 }
 
-function CheckinForm({ onSubmit, isSubmitting }: CheckinFormProps) {
-  const [moodScore, setMoodScore] = useState<number | null>(null);
-  const [constraintType, setConstraintType] = useState("");
-  const [constraintNote, setConstraintNote] = useState("");
-  const [step, setStep] = useState<1 | 2>(1);
+function CheckinForm({ onSubmit, isSubmitting, initialCheckin }: CheckinFormProps) {
+  const [moodScore, setMoodScore] = useState<number | null>(initialCheckin?.moodScore ?? null);
+  const [constraintType, setConstraintType] = useState(initialCheckin?.constraintType ?? "");
+  const [constraintNote, setConstraintNote] = useState(initialCheckin?.constraintNote ?? "");
+  const [step, setStep] = useState<1 | 2>(initialCheckin ? 2 : 1);
 
   function handleMoodSelect(score: number) {
     setMoodScore(score);
@@ -35,7 +36,7 @@ function CheckinForm({ onSubmit, isSubmitting }: CheckinFormProps) {
 
   function handleSubmit() {
     if (!moodScore || !constraintType) return;
-    onSubmit(moodScore, constraintType, constraintNote || undefined);
+    onSubmit(moodScore, constraintType, constraintType === "Other" ? constraintNote || undefined : undefined);
   }
 
   if (step === 1) {
@@ -114,14 +115,18 @@ function CheckinForm({ onSubmit, isSubmitting }: CheckinFormProps) {
 // ── Main card ─────────────────────────────────────────────────────────────────
 
 export function DailyCheckinCard() {
-  const { todayCheckin, isLoading, submitCheckin, isSubmitting, today } = useDailyCheckin();
+  const { todayCheckin, isLoading, submitCheckin, isSubmitting, submissionFailed, today } = useDailyCheckin();
   const { sendLearningEvent } = useLearningProfile();
   const [editMode, setEditMode] = useState(false);
 
   if (isLoading) return null;
 
   async function handleSubmit(moodScore: number, constraintType: string, constraintNote?: string) {
-    await submitCheckin({ date: today, moodScore, constraintType, constraintNote });
+    try {
+      await submitCheckin({ date: today, moodScore, constraintType, constraintNote });
+    } catch {
+      return;
+    }
     trackEvent(EVENTS.CHECKIN_SUBMITTED, { moodScore, constraintType });
     // Fire-and-forget: update learning profile from this check-in
     void sendLearningEvent("checkin", { constraintType, moodScore });
@@ -153,8 +158,9 @@ export function DailyCheckinCard() {
         )}
       </div>
 
+      {submissionFailed && <p role="alert" className="text-sm text-destructive">Check-in could not be saved. Try again.</p>}
       {showForm ? (
-        <CheckinForm onSubmit={handleSubmit} isSubmitting={isSubmitting} />
+        <CheckinForm onSubmit={handleSubmit} isSubmitting={isSubmitting} initialCheckin={todayCheckin} />
       ) : (
         <div className="flex items-center gap-2 text-sm text-foreground/80">
           <CheckCircle className="h-4 w-4 text-green-500 shrink-0" />

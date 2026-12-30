@@ -6,7 +6,8 @@ let mockLocation = "/command-center";
 let mockHabits: any[] = [];
 let mockOnboardingProfile: { profile?: { suggestedStructure?: Array<{ id?: string; status?: string }> } | null } | undefined;
 
-vi.mock("wouter", () => ({
+vi.mock("wouter", async importOriginal => ({
+  ...await importOriginal<typeof import("wouter")>(),
   useLocation: () => [mockLocation, vi.fn()],
 }));
 
@@ -74,7 +75,8 @@ describe("BottomNav", () => {
     expect(screen.getByText("Explore")).toBeTruthy();
     expect(screen.getByText("Calendar")).toBeTruthy();
     expect(screen.getByText("My Life")).toBeTruthy();
-    expect(screen.getAllByRole("button").map(b => b.textContent)).toEqual(["Calendar", "My Life", "Home", "DW", "Explore"]);
+    expect(screen.getAllByRole("link").map(link => link.textContent)).toEqual(["Calendar", "My Life", "Home", "DW", "Explore"]);
+    expect(screen.getByRole("link", { name: "Talk to D W" }).getAttribute("href")).toBe("/talk");
   });
 
   it("does not mark Home active on the root redirect route", () => {

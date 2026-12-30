@@ -72,4 +72,7 @@ const out=[
 "","See [comprehensive product audit](DWAI-comprehensive-product-audit.md) for the independent product comparison, evidence and release decisions."
 ].join("\n");
 fs.writeFileSync("docs/product/DWAI-surface-inventory.md",out+"\n");
+fs.writeFileSync("client/src/routes/router-contract.json", JSON.stringify(
+ router.map(({ path, sur }) => ({ path, surface: sur })), null, 2
+)+"\n");
 console.log(router.length+" routes, "+reg.length+" registry entries, "+pages.length+" pages, "+api.length+" API candidates, "+schemas.length+" direct tables, "+duplicate.length+" repeated groups");

@@ -7,6 +7,7 @@ import { CosmicHomeShortcut } from "./components/CosmicHomeShortcut";
 import { HomeRail } from "./components/HomeRail";
 import { useSupportExperience } from "@/hooks/use-support-experience";
 import { LifeShortcuts } from "./components/LifeShortcuts";
+import { HomeSearch } from "./components/HomeSearch";
 import { useState, useRef, useEffect, useCallback, useMemo, type ReactNode } from "react";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -691,46 +692,24 @@ export default function HomeCommandCenter() {
 
   const showSetupPriority = !suppressPrompts && (showOnboardingCard || showFinishSetupCard);
   const priorityCard = renderPriorityCard();
-  if (summary.isLoading) {
-    return (
-      <div className="flex flex-col h-full bg-background">
-        <header className="flex items-center px-4 shrink-0" style={{ height: 68 }}>
-          <button
-            type="button"
-            onClick={() => setMenuOpen(true)}
-            className="p-2 -ml-2 rounded-lg text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Open menu"
-            data-testid="btn-menu"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <div className="flex-1 text-center pr-7">
-            <p className="text-base font-semibold text-foreground font-display" data-testid="text-greeting">
-              {getGreeting()}
-            </p>
-          </div>
-        </header>
-        <div className="flex-1 flex items-center justify-center">
-          <Skeleton className="h-24 w-full max-w-lg rounded-3xl mx-4" />
-        </div>
-        <HamburgerMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
-      </div>
-    );
-  }
-
   return (
-    <div className="flex flex-col h-full bg-background">
-      <header className="flex items-center px-4 shrink-0" style={{ height: 68 }}>
+    <div className="flex min-h-0 flex-1 flex-col bg-background">
+      <header className="grid min-h-[68px] shrink-0 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 px-3 py-2">
         <button
           type="button"
           onClick={() => setMenuOpen(true)}
-          className="p-2 -ml-2 rounded-lg text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label="Open menu"
           data-testid="btn-menu"
         >
-          <Menu className="h-5 w-5" />
+          <Menu className="h-5 w-5" aria-hidden="true" />
         </button>
-        <div className="flex-1 text-center pr-7">
+        <div className="min-w-0 text-center">
+          {!editingName && (
+            <time dateTime={todayDateKey()} className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              {new Date().toLocaleDateString(undefined, { weekday: "short", month: "long", day: "numeric" })}
+            </time>
+          )}
           {editingName ? (
             <div className="flex items-center justify-center gap-1.5">
               <Input
@@ -741,14 +720,15 @@ export default function HomeCommandCenter() {
                   if (e.key === "Enter") saveName();
                   if (e.key === "Escape") setEditingName(false);
                 }}
+                aria-label="Your preferred name"
                 placeholder="Your preferred name"
-                className="h-7 text-sm text-center w-36 px-2"
+                className="h-10 min-w-0 text-sm text-center px-2"
                 data-testid="input-preferred-name"
               />
               <button
                 onClick={saveName}
                 disabled={updateNameMutation.isPending}
-                className="p-1 rounded text-green-500 hover:text-green-600 transition-colors"
+                className="min-h-10 shrink-0 rounded px-1.5 text-green-500 hover:text-green-600 transition-colors"
                 aria-label="Save name"
                 data-testid="btn-save-name"
               >
@@ -756,7 +736,7 @@ export default function HomeCommandCenter() {
               </button>
               <button
                 onClick={() => setEditingName(false)}
-                className="p-1 rounded text-muted-foreground hover:text-foreground transition-colors"
+                className="min-h-10 shrink-0 rounded px-1.5 text-muted-foreground hover:text-foreground transition-colors"
                 aria-label="Cancel"
                 data-testid="btn-cancel-name"
               >
@@ -765,12 +745,12 @@ export default function HomeCommandCenter() {
             </div>
           ) : (
             <div className="flex items-center justify-center gap-1">
-              <p className="text-base font-semibold text-foreground font-display" data-testid="text-greeting">
+              <h1 className="text-lg font-semibold text-foreground font-display" data-testid="text-greeting">
                 {getGreeting()}{firstName ? `, ${firstName}` : ""}
-              </p>
+              </h1>
               <button
                 onClick={startEditingName}
-                className="p-0.5 rounded text-muted-foreground/50 hover:text-muted-foreground transition-colors"
+                className="flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-muted-foreground transition-colors"
                 aria-label="Edit preferred name"
                 data-testid="btn-edit-name"
               >
@@ -778,18 +758,24 @@ export default function HomeCommandCenter() {
               </button>
             </div>
           )}
-          <p className="text-xs text-muted-foreground/70 italic leading-tight mt-0.5" data-testid="text-affirmation">
+          {!summary.isLoading && <p className="text-xs text-muted-foreground italic leading-tight mt-0.5" data-testid="text-affirmation">
             {getDynamicAffirmation(summary.energyLevel, summary.moodLevel)}
-          </p>
+          </p>}
           {directionLine && (
             <p className="text-xs text-muted-foreground italic leading-tight mt-1" data-testid="text-direction-line">
               {directionLine}
             </p>
           )}
         </div>
+        <HomeSearch />
       </header>
-
-      <div className="flex-1 overflow-y-auto">
+      {summary.isLoading ? (
+        <div role="status" className="flex min-h-0 flex-1 items-center justify-center px-4">
+          <span className="sr-only">Loading your Home plan</span>
+          <Skeleton className="h-24 w-full max-w-lg rounded-3xl" />
+        </div>
+      ) : (
+      <div className="min-h-0 flex-1 overflow-y-auto" data-testid="home-scroll-region">
         <div className="w-full max-w-lg mx-auto px-4 pb-8 pt-3 space-y-4">
           <div className="rounded-[2rem] dark:bg-[radial-gradient(ellipse_at_center,hsl(var(--primary)/0.10),transparent_72%)]">
             <CommandCenterOrbit />
@@ -878,6 +864,7 @@ export default function HomeCommandCenter() {
         </div>
       </div>
 
+      )}
       <HamburgerMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
       <TriggerProtocolSheet open={triggerOpen} onOpenChange={setTriggerOpen} />
       <JournalPromptSheet

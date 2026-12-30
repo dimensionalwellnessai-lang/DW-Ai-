@@ -218,12 +218,17 @@ try{
  console.log("PASS 4: private continuation note, explicit preparation and rest, unchanged calendar, owner-selected recovery cue");
  phase="4b reschedule, resume and record one calendar outcome";
  const calendarTitle="Synthetic guided calendar activity";
- const event=await api(p,"/api/calendar","POST",{
-   title:calendarTitle,description:"Supported mini squat · 1 × 6\nhttps://www.youtube.com/watch?v=Ubh9yjgBR8s",
-   startTime:start,endTime:end,allDay:false,
- });
- await p.goto(origin.origin+"/daily-schedule?selected="+encodeURIComponent(event.id));
- await p.getByRole("dialog").getByRole("button",{name:"Do this with DW"}).click();
+ await p.goto(origin.origin+"/calendar");
+ await p.getByRole("button",{name:"Add event",exact:true}).click();
+ const composer=p.getByRole("dialog",{name:"Add event"});
+ await composer.getByLabel("Title",{exact:true}).fill(calendarTitle);
+ await composer.getByLabel("Activity type").selectOption("workout");
+ await composer.getByLabel("Notes and steps for DW").fill("Supported mini squat · 1 × 6\nhttps://www.youtube.com/watch?v=Ubh9yjgBR8s");
+ await composer.getByRole("button",{name:"Save event",exact:true}).click();
+ await composer.waitFor({state:"hidden"});
+ const event=(await api(p,"/api/calendar")).find(record=>record.title===calendarTitle);
+ assert.ok(event?.id,"Calendar Plus must persist an owned record");
+ await p.getByTestId("event-card-"+event.id).getByRole("button",{name:"Do this with DW"}).click();
  await dialog.getByRole("button",{name:"Prepare requested activity"}).click();
  await dialog.getByRole("button",{name:"Replace saved session and start"}).click();
  await dialog.getByRole("button",{name:"Done with this step"}).click();
@@ -231,10 +236,18 @@ try{
  await dialog.getByRole("button",{name:"Continue later",exact:true}).click();
  await dialog.waitFor({state:"hidden"});
  const savedIndex=(await api(p,"/api/life-os/together")).session.index;
- await api(p,"/api/calendar/"+encodeURIComponent(event.id),"PATCH",{
-   startTime:new Date(Date.parse(start)+300_000).toISOString(),endTime:new Date(Date.parse(end)+300_000).toISOString(),
- });
- await hq(p);
+ await p.goto(origin.origin+"/daily-schedule?selected="+encodeURIComponent(event.id));
+ const details=p.getByRole("dialog",{name:"Event Details"});
+ await details.getByRole("button",{name:"Edit event",exact:true}).click();
+ const edit=p.getByRole("dialog",{name:"Edit event"});
+ await edit.getByLabel("Start time",{exact:true}).fill("10:30");
+ await edit.getByLabel("End time",{exact:true}).fill("11:30");
+ await edit.getByRole("button",{name:"Save event",exact:true}).click();
+ await edit.waitFor({state:"hidden"});
+ assert.equal((await api(p,"/api/calendar")).filter(record=>record.id===event.id).length,1);
+ assert.notEqual((await api(p,"/api/calendar")).find(record=>record.id===event.id).startTime,event.startTime);
+ await p.goto(origin.origin+"/");
+ await p.waitForURL(/command-center/);
  await p.getByRole("button",{name:"Resume with DW",exact:true}).click();
  await visible(dialog.getByText(new RegExp("Step "+(savedIndex+1)+" of ")));
  await dialog.getByRole("button",{name:"I made partial progress"}).click();
@@ -258,7 +271,41 @@ try{
  const report=p.getByTestId("guided-calendar-week").getByRole("listitem").filter({hasText:calendarTitle});
  await visible(report.getByText(/Reported complete/));
  assert.equal(await report.count(),1);
- console.log("PASS 4b: rescheduled one-off, resumed the saved step, explicit partial and completed outcomes appear once in Review");
+ console.log("PASS 4b: Month Plus persisted an exact event, Day edit kept identity, cold Home resumed the saved step, one result in Review");
+ phase="4c explicit device-calendar import";
+ const oldTitle="Synthetic unclaimed device event";
+ await p.evaluate(({title,start,end})=>{
+   const guest=JSON.parse(localStorage.getItem("dw_guest_data") || "{}");
+   guest.calendarEvents=[{id:"fixture-calendar-guest",title,description:"Fictional device event",startTime:Date.parse(start),endTime:Date.parse(end),isAllDay:false,recurring:false,reminders:[],tags:[],relatedFoundationIds:[]}];
+   localStorage.setItem("dw_guest_data",JSON.stringify(guest));
+ },{title:oldTitle,start,end});
+ await p.goto(origin.origin+"/calendar/manage");
+ await visible(p.getByRole("button",{name:"Review device event import"}));
+ assert.equal(await p.getByText(oldTitle,{exact:true}).count(),0,"Unclaimed device event must stay out of the signed-in calendar");
+ await p.getByRole("button",{name:"Review device event import"}).click();
+ const importDialog=p.getByRole("dialog",{name:"Import events from this device?"});
+ await visible(importDialog.getByText(new RegExp(oldTitle)));
+ await importDialog.getByRole("button",{name:"Import my device events"}).click();
+ await visible(p.getByText("1 device events saved to this account."));
+ assert.equal((await api(p,"/api/calendar")).filter(event=>event.title===oldTitle).length,1);
+ assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem("dw_guest_data")).calendarEvents.length),0);
+ console.log("PASS 4c: device events stayed hidden until explicit import, then the verified owned receipt cleared the device copy");
+ phase="4d real CSV validation and authorized import";
+ const csvTitle="Synthetic verified CSV import";
+ await p.getByTestId("button-csv-import").click();
+ const csv=p.getByRole("dialog",{name:"Import Calendar Events from CSV"});
+ const upload=csv.locator('input[type="file"]');
+ await upload.setInputFiles({name:"invalid.csv",mimeType:"text/csv",buffer:Buffer.from("Title,Start Date,Start Time\nDate missing,invalid,09:00")});
+ await visible(csv.getByText(/Enter YYYY-MM-DD/));
+ assert.equal((await api(p,"/api/calendar")).some(record=>record.title==="Date missing"),false);
+ await upload.setInputFiles({name:"calendar.csv",mimeType:"text/csv",buffer:Buffer.from("Title,Start Date,Start Time,End Time,Type\n"+csvTitle+",2027-01-02,09:00,10:00,workout")});
+ await visible(csv.getByText(csvTitle,{exact:true}));
+ await csv.getByRole("button",{name:"Import 1 Events"}).click();
+ await csv.waitFor({state:"hidden"});
+ assert.equal((await api(p,"/api/calendar")).find(record=>record.title===csvTitle)?.eventType,"workout");
+ console.log("PASS 4d: invalid CSV did not invent a date, and a valid preview saved the real typed event");
+
+
  await hq(p);
  await shortcut(p,"System health","health");
  phase="5 approval, verified local receipt and owner isolation";
@@ -291,6 +338,7 @@ try{
  assert.equal((await api(p,"/api/life-os")).profile,null);
  assert.equal((await api(p,"/api/knowledge")).sources.length,0);
  assert.equal((await api(p,"/api/life-os/together")).session,null);
+ assert.ok(!(await api(p,"/api/calendar")).some(record=>[calendarTitle,oldTitle,csvTitle].includes(record.title)));
  console.log("PASS 5: UI proposal, explicit approval, verified saved-source receipt, external readiness, same-browser account isolation");
  phase="6 natural support, preferences and quiet";
  await p.getByTestId("value-preview-skip").or(p.getByTestId("button-skip-onboarding")).first().click();

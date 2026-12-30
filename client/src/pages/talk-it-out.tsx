@@ -1,8 +1,10 @@
 import { interceptTogether } from "@/lib/together";
 import { TogetherButton } from "@/components/together";
+import { BodyScanDialog } from "@/components/body-scan-dialog";
+import { requestsBodyScan } from "@/lib/body-scan-intent";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { usePageMeta } from "@/hooks/use-page-meta";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -24,7 +26,7 @@ import { getDailyPrompt } from "@/lib/prompt-kit";
 import { getSwitchStatuses } from "@/lib/switch-storage";
 import { getCurrentEnergyContext } from "@/lib/energy-context";
 import { PageHeader } from "@/components/page-header";
-import { Send, Loader2, Sparkles, ClipboardCheck, X, History, Plus, MessageSquare, BookmarkPlus, Check, RefreshCw, Mic, MicOff, Volume2, VolumeX, Headphones } from "lucide-react";
+import { Send, Loader2, Sparkles, ClipboardCheck, X, History, Plus, MessageSquare, BookmarkPlus, Check, RefreshCw, Mic, MicOff, Volume2, VolumeX, Headphones, ScanLine } from "lucide-react";
 import { DWOrb } from "@/components/dw-orb";
 import { VoiceModeButton } from "@/components/voice-mode-button";
 import { DWVoiceConversation } from "@/components/dw-voice-conversation";
@@ -125,10 +127,10 @@ const TALK_WELCOME_MESSAGE: ChatMessage = {
  * Builds a context-aware welcome message using the DW Prompt Kit.
  * Falls back to the generic welcome message if context cannot be read.
  */
-function getContextualWelcomeMessage(): ChatMessage {
+function getContextualWelcomeMessage(ownerId?: string): ChatMessage {
   try {
     const statuses = getSwitchStatuses();
-    const { energy } = getCurrentEnergyContext();
+    const { energy } = getCurrentEnergyContext(ownerId);
     const prompt = getDailyPrompt(statuses, energy);
     return {
       role: "assistant",
@@ -205,11 +207,21 @@ export function TalkItOutPage() {
   usePageMeta("Talk to DW", "Process emotions and find clarity through a guided conversation with DW.");
   const { toast } = useToast();
   const [, navigate] = useLocation();
+  const search = useSearch();
   const { user } = useAuth();
   const isLoggedIn = !!user;
   const queryClient = useQueryClient();
   const { captureInsight, insights } = useInsights();
   const [input, setInput] = useState("");
+  const [bodyScanOpen, setBodyScanOpen] = useState(false);
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    if (params.get("bodyScan") !== "1") return;
+    setBodyScanOpen(true);
+    params.delete("bodyScan");
+    const query = params.toString();
+    navigate(query ? "/talk?" + query : "/talk", { replace: true });
+  }, [search, navigate]);
   const [chatMode, setChatMode] = useState<DWMode>("companion");
   const [chatModeReason, setChatModeReason] = useState<string>("");
   const [chatModeReasonOpen, setChatModeReasonOpen] = useState<boolean>(false);
@@ -251,7 +263,7 @@ export function TalkItOutPage() {
     }
     const intentMsg = getIntentWelcomeMessage();
     if (intentMsg) return [intentMsg];
-    return [getContextualWelcomeMessage()];
+    return [getContextualWelcomeMessage(user?.id)];
   });
   const [isTyping, setIsTyping] = useState(false);
   const [lastFailedMessage, setLastFailedMessage] = useState<string | null>(null);
@@ -369,7 +381,7 @@ export function TalkItOutPage() {
 
   // Daily check-in state (feature-gated)
   const dailyCheckinEnabled = isFeatureEnabled("DAILY_CHECKIN");
-  const { todayCheckin, isLoading: checkinLoading, submitCheckin, isSubmitting: checkinSubmitting, today } = useDailyCheckin();
+  const { todayCheckin, isLoading: checkinLoading, submitCheckin, isSubmitting: checkinSubmitting, submissionFailed: checkinFailed, today } = useDailyCheckin();
   const showCheckinBanner = dailyCheckinEnabled && !checkinLoading && !todayCheckin && !checkinBannerDismissed;
 
   useEffect(() => {
@@ -510,7 +522,7 @@ export function TalkItOutPage() {
   }, [messages]);
 
   const handleNewConversation = useCallback(() => {
-    setMessages([getContextualWelcomeMessage()]);
+    setMessages([getContextualWelcomeMessage(user?.id)]);
     setInput("");
     sessionIdRef.current = generateSessionId();
     titleGenAttempted.current = false;
@@ -798,6 +810,12 @@ export function TalkItOutPage() {
     },
   });
 
+  const openRequestedBodyScan = useCallback((message: string) => {
+    if (!requestsBodyScan(message)) return false;
+    setBodyScanOpen(true);
+    return true;
+  }, []);
+
   const handleSend = () => {
     if (!input.trim() || isTyping) return;
 
@@ -822,7 +840,7 @@ export function TalkItOutPage() {
       return;
     }
 
-    if (isLoggedIn && interceptTogether(userMessage)) { setInput(""); return; }
+    if (openRequestedBodyScan(userMessage) || (isLoggedIn && interceptTogether(userMessage))) { setInput(""); return; }
     setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
     setInput("");
     setLastFailedMessage(null);
@@ -838,12 +856,12 @@ export function TalkItOutPage() {
       setCrisisDialogOpen(true);
       return;
     }
-    if (isLoggedIn && interceptTogether(text)) {  return; }
+    if (openRequestedBodyScan(text) || (isLoggedIn && interceptTogether(text))) return;
     setMessages((prev) => [...prev, { role: "user", content: text }]);
     setLastFailedMessage(null);
     setIsTyping(true);
     chatMutation.mutate(text);
-  }, [isTyping, chatMutation, isLoggedIn]);
+  }, [isTyping, chatMutation, isLoggedIn, openRequestedBodyScan]);
 
   const handleCrisisResume = (responseMessage?: string, sendToAI?: boolean) => {
     const messageToSend = pendingCrisisMessage;
@@ -876,7 +894,7 @@ export function TalkItOutPage() {
       return;
     }
     
-    if (isLoggedIn && interceptTogether(message)) {  return; }
+    if (openRequestedBodyScan(message) || (isLoggedIn && interceptTogether(message))) return;
     setMessages((prev) => [...prev, { role: "user", content: message }]);
     setIsTyping(true);
     chatMutation.mutate(message);
@@ -1435,6 +1453,10 @@ export function TalkItOutPage() {
               </button>
             </div>
           </div>
+          <Button type="button" size="sm" variant="ghost" className="mb-1 min-h-10 gap-2"
+            onClick={() => setBodyScanOpen(true)} data-testid="button-chat-body-scan">
+            <ScanLine className="h-4 w-4" aria-hidden="true" /> Body Scan
+          </Button>
           <div className="relative flex gap-2 items-end">
             <Textarea
               ref={inputRef}
@@ -1560,6 +1582,7 @@ export function TalkItOutPage() {
             setCheckinModalOpen(false);
           }}
           isSubmitting={checkinSubmitting}
+          submissionFailed={checkinFailed}
         />
       )}
 
@@ -1593,6 +1616,17 @@ export function TalkItOutPage() {
             setTimeout(() => {
               messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
             }, 150);
+          }}
+        />
+      )}
+
+      {bodyScanOpen && (
+        <BodyScanDialog ownerId={user?.id}
+          open
+          onClose={() => setBodyScanOpen(false)}
+          onComplete={() => {
+            setBodyScanOpen(false);
+            toast({ title: "Body profile saved on this device" });
           }}
         />
       )}
@@ -1668,9 +1702,10 @@ interface CheckinModalProps {
   onClose: () => void;
   onSubmit: (moodScore: number, constraintType: string, constraintNote?: string) => Promise<void>;
   isSubmitting: boolean;
+  submissionFailed: boolean;
 }
 
-function CheckinModal({ open, onClose, onSubmit, isSubmitting }: CheckinModalProps) {
+function CheckinModal({ open, onClose, onSubmit, isSubmitting, submissionFailed }: CheckinModalProps) {
   const [step, setStep] = useState<1 | 2>(1);
   const [moodScore, setMoodScore] = useState<number | null>(null);
   const [constraintType, setConstraintType] = useState("");
@@ -1690,8 +1725,12 @@ function CheckinModal({ open, onClose, onSubmit, isSubmitting }: CheckinModalPro
 
   async function handleSubmit() {
     if (!moodScore || !constraintType) return;
-    await onSubmit(moodScore, constraintType, constraintNote || undefined);
-    reset();
+    try {
+      await onSubmit(moodScore, constraintType, constraintType === "Other" ? constraintNote || undefined : undefined);
+      reset();
+    } catch {
+      // Keep the form open so the user can retry the same check-in.
+    }
   }
 
   return (
@@ -1703,6 +1742,7 @@ function CheckinModal({ open, onClose, onSubmit, isSubmitting }: CheckinModalPro
             Daily Check-in
           </DialogTitle>
         </DialogHeader>
+        {submissionFailed && <p role="alert" className="text-sm text-destructive">Check-in could not be saved. Try again.</p>}
 
         <div className="space-y-4 py-2">
           {step === 1 ? (

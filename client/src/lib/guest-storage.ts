@@ -874,9 +874,9 @@ export function updateGuestPreferences(
 }
 
 export function getGuestMessageCount(): number {
-  const data = getGuestData();
-  if (!data) return 0;
-  return data.conversations.reduce((acc, c) => acc + c.messages.length, 0);
+  const conversations = getGuestData()?.conversations;
+  if (!Array.isArray(conversations)) return 0;
+  return conversations.reduce((count, conversation) => count + (Array.isArray(conversation?.messages) ? conversation.messages.length : 0), 0);
 }
 
 export function getDimensionAssessments(): DimensionAssessment[] {
@@ -1032,19 +1032,35 @@ export function saveSoftOnboardingProgress(progress: SoftOnboardingProgress | nu
   }
 }
 
-export function getBodyProfile(): BodyProfile | null {
+const ownedBodyProfileKey = (ownerId: string) => "dw_body_profile:owner:" + encodeURIComponent(ownerId);
+const bodyScanDraftKey = (ownerId?: string) =>
+  ownerId ? BODY_SCAN_DRAFT_KEY + ":owner:" + encodeURIComponent(ownerId) : BODY_SCAN_DRAFT_KEY;
+
+export function getBodyProfile(ownerId?: string): BodyProfile | null {
+  if (ownerId) {
+    try {
+      const stored = localStorage.getItem(ownedBodyProfileKey(ownerId));
+      return stored ? JSON.parse(stored) as BodyProfile : null;
+    } catch {
+      return null;
+    }
+  }
   const data = getGuestData();
   return data?.bodyProfile || null;
 }
 
-export function saveBodyProfile(profile: BodyProfile): void {
+export function saveBodyProfile(profile: BodyProfile, ownerId?: string): void {
+  if (ownerId) {
+    localStorage.setItem(ownedBodyProfileKey(ownerId), JSON.stringify({ ...profile, updatedAt: Date.now() }));
+    return;
+  }
   const data = getGuestData() || initGuestData();
   data.bodyProfile = { ...profile, updatedAt: Date.now() };
   saveGuestData(data);
 }
 
-export function hasCompletedBodyScan(): boolean {
-  const profile = getBodyProfile();
+export function hasCompletedBodyScan(ownerId?: string): boolean {
+  const profile = getBodyProfile(ownerId);
   return profile?.bodyGoal != null;
 }
 
@@ -1296,8 +1312,8 @@ export function hasCompletedSpiritualProfile(): boolean {
   return profile?.practices != null && profile.practices.length > 0;
 }
 
-export function getDimensionSignals(): DimensionSignals {
-  const body = getBodyProfile();
+export function getDimensionSignals(ownerId?: string): DimensionSignals {
+  const body = getBodyProfile(ownerId);
   const finance = getFinanceProfile();
   const spiritual = getSpiritualProfile();
   
@@ -1868,24 +1884,24 @@ export function clearChatDraft(): void {
   localStorage.removeItem(CHAT_DRAFT_KEY);
 }
 
-export function saveBodyScanDraft(profile: Partial<BodyProfile>): void {
+export function saveBodyScanDraft(profile: Partial<BodyProfile>, ownerId?: string): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(BODY_SCAN_DRAFT_KEY, JSON.stringify({ ...profile, savedAt: Date.now() }));
+  localStorage.setItem(bodyScanDraftKey(ownerId), JSON.stringify({ ...profile, savedAt: Date.now() }));
 }
 
-export function getBodyScanDraft(): (Partial<BodyProfile> & { savedAt?: number }) | null {
+export function getBodyScanDraft(ownerId?: string): (Partial<BodyProfile> & { savedAt?: number }) | null {
   if (typeof window === "undefined") return null;
   try {
-    const data = localStorage.getItem(BODY_SCAN_DRAFT_KEY);
+    const data = localStorage.getItem(bodyScanDraftKey(ownerId));
     return data ? JSON.parse(data) : null;
   } catch {
     return null;
   }
 }
 
-export function clearBodyScanDraft(): void {
+export function clearBodyScanDraft(ownerId?: string): void {
   if (typeof window === "undefined") return;
-  localStorage.removeItem(BODY_SCAN_DRAFT_KEY);
+  localStorage.removeItem(bodyScanDraftKey(ownerId));
 }
 
 // Planning scope functions

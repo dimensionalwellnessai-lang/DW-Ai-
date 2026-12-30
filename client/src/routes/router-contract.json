@@ -1,0 +1,498 @@
+[
+  {
+    "path": "/",
+    "surface": "{HomeRedirect}"
+  },
+  {
+    "path": "/chat",
+    "surface": "Redirect → /talk"
+  },
+  {
+    "path": "/body-scan",
+    "surface": "Redirect → /talk?bodyScan=1"
+  },
+  {
+    "path": "/talk",
+    "surface": "{TalkItOutPage}"
+  },
+  {
+    "path": "/today",
+    "surface": "Redirect → /command-center"
+  },
+  {
+    "path": "/login",
+    "surface": "{LoginPage}"
+  },
+  {
+    "path": "/reset-password",
+    "surface": "{ResetPasswordPage}"
+  },
+  {
+    "path": "/account/delete",
+    "surface": "{AccountDeletePage}"
+  },
+  {
+    "path": "/welcome",
+    "surface": "Redirect → /voice-onboarding"
+  },
+  {
+    "path": "/voice-onboarding",
+    "surface": "{VoiceOnboardingPage}"
+  },
+  {
+    "path": "/welcome-back",
+    "surface": "{WelcomeBackPage}"
+  },
+  {
+    "path": "/role-map",
+    "surface": "{RoleMapPage}"
+  },
+  {
+    "path": "/community",
+    "surface": "{CommunityPage}"
+  },
+  {
+    "path": "/community/b/:slug",
+    "surface": "{CommunityPage}"
+  },
+  {
+    "path": "/community/p/:id",
+    "surface": "{CommunityPage}"
+  },
+  {
+    "path": "/my-level",
+    "surface": "{MyLevelPage}"
+  },
+  {
+    "path": "/group-challenges",
+    "surface": "{GroupChallengesPage}"
+  },
+  {
+    "path": "/group-challenges/:id",
+    "surface": "{GroupChallengesPage}"
+  },
+  {
+    "path": "/paywall",
+    "surface": "{PaywallPage}"
+  },
+  {
+    "path": "/upgrade",
+    "surface": "{PaywallPage}"
+  },
+  {
+    "path": "/subscription",
+    "surface": "{SubscriptionPage}"
+  },
+  {
+    "path": "/checkout",
+    "surface": "{CheckoutPage}"
+  },
+  {
+    "path": "/enhanced-onboarding",
+    "surface": "Redirect → /voice-onboarding"
+  },
+  {
+    "path": "/onboarding",
+    "surface": "{LifeSystemOnboardingPage}"
+  },
+  {
+    "path": "/life-system/document",
+    "surface": "{LifeSystemDocumentPage}"
+  },
+  {
+    "path": "/life-system/pillar/:id",
+    "surface": "{LifeSystemPillarDetailPage}"
+  },
+  {
+    "path": "/life-system/project/:id",
+    "surface": "{LifeSystemProjectDetailPage}"
+  },
+  {
+    "path": "/life-system",
+    "surface": "Redirect → /life-blueprint"
+  },
+  {
+    "path": "/life-dashboard",
+    "surface": "Redirect → /life-blueprint"
+  },
+  {
+    "path": "/life-dimensions",
+    "surface": "Redirect → /zones"
+  },
+  {
+    "path": "/switchboard/intake",
+    "surface": "{SwitchboardIntakePage}"
+  },
+  {
+    "path": "/switchboard",
+    "surface": "Redirect → /life-blueprint"
+  },
+  {
+    "path": "/switch/:id",
+    "surface": "{SwitchTrainingPage}"
+  },
+  {
+    "path": "/dimension/:id",
+    "surface": "{DimensionOverviewPage}"
+  },
+  {
+    "path": "/body",
+    "surface": "Redirect → /habits"
+  },
+  {
+    "path": "/home",
+    "surface": "Redirect → /command-center"
+  },
+  {
+    "path": "/my-life",
+    "surface": "{MyLifePage}"
+  },
+  {
+    "path": "/guidance",
+    "surface": "{GuidancePage}"
+  },
+  {
+    "path": "/guidance/conversations",
+    "surface": "{GuidanceConversationsPage}"
+  },
+  {
+    "path": "/tools",
+    "surface": "{ToolsPage}"
+  },
+  {
+    "path": "/profile",
+    "surface": "Redirect → /profile/progress"
+  },
+  {
+    "path": "/command-center",
+    "surface": "{HomeCommandCenter}"
+  },
+  {
+    "path": "/life-system-import",
+    "surface": "{LifeSystemImportPage}"
+  },
+  {
+    "path": "/life-blueprint/dimensions",
+    "surface": "{LifeBlueprintV2Page}"
+  },
+  {
+    "path": "/life-blueprint",
+    "surface": "{LifeSystemPage}"
+  },
+  {
+    "path": "/life-blueprint-v2",
+    "surface": "Redirect → /life-blueprint/dimensions"
+  },
+  {
+    "path": "/insights",
+    "surface": "{InsightsDashboard}"
+  },
+  {
+    "path": "/wellness-preferences",
+    "surface": "{WellnessPreferencesPage}"
+  },
+  {
+    "path": "/values-rules-profile",
+    "surface": "{ValuesRulesProfilePage}"
+  },
+  {
+    "path": "/dw-learns",
+    "surface": "{DwLearnsPage}"
+  },
+  {
+    "path": "/tracking",
+    "surface": "{TrackingPage}"
+  },
+  {
+    "path": "/goals",
+    "surface": "{GoalsPage}"
+  },
+  {
+    "path": "/habits",
+    "surface": "{HabitsPage}"
+  },
+  {
+    "path": "/accountability",
+    "surface": "{AccountabilityPage}"
+  },
+  {
+    "path": "/accountability/settings",
+    "surface": "{AccountabilitySettingsPage}"
+  },
+  {
+    "path": "/accountability/accept-invite/:token",
+    "surface": "{AcceptInvitePage}"
+  },
+  {
+    "path": "/plan",
+    "surface": "Redirect → /my-plan"
+  },
+  {
+    "path": "/profile/progress",
+    "surface": "{MyProgressPage}"
+  },
+  {
+    "path": "/admin/analytics",
+    "surface": "{AdminAnalyticsPage}"
+  },
+  {
+    "path": "/mood-tracker",
+    "surface": "{MoodTrackerPage}"
+  },
+  {
+    "path": "/voice",
+    "surface": "{VoiceModePage}"
+  },
+  {
+    "path": "/day/start",
+    "surface": "{DayStartPage}"
+  },
+  {
+    "path": "/calendar/manage",
+    "surface": "{CalendarPlansPage}"
+  },
+  {
+    "path": "/calendar/schedule",
+    "surface": "{CalendarSchedulePage}"
+  },
+  {
+    "path": "/calendar/month",
+    "surface": "Redirect → /calendar"
+  },
+  {
+    "path": "/calendar",
+    "surface": "{CalendarMonthPage}"
+  },
+  {
+    "path": "/daily-schedule",
+    "surface": "{DailySchedulePage}"
+  },
+  {
+    "path": "/week-schedule",
+    "surface": "{WeekSchedulePage}"
+  },
+  {
+    "path": "/workout",
+    "surface": "{WorkoutPage}"
+  },
+  {
+    "path": "/my-plan",
+    "surface": "{MyPlanPage}"
+  },
+  {
+    "path": "/workout/analytics",
+    "surface": "{WorkoutAnalyticsPage}"
+  },
+  {
+    "path": "/health-data",
+    "surface": "{HealthDataPage}"
+  },
+  {
+    "path": "/wearable-manager",
+    "surface": "{WearableManagerPage}"
+  },
+  {
+    "path": "/recovery",
+    "surface": "{RecoveryPage}"
+  },
+  {
+    "path": "/spiritual",
+    "surface": "{SpiritualPage}"
+  },
+  {
+    "path": "/cosmic-insights",
+    "surface": "{AstrologyPage}"
+  },
+  {
+    "path": "/astrology",
+    "surface": "Redirect → /cosmic-insights"
+  },
+  {
+    "path": "/cosmic",
+    "surface": "{CosmicHubPage}"
+  },
+  {
+    "path": "/feed",
+    "surface": "{FeedPage}"
+  },
+  {
+    "path": "/browse",
+    "surface": "Redirect → /feed"
+  },
+  {
+    "path": "/energy-transmutation",
+    "surface": "{EnergyTransmutationPage}"
+  },
+  {
+    "path": "/library",
+    "surface": "{LibraryPage}"
+  },
+  {
+    "path": "/zones/:zoneId",
+    "surface": "{ZoneDetailPage}"
+  },
+  {
+    "path": "/zones",
+    "surface": "{ZonesPage}"
+  },
+  {
+    "path": "/relationships",
+    "surface": "{RelationshipsPage}"
+  },
+  {
+    "path": "/challenges",
+    "surface": "{ChallengesPage}"
+  },
+  {
+    "path": "/routines/templates/:templateId",
+    "surface": "{RoutineTemplateDetailPage}"
+  },
+  {
+    "path": "/routines/:id",
+    "surface": "{RoutineDetailPage}"
+  },
+  {
+    "path": "/routines",
+    "surface": "{RoutinesPage}"
+  },
+  {
+    "path": "/meal-prep",
+    "surface": "{MealPrepPage}"
+  },
+  {
+    "path": "/shopping-list",
+    "surface": "{ShoppingListPage}"
+  },
+  {
+    "path": "/cook-session",
+    "surface": "{CookSessionPage}"
+  },
+  {
+    "path": "/finances",
+    "surface": "{FinancesPage}"
+  },
+  {
+    "path": "/feedback",
+    "surface": "{FeedbackPage}"
+  },
+  {
+    "path": "/weekly-checkin",
+    "surface": "{WeeklyCheckinPage}"
+  },
+  {
+    "path": "/journal",
+    "surface": "{JournalPage}"
+  },
+  {
+    "path": "/action-center",
+    "surface": "{ActionCenterPage}"
+  },
+  {
+    "path": "/settings",
+    "surface": "{SettingsPage}"
+  },
+  {
+    "path": "/app-tour",
+    "surface": "{AppTourPage}"
+  },
+  {
+    "path": "/tours-hub",
+    "surface": "{ToursHubPage}"
+  },
+  {
+    "path": "/plans",
+    "surface": "{PlansPage}"
+  },
+  {
+    "path": "/plans/:planId",
+    "surface": "{PlanDetailPage}"
+  },
+  {
+    "path": "/projects",
+    "surface": "{ProjectsPage}"
+  },
+  {
+    "path": "/plan-builder",
+    "surface": "Redirect → /plans"
+  },
+  {
+    "path": "/elevation-plan",
+    "surface": "{ElevationPlanPage}"
+  },
+  {
+    "path": "/plan-history",
+    "surface": "Redirect → /elevation-plan?tab=history"
+  },
+  {
+    "path": "/weekly-review",
+    "surface": "{WeeklyReviewPage}"
+  },
+  {
+    "path": "/schedule-review/:draftId",
+    "surface": "{ScheduleReviewPage}"
+  },
+  {
+    "path": "/tasks",
+    "surface": "{TasksPage}"
+  },
+  {
+    "path": "/import",
+    "surface": "{ImportPage}"
+  },
+  {
+    "path": "/imports/new",
+    "surface": "{ImportsNewPage}"
+  },
+  {
+    "path": "/imports",
+    "surface": "{ImportsPage}"
+  },
+  {
+    "path": "/export/:planId",
+    "surface": "{ExportPage}"
+  },
+  {
+    "path": "/systems",
+    "surface": "Redirect → /life-blueprint"
+  },
+  {
+    "path": "/systems/training",
+    "surface": "{TrainingSystemPage}"
+  },
+  {
+    "path": "/systems/wake-up",
+    "surface": "{WakeUpSystemPage}"
+  },
+  {
+    "path": "/systems/wind-down",
+    "surface": "{WindDownSystemPage}"
+  },
+  {
+    "path": "/blueprint",
+    "surface": "{BlueprintPage}"
+  },
+  {
+    "path": "/expand-my-week",
+    "surface": "{ExpandMyWeekPage}"
+  },
+  {
+    "path": "/dev/routes",
+    "surface": "{DevRoutesPage}"
+  },
+  {
+    "path": "/shared-attention",
+    "surface": "{SharedAttentionPage}"
+  },
+  {
+    "path": "/privacy-terms",
+    "surface": "{PrivacyTermsPage}"
+  },
+  {
+    "path": "/support/report",
+    "surface": "{SupportReportPage}"
+  },
+  {
+    "path": "/404",
+    "surface": "{NotFound404Page}"
+  }
+]

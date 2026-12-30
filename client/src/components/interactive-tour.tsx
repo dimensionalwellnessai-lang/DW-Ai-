@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   X,
   ArrowRight,
@@ -10,7 +10,6 @@ import {
   Calendar,
   Star,
   TrendingUp,
-  Heart,
   Sparkles,
   History,
   Zap,
@@ -36,7 +35,6 @@ interface TourStep {
   icon: typeof MessageCircle;
   targetSelector?: string;
   position?: "top" | "bottom" | "left" | "right" | "center";
-  action?: string;
 }
 
 const TOUR_STEPS: TourStep[] = [
@@ -44,7 +42,7 @@ const TOUR_STEPS: TourStep[] = [
     id: "welcome",
     title: "Welcome to Dimensional Wellness AI",
     description:
-      "DW is your personal AI life-system companion — not just a chatbot. It helps you build and manage your goals, habits, schedule, meals, workouts, and all eight dimensions of wellness in one place. Let's walk through the key features.",
+      "Start with what you need today. Home shows your next activity, and the Master Life Plan connects daily steps to your longer goals.",
     icon: Sparkles,
     position: "center",
   },
@@ -52,17 +50,16 @@ const TOUR_STEPS: TourStep[] = [
     id: "chat",
     title: "Talk to DW",
     description:
-      "Start any conversation here. DW greets you with context-aware suggestions, and after each response you'll see quick-reply chips so you can keep the flow going with one tap. You can also edit any message you've sent by hovering over it and tapping the pencil icon.",
+      "Open DW to talk through a decision, plan an activity, or ask for help while you’re doing it.",
     icon: MessageCircle,
-    targetSelector: "[data-tour='chat']",
+    targetSelector: "[data-testid='nav-talk']",
     position: "top",
-    action: "Tap DW in the bottom nav to open the chat",
   },
   {
     id: "save-to-plan",
-    title: "Save Anything to Your Plan",
+    title: "Save an activity",
     description:
-      "After DW responds, tap the ··· menu on any message and choose \"Save to Life System.\" DW reads the message and automatically routes it to the right place — a calendar event, workout, meal, habit, goal, or routine — so nothing falls through the cracks.",
+      "When you have an activity you want to use, open its save action, check the details, and choose where it belongs. You can pick the date and time before it appears in Calendar.",
     icon: BookmarkPlus,
     position: "center",
   },
@@ -70,43 +67,42 @@ const TOUR_STEPS: TourStep[] = [
     id: "history",
     title: "Your Conversation History",
     description:
-      "Every conversation is saved to your account. Your five most recent chats appear right on the home screen for quick access. Tap the chat bubble icon in the top bar to open the full history panel with all your past conversations, organized by category.",
+      "Open conversation history in DW to pick up a saved conversation. Your scheduled activities and their progress stay available in your plan.",
     icon: History,
     position: "center",
   },
   {
     id: "home",
-    title: "Today",
+    title: "Home",
     description:
-      "Today keeps the day clear: what's happening now, the next thing coming up, and the single most important nudge from DW.",
+      "The orbit opens your life areas. Check what’s next or use Resume with DW when you have a saved guided session.",
     icon: TrendingUp,
-    targetSelector: "[data-tour='home']",
+    targetSelector: "[data-testid='command-center-orbit']",
     position: "bottom",
   },
   {
     id: "calendar",
-    title: "Now and next",
+    title: "Calendar",
     description:
-      "This pinned card keeps your day grounded. Use the day, week, and month shortcuts to move into the full calendar whenever you want a wider view.",
+      "Open a scheduled activity to review its details. When a guided session is available, Do this with DW lets you start from that activity.",
     icon: Calendar,
-    targetSelector: "[data-testid='card-now-schedule']",
+    targetSelector: "[data-testid='nav-calendar']",
     position: "top",
-    action: "Tap the schedule card to open your calendar",
   },
   {
     id: "browse",
-    title: "Menu",
+    title: "Find features and settings",
     description:
-      "The menu is your one deep-browse surface. It groups everything by intent — body, mind, time, money, people, and plan — so the app feels like one system instead of a feature catalog.",
+      "Browse features by life area in the menu. Use Search at the top of Home to find a feature, quiet mode, or a saved task.",
     icon: Star,
     targetSelector: "[data-testid='btn-menu']",
-    position: "top",
+    position: "bottom",
   },
   {
     id: "complete",
     title: "You're Ready to Go",
     description:
-      "This tour is available anytime from Settings → Tour. Start a conversation with DW to build your life system, or explore the Command Center to see where you stand. Your wellness journey is uniquely yours — DW is here to support it.",
+      "You can replay this walkthrough from App Tour. When you finish an activity, report what happened and find the outcome in My Life → Review.",
     icon: Zap,
     position: "center",
   },
@@ -194,7 +190,7 @@ export function computeCardPosition({
 function getBottomNavHeight(): number {
   try {
     // Look for a fixed nav element pinned to the bottom of the screen
-    const nav = document.querySelector("nav") as HTMLElement | null;
+    const nav = document.querySelector("[data-testid='nav-bottom']") as HTMLElement | null;
     if (nav) {
       const rect = nav.getBoundingClientRect();
       if (rect.height > 0 && rect.bottom >= window.innerHeight - 4) {
@@ -220,6 +216,7 @@ export function InteractiveTour({ open, onComplete, onSkip }: InteractiveTourPro
   const [location, setLocation] = useLocation();
   const [pendingStep, setPendingStep] = useState<{ index: number; route: string } | null>(null);
   const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
+  const reduceMotion = useReducedMotion();
   const cardRef = useRef<HTMLDivElement>(null);
 
   const step = TOUR_STEPS[currentStep];
@@ -277,14 +274,14 @@ export function InteractiveTour({ open, onComplete, onSkip }: InteractiveTourPro
     if (step?.targetSelector) {
       const el = document.querySelector(step.targetSelector) as HTMLElement | null;
       if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
         // Allow scroll to settle before measuring
         const timer = setTimeout(updateTargetRect, 300);
         return () => clearTimeout(timer);
       }
     }
     updateTargetRect();
-  }, [open, currentStep, step?.targetSelector, updateTargetRect, location]);
+  }, [open, currentStep, step?.targetSelector, updateTargetRect, location, reduceMotion]);
 
   // Recompute on resize, orientation change, and scroll
   useEffect(() => {
@@ -307,31 +304,26 @@ export function InteractiveTour({ open, onComplete, onSkip }: InteractiveTourPro
 
   if (!open) return null;
 
-  const handleNext = () => {
-    if (currentStep < TOUR_STEPS.length - 1) {
-      const nextStepIndex = currentStep + 1;
-      const nextStep = TOUR_STEPS[nextStepIndex];
-      const nextRoute = nextStep?.id === "chat"
-        ? "/talk"
-        : nextStep && ["home", "calendar", "browse"].includes(nextStep.id)
-          ? "/command-center"
-          : null;
-
-      if (nextRoute && location !== nextRoute) {
-        setPendingStep({ index: nextStepIndex, route: nextRoute });
-        setLocation(nextRoute);
-        return;
-      }
-
-      setCurrentStep(nextStepIndex);
-    } else {
-      onComplete();
+  const goToStep = (index: number) => {
+    const destination = ["chat", "save-to-plan", "history"].includes(TOUR_STEPS[index].id)
+      ? "/talk"
+      : "/command-center";
+    if (location !== destination) {
+      setPendingStep({ index, route: destination });
+      setLocation(destination);
+      return;
     }
+    setCurrentStep(index);
+  };
+
+  const handleNext = () => {
+    if (isFinal) onComplete();
+    else goToStep(currentStep + 1);
   };
 
   const handleBack = () => {
     if (currentStep > 0) {
-      setCurrentStep(currentStep - 1);
+      goToStep(currentStep - 1);
     }
   };
 
@@ -410,10 +402,17 @@ export function InteractiveTour({ open, onComplete, onSkip }: InteractiveTourPro
           <motion.div
             ref={cardRef}
             key={currentStep}
+            role="dialog"
+            aria-label="Guided app tour"
+            tabIndex={-1}
+            onAnimationComplete={() => cardRef.current?.focus()}
+            onKeyDown={event => {
+              if (event.key === "Escape") handleSkip();
+            }}
             initial={{ opacity: 0, scale: 0.95, x: isCenter ? "-50%" : 0, y: isCenter ? "-50%" : 0 }}
             animate={{ opacity: 1, scale: 1, x: isCenter ? "-50%" : 0, y: isCenter ? "-50%" : 0 }}
             exit={{ opacity: 0, scale: 0.95, x: isCenter ? "-50%" : 0, y: isCenter ? "-50%" : 0 }}
-            transition={{ duration: 0.2 }}
+            transition={{ duration: reduceMotion ? 0 : 0.2 }}
             className={`absolute bg-background border border-border rounded-2xl p-6 shadow-2xl ${
               isCenter
                 ? "top-1/2 left-1/2 w-[calc(100%-2rem)] max-w-md"
@@ -424,7 +423,8 @@ export function InteractiveTour({ open, onComplete, onSkip }: InteractiveTourPro
             {/* Close button */}
             <button
               onClick={handleSkip}
-              className="absolute top-4 right-4 text-muted-foreground hover:text-foreground transition-colors"
+              aria-label="Close tour"
+              className="absolute right-2 top-2 flex min-h-11 min-w-11 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
             >
               <X className="h-5 w-5" />
             </button>
@@ -438,7 +438,7 @@ export function InteractiveTour({ open, onComplete, onSkip }: InteractiveTourPro
                   </div>
                 )}
                 <div className="flex-1">
-                  <h3 className="text-lg font-display font-semibold mb-2">
+                  <h3 className="mb-2 pr-6 text-lg font-display font-semibold">
                     {step?.title}
                   </h3>
                   <p className="text-sm text-muted-foreground leading-relaxed">
@@ -447,21 +447,14 @@ export function InteractiveTour({ open, onComplete, onSkip }: InteractiveTourPro
                 </div>
               </div>
 
-              {step?.action && (
-                <div className="bg-primary/5 border border-primary/20 rounded-lg p-3">
-                  <p className="text-xs font-medium text-primary flex items-center gap-1.5">
-                    <Sparkles className="w-3 h-3 shrink-0" />
-                    {step.action}
-                  </p>
-                </div>
-              )}
-
               {/* Progress dots */}
               <div className="flex justify-center gap-1.5 pt-2">
                 {TOUR_STEPS.map((_, index) => (
                   <button
                     key={index}
-                    onClick={() => setCurrentStep(index)}
+                    aria-label={`Go to tour step ${index + 1}`}
+                    aria-current={index === currentStep ? "step" : undefined}
+                    onClick={() => goToStep(index)}
                     className={`h-1.5 rounded-full transition-all ${
                       index === currentStep
                         ? "w-6 bg-primary"

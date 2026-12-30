@@ -11,7 +11,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useSearch } from "wouter";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,7 +56,7 @@ import {
   PERSONAL_DAY_MEANINGS,
 } from "@/lib/numerology";
 import { TTSButton } from "@/components/tts-button";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiRequest } from "@/lib/queryClient";
 import { loadBirthDataFor, saveBirthDataFor } from "@/lib/birth-data-storage";
 import { persistBirthData } from "@/lib/birth-data-sync";
 import {
@@ -426,9 +426,7 @@ export function useBirthData(): [BirthData | null, BirthDataSetter] {
     setOwned({ ownerId: userId, data: ownLocal });
     if (ownLocal?.birthDate && syncedForUserRef.current !== userId) {
       syncedForUserRef.current = userId;
-      apiRequest("POST", "/api/astrology/chart", ownLocal).catch(err => {
-        console.error("Failed to sync birth details to account:", err);
-      });
+      void persistBirthData(ownLocal, userId);
     }
   }, [serverChart, isAuthenticated, userId]);
 
@@ -838,7 +836,6 @@ function AstrologyProfileTab({
   birthData: BirthData | null;
   setBirthData: BirthDataSetter;
 }) {
-  const queryClient = useQueryClient();
   const [editing, setEditing] = useState(!birthData);
 
   // Form state
@@ -862,25 +859,9 @@ function AstrologyProfileTab({
     }
   }, [birthData]);
 
-  // Persist house system to server for authenticated users
-  const houseSystemMutation = useMutation({
-    mutationFn: async (hs: HouseSystem) => {
-      const res = await apiRequest("PATCH", "/api/cosmic/house-system", { houseSystem: hs });
-      if (!res.ok) throw new Error("Failed to update house system");
-      return res.json() as Promise<{ houseSystem: string }>;
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["/api/cosmic/chart"] });
-    },
-  });
-
   const handleHouseSystemToggle = (hs: HouseSystem) => {
     setHouseSystem(hs);
-    // Also persist to server if birth data is already saved
-    if (birthData) {
-      setBirthData({ ...birthData, houseSystem: hs });
-      houseSystemMutation.mutate(hs);
-    }
+    if (birthData) setBirthData({ ...birthData, houseSystem: hs });
   };
 
   const handleSave = () => {
@@ -888,8 +869,6 @@ function AstrologyProfileTab({
     const data: BirthData = { birthDate, birthTime, birthPlace, houseSystem, zodiacSystem };
     setBirthData(data);
     setEditing(false);
-    void queryClient.invalidateQueries({ queryKey: ["/api/cosmic/chart"] });
-    void queryClient.invalidateQueries({ queryKey: ["/api/cosmic/today"] });
   };
 
   const placements = birthData
@@ -1988,7 +1967,6 @@ Describe: 1) Where their energies naturally complement or support each other rig
 
 // ─── Quick add birth details (prominent hub entry point) ───────────────────────
 function BirthDetailsQuickAdd({ setBirthData }: { setBirthData: BirthDataSetter }) {
-  const queryClient = useQueryClient();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [birthDate, setBirthDate] = useState("");
@@ -2005,8 +1983,6 @@ function BirthDetailsQuickAdd({ setBirthData }: { setBirthData: BirthDataSetter 
       houseSystem: "whole-sign",
       zodiacSystem: "tropical",
     });
-    void queryClient.invalidateQueries({ queryKey: ["/api/cosmic/chart"] });
-    void queryClient.invalidateQueries({ queryKey: ["/api/cosmic/today"] });
     setOpen(false);
     toast({
       title: "Birth details saved",
@@ -2117,22 +2093,14 @@ export default function CosmicHubPage() {
   const { user, isLoading: authLoading } = useAuth();
   const guidance = useCosmicConsent();
   const ownerId = user?.id ?? null;
-  const searchString = useSearch();
-  const params = new URLSearchParams(searchString);
-  const tabParam = params.get("tab");
+  const search = useSearch();
+  const tabs = ["calendar", "readings", "astrology", "numerology"] as const;
+  type TabId = (typeof tabs)[number];
+  const tabParam = new URLSearchParams(search).get("tab");
+  const requestedTab = tabs.find(tab => tab === tabParam) ?? "readings";
+  const [activeTab, setActiveTab] = useState<TabId>(requestedTab);
 
-  const VALID_TABS = ["calendar", "readings", "astrology", "numerology"] as const;
-  type TabId = (typeof VALID_TABS)[number];
-
-  const initialTab: TabId = VALID_TABS.includes(tabParam as TabId) ? (tabParam as TabId) : "readings";
-  const [activeTab, setActiveTab] = useState<TabId>(initialTab);
-
-  useEffect(() => {
-    const p = new URLSearchParams(window.location.search).get("tab");
-    if (p && VALID_TABS.includes(p as TabId)) {
-      setActiveTab(p as TabId);
-    }
-  }, [searchString]);
+  useEffect(() => setActiveTab(requestedTab), [requestedTab, search]);
 
   const [birthData, setBirthData] = useBirthData();
   const storedNumerology = useMemo(

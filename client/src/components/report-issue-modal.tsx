@@ -4,7 +4,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Flag, CheckCircle2 } from "lucide-react";
-import { MISMATCH_EVENT_LABELS, type MismatchEventType, type MismatchReportPayload } from "@shared/supportReport";
+import { MISMATCH_EVENT_LABELS, type MismatchEventType } from "@shared/supportReport";
+import { apiRequest } from "@/lib/queryClient";
 
 interface ReportIssueModalProps {
   open: boolean;
@@ -26,26 +27,27 @@ export function ReportIssueModal({
   const [details, setDetails] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const handleSubmit = async () => {
     setSubmitting(true);
+    setFailed(false);
     try {
-      const payload: MismatchReportPayload = {
-        eventType,
-        requestedItem,
-        closestMatch,
-        details: details.trim() || undefined,
-        pageContext,
-      };
-      await fetch("/api/report-mismatch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+      const description = [
+        MISMATCH_EVENT_LABELS[eventType],
+        `Requested: ${requestedItem.slice(0, 800)}`,
+        `Shown: ${closestMatch.slice(0, 800)}`,
+        pageContext && `Where: ${pageContext.slice(0, 200)}`,
+        details.trim(),
+      ].filter(Boolean).join("\n");
+      await apiRequest("POST", "/api/support/report", {
+        description,
+        reportType: "mismatch",
+        includeTechDetails: false,
       });
       setSubmitted(true);
-    } catch (err) {
-      console.error("Failed to submit mismatch report:", err);
-      // report is best-effort; do not block the user
+    } catch {
+      setFailed(true);
     } finally {
       setSubmitting(false);
     }
@@ -57,6 +59,7 @@ export function ReportIssueModal({
     setTimeout(() => {
       setDetails("");
       setSubmitted(false);
+      setFailed(false);
     }, 300);
   };
 
@@ -102,12 +105,14 @@ export function ReportIssueModal({
               <Textarea
                 id="report-details"
                 placeholder="Describe what was wrong or what you expected…"
+              maxLength={1500}
                 value={details}
                 onChange={(e) => setDetails(e.target.value)}
                 className="min-h-[80px] text-sm"
               />
             </div>
 
+            {failed && <p role="alert" className="text-sm text-destructive">Report could not be sent. Try again.</p>}
             <div className="flex justify-end gap-2">
               <Button variant="ghost" size="sm" onClick={handleClose} disabled={submitting}>
                 Cancel

@@ -18,7 +18,7 @@ import {
   type NotificationPreferences,
   type AccountabilityPartner,
 } from "@shared/schema";
-import { eq, and, gte, lte, desc, or } from "drizzle-orm";
+import { eq, and, gte, lte, desc, ne, or, sql } from "drizzle-orm";
 
 /**
  * Record a user's commitment response to a task
@@ -548,6 +548,26 @@ export async function invitePartner(
   return { ...invite, requesterEmail: requester?.email ?? null };
 }
 
+// The invite link identifies a pending record, and the signed-in email
+// identifies the person allowed to see or respond to it.
+async function findPendingInviteForRecipient(
+  token: string,
+  recipientId: string,
+): Promise<AccountabilityPartner | null> {
+  const [result] = await db
+    .select({ invite: accountabilityPartners })
+    .from(accountabilityPartners)
+    .innerJoin(users, eq(users.id, recipientId))
+    .where(and(
+      eq(accountabilityPartners.inviteToken, token),
+      eq(accountabilityPartners.status, "pending"),
+      ne(accountabilityPartners.requesterId, recipientId),
+      sql`lower(${users.email}) = lower(${accountabilityPartners.invitedEmail})`,
+    ))
+    .limit(1);
+  return result?.invite ?? null;
+}
+
 /**
  * Accept an accountability partner invite via token.
  * Sets the recipientId and marks the link as active.
@@ -556,36 +576,8 @@ export async function acceptPartnerInvite(
   token: string,
   recipientId: string
 ): Promise<AccountabilityPartner | null> {
-  const [invite] = await db
-    .select()
-    .from(accountabilityPartners)
-    .where(
-      and(
-        eq(accountabilityPartners.inviteToken, token),
-        eq(accountabilityPartners.status, "pending")
-      )
-    )
-    .limit(1);
-
+  const invite = await findPendingInviteForRecipient(token, recipientId);
   if (!invite) return null;
-
-  // Prevent self-linking
-  if (invite.requesterId === recipientId) return null;
-
-  // Verify the accepting user's email matches the invited email to prevent
-  // link forwarding / unauthorized linking
-  const [recipientUser] = await db
-    .select({ email: users.email })
-    .from(users)
-    .where(eq(users.id, recipientId))
-    .limit(1);
-
-  if (
-    recipientUser &&
-    recipientUser.email.toLowerCase() !== invite.invitedEmail.toLowerCase()
-  ) {
-    return null;
-  }
 
   // UPDATE is conditioned on status='pending' to guard against race conditions
   const [updated] = await db
@@ -614,19 +606,8 @@ export async function declinePartnerInvite(
   token: string,
   recipientId: string
 ): Promise<AccountabilityPartner | null> {
-  const [invite] = await db
-    .select()
-    .from(accountabilityPartners)
-    .where(
-      and(
-        eq(accountabilityPartners.inviteToken, token),
-        eq(accountabilityPartners.status, "pending")
-      )
-    )
-    .limit(1);
-
+  const invite = await findPendingInviteForRecipient(token, recipientId);
   if (!invite) return null;
-  if (invite.requesterId === recipientId) return null;
 
   // UPDATE is conditioned on status='pending' to guard against race conditions
   const [updated] = await db
@@ -764,15 +745,11 @@ export async function cancelInvite(inviteId: string, requesterId: string): Promi
 /**
  * Look up an invite by token (for the accept-invite page).
  */
-export async function getInviteByToken(
-  token: string
+export async function getInviteForRecipient(
+  token: string,
+  recipientId: string,
 ): Promise<(AccountabilityPartner & { requesterEmail: string; requesterName: string | null }) | null> {
-  const [invite] = await db
-    .select()
-    .from(accountabilityPartners)
-    .where(eq(accountabilityPartners.inviteToken, token))
-    .limit(1);
-
+  const invite = await findPendingInviteForRecipient(token, recipientId);
   if (!invite) return null;
 
   const [requester] = await db

@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { useState, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -103,6 +104,7 @@ export function useSystemPreferences() {
 }
 
 export function useScheduleEvents(dayOfWeek?: number) {
+  const { user, hasKnownSession } = useAuth();
   const [guestEvents, setGuestEvents] = useState<ScheduleEvent[]>(() => getScheduleEvents());
 
   const url = dayOfWeek !== undefined 
@@ -110,7 +112,9 @@ export function useScheduleEvents(dayOfWeek?: number) {
     : "/api/schedule-events";
 
   const apiQuery = useQuery<DailyScheduleEvent[]>({
-    queryKey: [url],
+    queryKey: ["/api/schedule-events", user?.id, dayOfWeek],
+    queryFn: async () => (await apiRequest("GET", url)).json(),
+    enabled: Boolean(user),
     retry: false,
     staleTime: 30000,
   });
@@ -154,10 +158,10 @@ export function useScheduleEvents(dayOfWeek?: number) {
     });
   }, []);
 
-  const isAuthenticated = !apiQuery.error && apiQuery.data !== undefined;
+  const isAuthenticated = Boolean(user);
   
-  if (isAuthenticated && apiQuery.data) {
-    const serverEvents = apiQuery.data;
+  if (isAuthenticated) {
+    const serverEvents = apiQuery.data ?? [];
     const events: ScheduleEvent[] = serverEvents.map(e => ({
       id: e.id,
       title: e.title,
@@ -193,7 +197,7 @@ export function useScheduleEvents(dayOfWeek?: number) {
     : guestEvents;
   
   return {
-    events: filteredEvents,
+    events: hasKnownSession ? filteredEvents : [],
     isLoading: apiQuery.isLoading,
     isAuthenticated: false,
     createEvent: createEventGuest,
