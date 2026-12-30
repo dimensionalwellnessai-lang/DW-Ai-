@@ -19,6 +19,11 @@ export function lifeProjectionKeys(method: string, url: string): string[] {
     results.add("/api/transitions");
     results.add("/api/life-os/together/calendar-outcomes");
   }
+  if (path === "/api/transitions/action") {
+    results.add("/api/operating-cycle");
+    results.add("/api/transitions");
+    results.add("/api/today");
+  }
   if (planning || externalSchedule || execution) {
     results.add("/api/operating-cycle");
     results.add("/api/transitions");

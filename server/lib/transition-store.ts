@@ -7,6 +7,7 @@ import { lockLifeSettings, synchronizeLifeTimezone } from "./life-timezone";
 import { readLifeOs } from "./life-os-store";
 import { externalEvents,type LifeOsProfile } from "@shared/life-os";
 import { storage } from "../storage";
+import { resolveCalendarOccurrence } from "@shared/operating-cycle";
 import {
   applyTransition, blankRecord, buildTransitionView, collectOccurrences, transitionWindow,
   validTimeZone, type TransitionAction, type TransitionPreferences, type TransitionRecord,
@@ -63,13 +64,24 @@ export class TransitionConflict extends Error {
   readonly code: 404 | 409 | 400;
   constructor(message: string, code: 404 | 409 | 400 = 409) { super(message); this.code = code; }
 }
-export async function recordTransition(userId: string, key: string, revision: number, action: TransitionAction, note?: string): Promise<TransitionRecord> {
-  // Validate against authoritative, user-scoped current sources. The key
-  // includes the exact scheduled start/end, invalidating stale notifications.
+export async function recordTransition(userId: string, key: string, revision: number, action: TransitionAction, note?: string, routineTimezone?: string): Promise<TransitionRecord> {
+  // Validate against authoritative, user-scoped current sources. A moved
+  // series occurrence keeps its original key and resolves at its current time.
   const [tasks, events, preferences, blocks,personal] = await Promise.all([storage.getTasks(userId), storage.getCalendarEvents(userId), readTransitionPreferences(userId), storage.getScheduleBlocks(userId),readLifeOs(userId)]);
+  const timezone = routineTimezone ?? preferences.timeZone;
   let start = NaN;
-  try { start = Date.parse(JSON.parse(key)[2]); } catch { /* invalid key */ }
-  const window = preferences.timeZone && Number.isFinite(start) ? transitionWindow(start, preferences.timeZone, blocks) : undefined;
+  let kind: unknown;
+  try {
+    const [sourceKind, id, originalStart] = JSON.parse(key);
+    kind = sourceKind;
+    const event = kind === "event" && events.find(event => event.id === id);
+    const selected = event && preferences.timeZone && resolveCalendarOccurrence(event, originalStart, preferences.timeZone);
+    start = Date.parse(selected ? selected.startTime : originalStart);
+  } catch { /* invalid key */ }
+  if (routineTimezone && (kind !== "routine" || action !== "complete" || !validTimeZone(routineTimezone))) {
+    throw new TransitionConflict("Choose an exact routine occurrence.", 400);
+  }
+  const window = timezone && Number.isFinite(start) ? transitionWindow(start, timezone, blocks) : undefined;
   const item = collectOccurrences(tasks,[...events,...(serverCalendarInfo(personal)?.stale?[]:externalEvents(personal,events,tasks,true))],window).items.find(i => i.key === key);
   if (!item && action !== "clear_note" && action !== "save_note") throw new TransitionConflict("This activity has changed or is unavailable. Refresh your plan.", 404);
   const client = await pool.connect();

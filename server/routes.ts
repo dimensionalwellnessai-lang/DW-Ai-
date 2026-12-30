@@ -1,4 +1,5 @@
 import { createCalendarOccurrence } from "./calendar-create";
+import { registerCalendarOccurrenceRoutes } from "./routes/calendar-occurrences";
 import {prepareChatSupport,isLocalChatRequest} from "./lib/chat-preflight";
 import {passiveSupport,permitsTool} from "@shared/support-modes";
 import { parseKnowledgeCommand } from "@shared/knowledge";
@@ -4888,6 +4889,7 @@ Return ONLY this exact JSON structure, no other text:
   });
   // ─────────────────────────────────────────────────────────────────────────────
 
+  registerCalendarOccurrenceRoutes(app);
   app.get("/api/calendar/:id", requireAuth, async (req, res) => {
     try {
       const event = await storage.getCalendarEventForUser(req.params.id, req.session.userId!);

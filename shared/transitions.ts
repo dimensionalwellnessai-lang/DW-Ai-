@@ -1,6 +1,7 @@
 import { agendaFor, calendarOccurrenceSource, isCycleAllDayEvent, isCycleTaskMirror, isValidTimedCalendarMirror, mirroredScheduleBlockIds, occurrences, scheduledInstant, type CycleBlock } from "./operating-cycle";
 import type { SupportPreference } from "./recovery";
 import { guidedCalendarKey, type GuidedCalendarSource } from "./guided-calendar-outcome";
+import { calendarOccurrenceOverrides } from "./calendar-occurrence";
 // Deterministic, provider-free transition policy. The schedule is not evidence
 // that the user is doing any activity. Only explicit actions record outcomes.
 export const transitionStatuses = ["pending", "preparing", "ready", "started", "completed", "partial", "skipped", "rest"] as const;
@@ -51,19 +52,32 @@ export function collectOccurrences(tasks: TimedTask[], events: TimedEvent[], win
     const task = event.linkedType === "task" && event.linkedId ? tasksById.get(event.linkedId) : undefined;
     const mirror = task && isCycleTaskMirror(event) && isValidTimedCalendarMirror(event, window?.timezone ?? "UTC");
     if (task && mirror) linked.add(task.id);
-    if (isCycleAllDayEvent(event)) continue;
     // Use the same recurrence and DST logic as Today and slot availability.
     const expanded = event.isRecurring && window ? occurrences(event, window.start, window.end, window.timezone) : null;
     if (expanded?.uncertain) excluded++;
-    const candidates = expanded ? expanded.ranges.map(([a,b]) => makeOccurrence("event", event.id, event.title, new Date(a).toISOString(), new Date(b).toISOString(), true)!) : [base];
-    for (const item of candidates) {
+    const anchorOverride = !window && event.isRecurring ? calendarOccurrenceOverrides(event.linkedMeta).get(base.start) : undefined;
+    if (anchorOverride?.kind === "cancelled") continue;
+    const defaultInstance = { start: Date.parse(base.start), end: Date.parse(base.end!), originalStart: Date.parse(base.start),
+      originalEnd: Date.parse(base.end!), details: anchorOverride?.details };
+    if (anchorOverride?.kind === "edited") {
+      defaultInstance.start = Date.parse(anchorOverride.details.startTime);
+      defaultInstance.end = Date.parse(anchorOverride.details.endTime);
+      defaultInstance.originalEnd = Date.parse(anchorOverride.originalEnd);
+    }
+    for (const instance of expanded?.instances ?? [defaultInstance]) {
+      if (instance.details?.isAllDay ?? isCycleAllDayEvent(event)) continue;
+      const original = new Date(instance.originalStart).toISOString();
+      const item = makeOccurrence("event", event.id, instance.details?.title ?? event.title,
+        new Date(instance.start).toISOString(), new Date(instance.end).toISOString(), !!event.isRecurring);
+      if (!item) continue;
+      item.key = occurrenceKey("event", event.id, original, new Date(instance.originalEnd).toISOString());
       if(event.external)item.external=true;
       if (task?.isCompleted || task?.status === "completed" || task?.status === "done" || task?.status === "cancelled") continue;
       if (task && !event.external && ((!expanded?.uncertain && instant(task.scheduledStart) === item.start) || (mirror && !event.isRecurring))) {
         linked.add(task.id);
         item.reminderTaskId = task.id;
       }
-      const source = calendarOccurrenceSource(event, item.start, window?.timezone);
+      const source = calendarOccurrenceSource(event, original, window?.timezone);
       if (source) item.calendarSource = source;
       items.push(item);
     }
@@ -139,7 +153,7 @@ export function buildTransitionView(tasks: TimedTask[], events: TimedEvent[], re
   return { preferences, now: current, next, recent, lastReported, savedNotes: records.filter(record => !!record.note), excluded, asOf: at };
 }
 export function isGuidedComplete(item: Occurrence, completed: ReadonlySet<string>) {
-  return item.kind === "event" && !item.external && completed.has(guidedCalendarKey({
+  return item.kind === "event" && !item.external && completed.has(guidedCalendarKey(item.calendarSource ?? {
     eventId: item.sourceId,
     occurrenceStart: item.recurring ? item.start : null,
   }));

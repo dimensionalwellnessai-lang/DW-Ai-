@@ -46,9 +46,8 @@ import remarkGfm from "remark-gfm";
 import { Input } from "@/components/ui/input";
 import { readTalkDeviceSession, talkDeviceKey, writeTalkDeviceSession } from "@/lib/talk-device-storage";
 import { calendarDate } from "@/lib/calendar-activity";
-import { calendarEventHref, calendarLocalDate, calendarOccurrenceZone } from "@/lib/calendar-view";
+import { calendarEventHref, calendarOccurrenceZone } from "@/lib/calendar-view";
 import type { CalendarEvent } from "@shared/schema";
-import type { CycleAgendaView } from "@shared/operating-cycle";
 import type { GuidedCalendarSource } from "@shared/guided-calendar-outcome";
 import { intent } from "@shared/together";
 import { deviceTimezone } from "@/hooks/use-life-projections";
@@ -231,26 +230,25 @@ export function TalkItOutPage() {
     ? calendarEventId
     : null;
   const calendarContext = useQuery<CalendarEvent & { calendarSource?: GuidedCalendarSource }>({
-    queryKey: ["dw-calendar-context", ownerId, validCalendarEventId, occurrenceStart, occurrenceZone],
+    queryKey: ["/api/calendar", "dw-context", ownerId, validCalendarEventId, occurrenceStart, occurrenceZone],
     enabled: Boolean(ownerId && validCalendarEventId),
-    retry: false,
+    retry: false, staleTime: 0,
     queryFn: async ({ signal }) => {
-      const eventResponse = await fetch(`/api/calendar/${encodeURIComponent(validCalendarEventId!)}`, { signal, credentials: "include" });
-      if (!eventResponse.ok) throw new Error([401, 403, 404].includes(eventResponse.status) ? "Calendar activity unavailable" : "Calendar activity could not be verified");
-      const event: CalendarEvent = await eventResponse.json();
-      if (event.id !== validCalendarEventId || event.userId !== ownerId) throw new Error("Calendar activity unavailable");
+      const path = `/api/calendar/${encodeURIComponent(validCalendarEventId!)}`;
       if (occurrenceStart !== null) {
         const date = calendarDate(occurrenceStart);
         if (!date || date.toISOString() !== occurrenceStart) throw new Error("Calendar activity unavailable");
-        const timezone = occurrenceZone ?? deviceTimezone();
-        const params = new URLSearchParams({ date: calendarLocalDate(date, timezone), timezone });
-        const response = await fetch(`/api/operating-cycle/agenda?${params}`, { signal, credentials: "include" });
-        if (!response.ok) throw new Error(response.status === 401 ? "Calendar activity unavailable" : "Calendar activity could not be verified");
-        const agenda: CycleAgendaView = await response.json();
-        const item = agenda.items.find(row => row.calendarSource?.eventId === validCalendarEventId && row.calendarSource?.occurrenceStart === occurrenceStart);
-        if (!item) throw new Error("Calendar activity unavailable");
-        return { ...event, startTime: item.start, endTime: item.end, calendarSource: item.calendarSource };
+        const params = new URLSearchParams({ timezone: occurrenceZone ?? deviceTimezone() });
+        const response = await fetch(`${path}/occurrences/${encodeURIComponent(occurrenceStart)}?${params}`, { signal, credentials: "include" });
+        if (!response.ok) throw new Error([401, 403, 404].includes(response.status) ? "Calendar activity unavailable" : "Calendar activity could not be verified");
+        const { event, source }: { event: CalendarEvent; source: GuidedCalendarSource } = await response.json();
+        if (event.id !== validCalendarEventId || event.userId !== ownerId || source.occurrenceStart !== occurrenceStart) throw new Error("Calendar activity unavailable");
+        return { ...event, calendarSource: source };
       }
+      const eventResponse = await fetch(path, { signal, credentials: "include" });
+      if (!eventResponse.ok) throw new Error([401, 403, 404].includes(eventResponse.status) ? "Calendar activity unavailable" : "Calendar activity could not be verified");
+      const event: CalendarEvent = await eventResponse.json();
+      if (event.id !== validCalendarEventId || event.userId !== ownerId) throw new Error("Calendar activity unavailable");
       return event;
     },
   });
@@ -1501,6 +1499,7 @@ export function TalkItOutPage() {
                 <Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5" onClick={() => setBodyScanOpen(true)} data-testid="button-chat-body-scan">
                   <ScanLine className="h-4 w-4" aria-hidden="true" /> Body Scan
                 </Button>
+                <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => journey.open("/life-system-import")}>Import a file</Button>
                 <Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5" aria-pressed={voiceModeActive}
                   onClick={() => {
                     const next = !voiceModeActive;
@@ -1551,7 +1550,7 @@ export function TalkItOutPage() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Talk to DW…"
+              placeholder="Ask DW…"
               aria-label="Message DW"
               className="min-h-11 max-h-36 min-w-0 flex-1 resize-none rounded-xl border-0 bg-transparent font-body text-base shadow-none focus-visible:ring-1 focus-visible:ring-primary"
               rows={1}

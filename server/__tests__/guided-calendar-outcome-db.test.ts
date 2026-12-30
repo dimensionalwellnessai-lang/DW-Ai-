@@ -6,6 +6,7 @@ import { eq, inArray } from "drizzle-orm";
 import { calendarEvents, guidedCalendarReports, users } from "@shared/schema";
 import { begin, starter, type RecordState } from "@shared/together";
 import { guidedCalendarSource } from "@shared/guided-calendar-outcome";
+import type { CalendarOccurrenceView } from "@shared/calendar-occurrence";
 
 const url = process.env.DWAI_CYCLE_TEST_DB_URL;
 const owner = randomUUID();
@@ -32,6 +33,7 @@ describe.skipIf(!url)("guided calendar outcome persistence", () => {
     process.env.DATABASE_URL = url!;
     dbModule = await import("../db");
     const { registerOperatingCycleRoutes } = await import("../routes/operating-cycle");
+    const { registerCalendarOccurrenceRoutes } = await import("../routes/calendar-occurrences");
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
@@ -39,6 +41,7 @@ describe.skipIf(!url)("guided calendar outcome persistence", () => {
       next();
     });
     registerOperatingCycleRoutes(app);
+    registerCalendarOccurrenceRoutes(app);
     await dbModule.db.insert(users).values([owner, other].map(id => ({ id, email: id + "@example.test" })));
     await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); });
     origin = "http://127.0.0.1:" + (server.address() as { port: number }).port;
@@ -106,6 +109,64 @@ describe.skipIf(!url)("guided calendar outcome persistence", () => {
 
     const rows = await db.select().from(guidedCalendarReports).where(eq(guidedCalendarReports.userId, owner));
     expect(rows).toHaveLength(1);
+  });
+
+  it("moves and removes only the selected series slot, preserving occurrence identity and saved progress", async () => {
+    const { db } = dbModule;
+    const { storage } = await import("../storage");
+    const [series] = await db.insert(calendarEvents).values({
+      userId: owner, title: "Weekly practice", isRecurring: true, recurrenceRule: "weekly",
+      startTime: "2027-01-04T18:00:00.000Z", endTime: "2027-01-04T18:30:00.000Z", linkedMeta: { recurrenceTimezone: "UTC" },
+    }).returning();
+    const original = "2027-01-11T18:00:00.000Z";
+    const sibling = "2027-01-18T18:00:00.000Z";
+    const moved = "2027-02-16T19:00:00.000Z";
+    const exact = (slot: string) => `/api/calendar/${series.id}/occurrences/${encodeURIComponent(slot)}?timezone=UTC`;
+    const details = { title: "Rescheduled practice", description: "Keep the saved step", startTime: moved,
+      endTime: "2027-02-16T19:45:00.000Z", eventType: "event", isAllDay: false, location: null, meetingLink: null };
+    const draft = { expectedOwner: owner, revision: 0, details };
+    expect((await request("", exact(original))).status).toBe(401);
+    expect((await request(other, exact(original))).status).toBe(404);
+    expect((await request(other, exact(original), "DELETE", { expectedOwner: other, revision: 0 })).status).toBe(404);
+    expect((await request(owner, exact(original), "PATCH", { ...draft, expectedOwner: other })).status).toBe(409);
+    expect((await request(owner, exact("2027-01-12T18:00:00.000Z"), "PATCH", draft)).status).toBe(404);
+
+    const before = await (await request(owner, exact(original))).json() as CalendarOccurrenceView;
+    const current = await (await request(owner, path)).json() as RecordState;
+    const session = begin({ ...starter("clean"), calendarSource: before.source });
+    const started = await (await request(owner, path, "PUT", { revision: current.revision, session })).json() as RecordState;
+    expect(started.session?.plan.calendarSource).toEqual(before.source);
+
+    const edit = await request(owner, exact(original), "PATCH", draft);
+    expect(edit.status).toBe(200);
+    const updated = await edit.json() as CalendarOccurrenceView;
+    expect(updated).toMatchObject({ source: before.source, revision: 1, event: { title: details.title, startTime: moved } });
+    expect(await (await request(owner, exact(original), "PATCH", draft)).json()).toEqual(updated);
+    expect((await request(owner, exact(original), "PATCH", { ...draft, details: { ...details, title: "Stale change" } })).status).toBe(409);
+    // A separate series edit cannot erase an already committed occurrence change.
+    await storage.updateCalendarEventForUser(series.id, owner, { linkedMeta: { location: "Series location" } });
+    expect(await (await request(owner, exact(original))).json()).toMatchObject({ event: { title: details.title, startTime: moved }, source: before.source });
+
+    const agenda = async (date: string) => (await (await request(owner, `/api/operating-cycle/agenda?date=${date}&timezone=UTC`)).json()).items;
+    expect(await agenda("2027-01-11")).toEqual([]);
+    expect(await agenda("2027-02-16")).toMatchObject([{ calendarSource: before.source, title: details.title, start: moved }]);
+    expect(await (await request(owner, exact(sibling))).json()).toMatchObject({ event: { startTime: sibling, title: series.title } });
+    const complete = await request(owner, path + "/calendar-outcome", "POST", { revision: started.revision, status: "completed" });
+    expect(complete.status).toBe(200);
+    expect(await (await request(owner, exact(original))).json()).toMatchObject({ guidedStatus: "completed" });
+    expect((await request(owner, exact(original), "DELETE", { expectedOwner: owner, revision: 0 })).status).toBe(409);
+    const removed = { expectedOwner: owner, revision: 1 };
+    expect((await request(owner, exact(original), "DELETE", removed)).status).toBe(200);
+    expect((await request(owner, exact(original), "DELETE", removed)).status).toBe(200);
+    expect((await request(owner, exact(original))).status).toBe(404);
+    expect(await agenda("2027-02-16")).toEqual([]);
+    expect((await request(owner, exact(sibling))).status).toBe(200);
+    expect((await request(owner, exact(series.startTime), "DELETE", { expectedOwner: owner, revision: 0 })).status).toBe(200);
+    expect((await request(owner, exact(series.startTime))).status).toBe(404);
+    expect((await request(owner, exact(sibling))).status).toBe(200);
+    expect((await readWeek(owner)).guidedCalendarReports).toEqual(expect.arrayContaining([
+      expect.objectContaining({ eventId: series.id, occurrenceStart: original, calendarAvailable: false, status: "completed", title: details.title }),
+    ]));
   });
 });
 

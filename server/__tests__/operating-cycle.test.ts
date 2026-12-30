@@ -12,7 +12,9 @@ import {
   type ScheduleRequest,
 } from "@shared/operating-cycle";
 import { planAction, scheduleRequestSchema } from "../lib/operating-cycle-action";
-import { collectOccurrences, reminderIdentity } from "@shared/transitions";
+import { collectOccurrences, isGuidedComplete, reminderIdentity } from "@shared/transitions";
+import { calendarOccurrenceMetadataKey } from "@shared/calendar-occurrence";
+import { guidedCalendarKey } from "@shared/guided-calendar-outcome";
 import { chooseSlot } from "@shared/journey";
 
 const now = Date.parse("2026-03-08T16:00:00Z");
@@ -165,6 +167,20 @@ describe("operating cycle", () => {
     expect(invalid).toEqual({ items: [], uncertain: ["Check my notes"] });
     expect(collectOccurrences(input.tasks, input.events).items).toEqual([]);
     expect(() => planAction(input, "u", req, now)).toThrow(/could not be checked/);
+  });
+  it("preserves the guided and timed transition identity when an exact occurrence moves", () => {
+    const startTime = "2026-03-08T17:00:00.000Z", endTime = "2026-03-08T17:30:00.000Z";
+    const movedStart = "2026-03-09T18:00:00.000Z", movedEnd = "2026-03-09T18:45:00.000Z";
+    const event = { id: "series", title: "Weekly practice", startTime, endTime, isRecurring: true, recurrenceRule: "weekly" };
+    const before = collectOccurrences([], [event], { start: Date.parse(startTime), end: Date.parse(endTime), timezone: "UTC" }).items[0];
+    const revised = { ...event, linkedMeta: { recurrenceTimezone: "UTC", [calendarOccurrenceMetadataKey]: { [startTime]: {
+      revision: 1, kind: "edited", originalEnd: endTime, timezone: "UTC",
+      details: { title: "Moved practice", startTime: movedStart, endTime: movedEnd, eventType: "event", description: null, isAllDay: false, location: null, meetingLink: null },
+    } } } };
+    const after = collectOccurrences([], [revised], { start: Date.parse(movedStart), end: Date.parse(movedEnd), timezone: "UTC" }).items[0];
+    expect(after).toMatchObject({ key: before.key, calendarSource: before.calendarSource, start: movedStart, title: "Moved practice" });
+    expect(isGuidedComplete(after, new Set([guidedCalendarKey(before.calendarSource!)]))).toBe(true);
+    expect(collectOccurrences([], [revised], { start: Date.parse(startTime), end: Date.parse(endTime), timezone: "UTC" }).items).toEqual([]);
   });
   it("projects a local multi-day timeline with DST, owner-only links and exact series sources", () => {
     const zone = "America/Los_Angeles";

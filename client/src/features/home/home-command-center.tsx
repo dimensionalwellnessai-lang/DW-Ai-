@@ -3,7 +3,9 @@ import { ownerStorageKey } from "@/lib/onboarding";
 import { CommandCenterOrbit } from "@/components/home/command-center-orbit";
 import { AdaptiveHomeRail } from "./components/AdaptiveHomeRail";
 import { CosmicHomeShortcut } from "./components/CosmicHomeShortcut";
-import { HomeRail } from "./components/HomeRail";
+import { HomeConversationComposer } from "./components/HomeConversationComposer";
+import { homeDaypart, useHomeClock } from "./home-daypart";
+import "./lake-home.css";
 import { useSupportExperience } from "@/hooks/use-support-experience";
 import { LifeShortcuts } from "./components/LifeShortcuts";
 import { HomeSearch } from "./components/HomeSearch";
@@ -13,7 +15,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Input } from "@/components/ui/input";
 import { JourneyLink, useJourneyNavigation, useJourneyScroll } from "@/lib/journey-navigation";
-import { DWOrb } from "@/components/dw-orb";
 import { HamburgerMenu } from "@/components/hamburger-menu";
 import { ProactiveCard } from "@/components/proactive-card";
 import type { ProactiveCardProps } from "@/components/proactive-card";
@@ -156,12 +157,7 @@ function getDynamicAffirmation(energyLevel: number | null, moodLevel: number | n
   return pool[idx];
 }
 
-function getGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 17) return "Good afternoon";
-  return "Good evening";
-}
+const greetings = { morning: "Good morning", midday: "Good afternoon", evening: "Good evening", night: "Good evening" };
 
 function truncateDirection(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
@@ -189,7 +185,7 @@ function HomeDetails({ owner, testId, mode, label, children }: {
       if (isOpen) sections.add(section);
       else sections.delete(section);
       openedHomeSections.set(sectionOwner, sections);
-    }} className="rounded-2xl border border-border/70" data-testid={testId}>
+    }} className="lake-disclosure rounded-2xl border border-border/70" data-testid={testId}>
       <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {label}
       </summary>
@@ -200,6 +196,8 @@ function HomeDetails({ owner, testId, mode, label, children }: {
 
 export default function HomeCommandCenter() {
   const { user } = useAuth();
+  const now = useHomeClock();
+  const daypart = homeDaypart(now);
   const done = !!user?.onboardingCompleted || isConversationalOnboardingDone(user?.id);
   const skipped = isConversationalOnboardingSkipped(user?.id);
   usePageMeta("Home", "Your command center with adaptive guidance from DW.");
@@ -719,39 +717,33 @@ export default function HomeCommandCenter() {
 
   const showSetupPriority = showOnboardingCard || showFinishSetupCard;
   const priorityCard = renderPriorityCard();
-  const discoveryRail = (
-    <HomeRail title="Discover something" testId="home-explore-carousel" ownerId={user?.id}>
-      <ExploreCard />
-      <EntertainmentCard />
-      <CreatorsCard />
-      <CompanionshipCard />
-    </HomeRail>
-  );
   return (
-    <div className="flex min-h-0 flex-1 flex-col dw-premium-bg">
+    <div className="lake-home flex min-h-0 flex-1 flex-col" data-testid="home-lake-scene" data-daypart={daypart}>
       <header className="shrink-0">
-        <div className="mx-auto flex min-h-12 max-w-lg items-center justify-between border-b border-border/45 px-3">
+        <div className="lake-home-header">
+          <div className="mx-auto flex min-h-14 max-w-xl items-center justify-between px-4 sm:px-7">
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
-            className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-h-11 items-center gap-2 rounded-lg px-1.5 text-foreground"
             aria-label="Open menu"
             data-testid="btn-menu"
           >
-            <DWOrb size={13} />
-            <span className="font-display text-lg font-semibold leading-none">dwai</span>
-            <Menu className="ml-1 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            <Menu className="h-5 w-5" aria-hidden="true" />
+            <span className="text-base font-semibold leading-none tracking-wide">DWAI</span>
           </button>
           <HomeSearch />
+          </div>
         </div>
-        <div className="mx-auto min-w-0 max-w-lg px-4 pt-3 text-center">
+        <div className="lake-dashboard lake-hero-intro text-left">
+        <div className="lake-day-heading min-w-0">
           {!editingName && (
-            <time dateTime={todayDateKey()} className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-              {new Date().toLocaleDateString(undefined, { weekday: "short", month: "long", day: "numeric" })}
+            <time dateTime={todayDateKey()} className="lake-date mb-2 block">
+              {now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
             </time>
           )}
           {user && editingName ? (
-            <div className="flex items-center justify-center gap-1.5">
+            <div className="flex items-center gap-1.5">
               <Input
                 ref={nameInputRef}
                 value={nameInput}
@@ -784,13 +776,13 @@ export default function HomeCommandCenter() {
               </button>
             </div>
           ) : (
-            <div className="flex items-center justify-center gap-1">
-              <h1 className="font-display text-[1.65rem] font-medium leading-tight tracking-tight text-foreground" data-testid="text-greeting">
-                {getGreeting()}{firstName ? `, ${firstName}` : ""}
+            <div className="flex min-w-0 items-center gap-1">
+              <h1 className="lake-greeting text-foreground" data-testid="text-greeting">
+                {greetings[daypart]}{firstName ? `, ${firstName}` : ""}
               </h1>
               {user && <button
                 onClick={startEditingName}
-                className="flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-muted-foreground transition-colors"
+                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-foreground"
                 aria-label="Edit preferred name"
                 data-testid="btn-edit-name"
               >
@@ -798,32 +790,29 @@ export default function HomeCommandCenter() {
               </button>}
             </div>
           )}
-          {!summary.isLoading && <p className="mt-1 text-[13px] leading-tight text-muted-foreground" data-testid="text-affirmation">
-            {getDynamicAffirmation(summary.energyLevel, summary.moodLevel)}
-          </p>}
-          {directionLine && (
-            <p className="text-xs text-muted-foreground italic leading-tight mt-1" data-testid="text-direction-line">
-              {directionLine}
-            </p>
-          )}
+        </div>
         </div>
       </header>
       <div ref={homeScroll} className="min-h-0 flex-1 overflow-y-auto" data-testid="home-scroll-region">
-        <div className="mx-auto w-full max-w-lg space-y-5 px-4 pb-8">
-          <CommandCenterOrbit shortcuts={
-            <>
-              <CosmicHomeShortcut ownerId={user?.id} />
-              {user && <JourneyLink href="/my-plan?view=support" className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm text-primary focus-visible:ring-2 focus-visible:ring-primary" aria-label="Support and quiet mode">
-                <Moon className="h-4 w-4" aria-hidden="true" />
-                {homeSupport.verified && homeSupport.quiet ? "Quiet is on" : "Quiet mode"}
-              </JourneyLink>}
-            </>
-          } />
+        <div className="lake-dashboard lake-dashboard-content space-y-4">
+          <HomeConversationComposer key={user?.id ?? "guest"} owner={user?.id} />
           <AdaptiveHomeRail reducedCapacity={checkedInWithLowCapacity} setupCard={showSetupPriority ? <section data-testid="section-priority-card">{priorityCard}</section> : undefined} />
           {!user && <JourneyLink href="/login" className="inline-flex min-h-11 items-center text-sm text-primary">Sign in to save your plan and activity</JourneyLink>}
-          {!holdDiscovery && discoveryRail}
+          {user && <div className="flex flex-wrap items-center justify-between gap-x-3 px-1">
+            <JourneyLink href="/my-life" className="lake-soft-link">Master Life Plan <ChevronRight className="size-4" aria-hidden="true" /></JourneyLink>
+            <JourneyLink href="/my-plan?view=support" className="lake-soft-link" aria-label="Support and quiet mode">
+              <Moon className="size-4" aria-hidden="true" />
+              {homeSupport.verified && homeSupport.quiet ? "Quiet is on" : "Quiet mode"}
+            </JourneyLink>
+          </div>}
+          <HomeDetails owner={user?.id} testId="home-life-areas" label="Life areas">
+            <CommandCenterOrbit shortcuts={<CosmicHomeShortcut ownerId={user?.id} />} />
+          </HomeDetails>
           {/* Manual access stays available during quiet periods without unsolicited prompts. */}
           {user && <HomeDetails key={holdDiscovery ? "manual" : "regular"} mode={holdDiscovery ? "manual" : "regular"} owner={user.id} testId="home-daily-details" label="Review today & check in">
+          {!summary.isLoading && !suppressPrompts && <p className="px-1 text-sm text-muted-foreground" data-testid="text-affirmation">
+            {getDynamicAffirmation(summary.energyLevel, summary.moodLevel)}
+          </p>}
           <DashboardCommandBlocks
             state={dashboardState}
             onNavigate={handleDashboardNavigate}
@@ -888,8 +877,12 @@ export default function HomeCommandCenter() {
           {/* Agentic Companion — proactive layer (SPEC_14) */}
           {!suppressPrompts && isFeatureEnabled("dwProactiveNotices") && <DwNoticed />}
 
-          {holdDiscovery && discoveryRail}
           </HomeDetails>}
+          <HomeDetails owner={user?.id} testId="home-discovery-disclosure" label="Discover something">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <ExploreCard /><EntertainmentCard /><CreatorsCard /><CompanionshipCard />
+            </div>
+          </HomeDetails>
           {user && (
             <HomeDetails owner={user.id} testId="home-shortcuts-disclosure" label="Home shortcuts"><LifeShortcuts /></HomeDetails>
           )}

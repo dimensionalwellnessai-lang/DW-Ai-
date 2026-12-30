@@ -10,7 +10,9 @@ const actionSchema = z.object({
   revision: z.number().int().nonnegative(),
   action: z.enum(transitionActions),
   note: z.string().trim().min(1).max(500).optional(),
-}).strict().refine(v => v.action === "save_note" ? !!v.note : v.note === undefined, "Supply a note only for save_note");
+  routineTimezone: z.string().refine(validTimeZone).optional(),
+}).strict().refine(v => v.action === "save_note" ? !!v.note : v.note === undefined, "Supply a note only for save_note")
+  .refine(v => !v.routineTimezone || v.action === "complete", "Routine time zone applies to completion only");
 
 export function registerTransitionRoutes(app: Express): void {
   app.get("/api/transitions", requireAuth, async (req,res) => {
@@ -29,9 +31,9 @@ export function registerTransitionRoutes(app: Express): void {
     res.set("Cache-Control","private, no-store");
     const parsed = actionSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Invalid transition action." });
-    const { key, revision, action, note } = parsed.data;
+    const { key, revision, action, note, routineTimezone } = parsed.data;
     try {
-      const record = await recordTransition(req.session.userId!,key,revision,action,note);
+      const record = await recordTransition(req.session.userId!,key,revision,action,note,routineTimezone);
       res.json({ record });
     } catch (err) {
       if (err instanceof TransitionConflict) return res.status(err.code).json({ error: err.message });

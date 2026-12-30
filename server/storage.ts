@@ -1,3 +1,4 @@
+import { calendarMetadata, calendarOccurrenceMetadataKey, omitCalendarOccurrenceOverrides } from "@shared/calendar-occurrence";
 import {
   users,
   usageMeters,
@@ -1916,17 +1917,27 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createCalendarEvent(event: InsertCalendarEvent): Promise<CalendarEvent> {
-    const [created] = await db.insert(calendarEvents).values(event).returning();
+    const [created] = await db.insert(calendarEvents).values({ ...event, linkedMeta: omitCalendarOccurrenceOverrides(event.linkedMeta) }).returning();
     return created;
   }
 
   async createCalendarEvents(events: InsertCalendarEvent[]): Promise<CalendarEvent[]> {
     if (events.length === 0) return [];
-    return await db.insert(calendarEvents).values(events).returning();
+    return await db.insert(calendarEvents).values(events.map(event => ({ ...event, linkedMeta: omitCalendarOccurrenceOverrides(event.linkedMeta) }))).returning();
   }
 
   async updateCalendarEventForUser(id: string, userId: string, data: Partial<CalendarEvent>): Promise<CalendarEvent | undefined> {
-    const [updated] = await db.update(calendarEvents).set(data)
+    const provided = omitCalendarOccurrenceOverrides(data.linkedMeta);
+    const metadata = calendarMetadata(provided);
+    const [updated] = await db.update(calendarEvents).set({
+      ...data,
+      ...(provided !== undefined ? { linkedMeta: sql`CASE
+        WHEN ${calendarEvents.linkedMeta} ? ${calendarOccurrenceMetadataKey} THEN
+          jsonb_build_object('recurrenceTimezone', ${calendarEvents.linkedMeta}->'recurrenceTimezone') || ${JSON.stringify(metadata)}::jsonb ||
+          jsonb_build_object(${calendarOccurrenceMetadataKey}::text, ${calendarEvents.linkedMeta}->${calendarOccurrenceMetadataKey}::text)
+        ELSE ${provided === null ? sql`NULL` : sql`${JSON.stringify(provided)}::jsonb`}
+      END` } : {}),
+    })
       .where(and(eq(calendarEvents.id, id), eq(calendarEvents.userId, userId))).returning();
     return updated || undefined;
   }

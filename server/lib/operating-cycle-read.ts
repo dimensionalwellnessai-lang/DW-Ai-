@@ -5,7 +5,9 @@ import { externalEvents } from "@shared/life-os";
 import { db } from "../db";
 import { agendaFor, applyAgendaGuidedReports, type CycleInput } from "@shared/operating-cycle";
 import { guidedCalendarKey } from "@shared/guided-calendar-outcome";
+import { occurrenceKey, transitionStatuses, type TransitionStatus } from "@shared/transitions";
 import {
+  adaptiveTransitionRecords,
   calendarEvents,
   dwFollowups,
   dwInsights,
@@ -46,13 +48,34 @@ export async function readCalendarAgenda(tx: Tx, userId: string, start: number, 
   const input = await readAgendaSources(tx, userId, Date.now());
   const agenda = agendaFor(input, start, end, zone);
   const keys = agenda.items.flatMap(item => item.calendarSource ? [guidedCalendarKey(item.calendarSource)] : []);
-  if (!keys.length) return { ...agenda, calendar: input.externalCalendar ?? null };
-  const reports = await tx.select({
-    occurrenceKey: guidedCalendarReports.occurrenceKey, status: guidedCalendarReports.status,
-  }).from(guidedCalendarReports).where(and(
-    eq(guidedCalendarReports.userId, userId), inArray(guidedCalendarReports.occurrenceKey, keys),
-  ));
-  return { ...agenda, items: applyAgendaGuidedReports(agenda.items, reports), calendar: input.externalCalendar ?? null };
+  const routineKeys = new Map(agenda.items.flatMap(item =>
+    item.kind === "routine" && item.scheduleBlockId && !item.external && !item.calendarSource
+      ? [[item.id, occurrenceKey("routine", item.scheduleBlockId, item.start, item.end)] as const]
+      : []));
+  const [reports, routineRecords] = await Promise.all([
+    keys.length ? tx.select({
+      occurrenceKey: guidedCalendarReports.occurrenceKey, status: guidedCalendarReports.status,
+    }).from(guidedCalendarReports).where(and(
+      eq(guidedCalendarReports.userId, userId), inArray(guidedCalendarReports.occurrenceKey, keys),
+    )) : [],
+    routineKeys.size ? tx.select({
+      key: adaptiveTransitionRecords.occurrenceKey, status: adaptiveTransitionRecords.status, revision: adaptiveTransitionRecords.revision,
+    }).from(adaptiveTransitionRecords).where(and(
+      eq(adaptiveTransitionRecords.userId, userId), inArray(adaptiveTransitionRecords.occurrenceKey, [...routineKeys.values()]),
+    )) : [],
+  ]);
+  const records = new Map(routineRecords.map(record => [record.key, record]));
+  const items = applyAgendaGuidedReports(agenda.items, reports).map(item => {
+    const key = routineKeys.get(item.id);
+    if (!key) return item;
+    const saved = records.get(key);
+    const status = saved?.status as TransitionStatus | undefined;
+    const routineTransition = status && transitionStatuses.includes(status) && saved
+      ? { status, revision: saved.revision }
+      : { status: "pending" as const, revision: 0 };
+    return { ...item, routineTransition, completed: routineTransition.status === "completed" };
+  });
+  return { ...agenda, items, calendar: input.externalCalendar ?? null };
 }
 
 export async function readCycle(tx: Tx, userId: string, now = Date.now()): Promise<CycleInput> {

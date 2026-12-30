@@ -126,6 +126,22 @@ Reproduce the mobile regression with `scripts/verify-dwai-browser.mjs` and the t
 
 **Verified:** The timed day passed through a failed offline edit, low-energy adjustment, opening the exact workout from DW’s support options, simulated camera permission denial, resume after cold Home, one Review receipt and the following morning. The final client suite passed 672 tests. The focused server suites passed 60 tests, and 10 mounted HTTP tests passed on fresh PostgreSQL. A task with a saved start and no end appears at that time, can be guided and leaves time slots available for bookings. The short-viewport browser run captured the exact workout, task and routine previews and verified that names alone do not identify sessions.
 
+## Dec 30 lake Home review candidate
+
+This candidate continues draft PR #327 from `d1ce7d4811963a3216c2ab9bb11c37c85c016ba0`. The dedicated private design thread returned “Not Found” in the available browser. The specific owner messages, voice transcript, and original image could not be recovered from the available conversation or saved files. The review uses the confirmed requirements supplied in the development conversation. The four local WebP files in `client/public/home-scene` are original views of the same painted mountain lake, with different light and the same terrain. The illustration and placement are choices for review.
+
+| Review point | What the candidate shows |
+| --- | --- |
+| A familiar environment | The artwork extends to the mobile edges. The local clock chooses morning, midday, evening or night. The header, composer, dashboard controls and five tabs keep their order. The scene is static between dayparts and takes no location permission. |
+| Visible dashboard | One carousel uses real owned schedule, saved practice, capacity and journey/work projections. Only the active card is keyboard-accessible. Touch, keyboard arrows and explicitly labeled buttons can move it. Existing review, Life areas and discovery destinations remain visible as named links or disclosures. Quiet mode keeps Calendar and direct Resume available and lets the user open the carousel intentionally. |
+| Conversation | The field reads `Ask DW…`. Home opens an editable Talk draft with a separate send action. Existing search, file import, Body Scan photo permission, plan creation and support tools remain reachable. General chat file or image analysis requires additional integration coverage. The private runner uses local responses and disables provider calls. |
+| Calendar and explicit completion | Edit or delete a single recurring occurrence separately from its series. The original occurrence ID keeps saved guidance and Weekly Review continuity when the scheduled time or title changes. Cancellation hides only that occurrence and retains recorded history. Explicit task completion updates the owned task, and routine completion applies to that exact dated routine. These actions use separate records from guided Calendar outcomes. |
+| Pending signoff | Owner review of the visual hierarchy and carousel ranking precedes a new phone test. Native VoiceOver, notifications, camera/mic behavior and live integrations remain open. The older Mac and phone test environments are separate from this local candidate. |
+
+The review package starts a temporary local database with fictional records that exercise distinct carousel cards and existing workflows. It also reports booking and session boundaries separately from visual feedback. Private-beta signoff remains open.
+
+The focused occurrence suite passed 54 tests against disposable PostgreSQL and shared policies. These covered owner, foreign and guest reads, a move across months, optimistic revisions, idempotent retries, preserving a sibling and series settings, and a single outcome after moving a running activity. Routine completion was exercised through mounted HTTP for one exact occurrence and an idempotent retry. The client passed 679 tests. Subscription export/sync of occurrence exceptions remains a separate gate.
+
 ## Owners and dependencies for remaining review
 
 - **Physical test devices:** iOS and Android for voice, microphone/camera permissions, native reminders, assistive technologies and interrupted sessions. Use consenting testers with fictional records.

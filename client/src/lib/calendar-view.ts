@@ -25,6 +25,11 @@ export function calendarOccurrenceZone(value: string | null): string | undefined
   return value && value.length <= 80 && isTimezone(value) ? value : undefined;
 }
 
+export function calendarOccurrenceApiPath(eventId: string, occurrenceStart: string, timezone: string): string {
+  return "/api/calendar/" + encodeURIComponent(eventId) + "/occurrences/" + encodeURIComponent(occurrenceStart) +
+    "?" + new URLSearchParams({ timezone });
+}
+
 export function calendarEventHref(id: string, date?: Date, from: CalendarViewMode = "events", occurrenceStart?: string | null, timezone?: string): string {
   const params = new URLSearchParams({ view: "event", selected: id, from });
   if (date) params.set("date", format(date, "yyyy-MM-dd"));

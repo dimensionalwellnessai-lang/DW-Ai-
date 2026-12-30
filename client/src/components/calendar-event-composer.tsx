@@ -17,9 +17,10 @@ const eventTypes = [
   ["wake_up", "Morning anchor"], ["wind_down", "Wind down"], ["meal_prep", "Meal prep"],
 ] as const;
 
-export function CalendarEventComposer({ date, event, onClose, onSave }: {
+export function CalendarEventComposer({ date, event, occurrenceOnly = false, onClose, onSave }: {
   date: Date;
   event?: CalendarEvent;
+  occurrenceOnly?: boolean;
   onClose: () => void;
   onSave: (draft: CalendarDraft, requestId: string) => Promise<void>;
 }) {
@@ -43,8 +44,8 @@ export function CalendarEventComposer({ date, event, onClose, onSave }: {
   const [allDay, setAllDay] = useState(details.isAllDay);
   const [location, setLocation] = useState(details.location ?? "");
   const [meetingLink, setMeetingLink] = useState(details.meetingLink ?? "");
-  const [recur, setRecur] = useState(event?.recurrenceRule ?? "");
-  const [until, setUntil] = useState(event?.recurrenceEndDate?.slice(0, 10) ?? "");
+  const [recur, setRecur] = useState(occurrenceOnly ? "" : event?.recurrenceRule ?? "");
+  const [until, setUntil] = useState(occurrenceOnly ? "" : event?.recurrenceEndDate?.slice(0, 10) ?? "");
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const request = useRef<{ draft: string; id: string }>();
@@ -88,8 +89,10 @@ export function CalendarEventComposer({ date, event, onClose, onSave }: {
     setSaving(true);
     try {
       await onSave(draft, request.current.id);
-    } catch {
-      setError(navigator.onLine
+    } catch (failure) {
+      setError(occurrenceOnly && failure instanceof Error && failure.message.startsWith("409:")
+        ? "This occurrence changed. Close the editor and reload its details."
+        : navigator.onLine
         ? "Calendar could not confirm the save. Try again. The same request won’t create another event."
         : "You’re offline. Keep this sheet open and retry when connected.");
     } finally {
@@ -101,8 +104,8 @@ export function CalendarEventComposer({ date, event, onClose, onSave }: {
     <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto" aria-busy={saving}>
         <DialogHeader>
-          <DialogTitle>{event ? "Edit event" : "Add event"}</DialogTitle>
-          <DialogDescription>Set the time and include what you want to do with DW.</DialogDescription>
+          <DialogTitle>{occurrenceOnly ? "Edit this occurrence" : event?.isRecurring ? "Edit series" : event ? "Edit event" : "Add event"}</DialogTitle>
+          <DialogDescription>{occurrenceOnly ? "Apply these changes to the selected occurrence." : "Set the time and include what you want to do with DW."}</DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={e => { e.preventDefault(); void save(); }}>
           <fieldset disabled={saving} className="min-w-0 space-y-3">
@@ -137,24 +140,24 @@ export function CalendarEventComposer({ date, event, onClose, onSave }: {
               <Textarea id="calendar-event-description" data-testid="input-event-description" value={description} onChange={e => setDescription(e.target.value)} placeholder="One instruction per line" />
             </div>
             <details className="space-y-3 rounded-lg border p-3">
-              <summary className="cursor-pointer text-sm">End date, location and repeat</summary>
+              <summary className="cursor-pointer text-sm">{occurrenceOnly ? "End date and location" : "End date, location and repeat"}</summary>
               <div><Label htmlFor="calendar-event-end-date">End date</Label><Input id="calendar-event-end-date" type="date" min={day} required value={endDay} onChange={e => setEndDay(e.target.value)} /></div>
               <div><Label htmlFor="calendar-event-location">Location</Label><Input id="calendar-event-location" value={location} onChange={e => setLocation(e.target.value)} /></div>
               <div><Label htmlFor="calendar-event-link">Meeting link</Label><Input id="calendar-event-link" type="url" value={meetingLink} onChange={e => setMeetingLink(e.target.value)} /></div>
-              <div>
+              {!occurrenceOnly && <div>
                 <Label htmlFor="calendar-event-repeat">Repeat</Label>
                 <select id="calendar-event-repeat" value={recur} onChange={e => setRecur(e.target.value)} className="h-10 w-full rounded-md border bg-background px-2 text-sm">
                   <option value="">Never</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
                   {!["", "daily", "weekly", "monthly"].includes(recur) && <option value={recur}>Existing repeat rule</option>}
                 </select>
-              </div>
+              </div>}
               {recur && <div><Label htmlFor="calendar-event-until">Repeat until</Label><Input id="calendar-event-until" type="date" min={day} value={until} onChange={e => setUntil(e.target.value)} /></div>}
               {recur && <p className="text-xs text-muted-foreground">Repeats in {zone}.</p>}
             </details>
           </fieldset>
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
           <Button className="w-full" type="submit" disabled={saving} data-testid="button-save-event">
-            {saving ? "Saving…" : "Save event"}
+            {saving ? "Saving…" : occurrenceOnly ? "Save occurrence" : "Save event"}
           </Button>
         </form>
       </DialogContent>

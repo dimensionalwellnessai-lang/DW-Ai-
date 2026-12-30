@@ -451,4 +451,44 @@ describe.skipIf(!url)("operating cycle — real local PostgreSQL and HTTP", () =
     expect((await write(source, saved.revision)).status).toBe(409);
   });
 
+  it("completes only the exact owned routine without enabling reminders or reporting a Calendar outcome", async () => {
+    const { occurrenceKey } = await import("@shared/transitions");
+    const { db } = database;
+    const userId = randomUUID();
+    const blockId = randomUUID();
+    await db.insert(users).values({ id: userId, email: userId + "@example.test" });
+    try {
+      await db.insert(scheduleBlocks).values({
+        id: blockId, userId, dayOfWeek: 0, startTime: "09:00", endTime: "09:15", title: "Fictional Sunday reset",
+      });
+      const agenda = "/api/operating-cycle/agenda?date=2027-01-03&days=8&timezone=UTC";
+      const read = async () => {
+        const response = await request(agenda, userId);
+        expect(response.status).toBe(200);
+        const body = await response.json() as { items: import("@shared/operating-cycle").CycleAgendaItem[] };
+        return body.items.filter(item => item.scheduleBlockId === blockId);
+      };
+      const before = await read();
+      expect(before).toHaveLength(2);
+      expect(before.map(item => item.routineTransition)).toEqual([{ status: "pending", revision: 0 }, { status: "pending", revision: 0 }]);
+      const key = occurrenceKey("routine", blockId, before[0].start, before[0].end);
+      const payload = { key, revision: 0, action: "complete", routineTimezone: "UTC" };
+      const endpoint = "/api/transitions/action";
+      expect((await request(endpoint, otherUser, payload)).status).toBe(404);
+      expect((await request(endpoint, undefined, payload)).status).toBe(401);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const result = await request(endpoint, userId, payload);
+        expect(result.status).toBe(200);
+        expect((await result.json()).record).toMatchObject({ key, status: "completed", revision: 1 });
+      }
+      const after = await read();
+      expect(after.map(item => item.completed)).toEqual([true, false]);
+      expect(after.map(item => item.routineTransition)).toEqual([{ status: "completed", revision: 1 }, { status: "pending", revision: 0 }]);
+      expect(await db.select().from(guidedCalendarReports).where(eq(guidedCalendarReports.userId, userId))).toEqual([]);
+    } finally {
+      await db.delete(scheduleBlocks).where(eq(scheduleBlocks.userId, userId));
+      await db.delete(users).where(eq(users.id, userId));
+    }
+  });
+
 })

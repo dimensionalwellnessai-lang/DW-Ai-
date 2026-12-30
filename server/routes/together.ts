@@ -9,7 +9,7 @@ import {
   guidedCalendarStatuses,
   type GuidedCalendarSource,
 } from "@shared/guided-calendar-outcome";
-import { agendaFor, isGuidedCalendarOccurrence, isTimezone, scheduledTaskRange } from "@shared/operating-cycle";
+import { agendaFor, isGuidedCalendarOccurrence, isTimezone, resolveCalendarOccurrence, scheduledTaskRange } from "@shared/operating-cycle";
 import { db } from "../db";
 import { requireAuth } from "./_shared";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -19,7 +19,9 @@ async function readOwnedCalendarSource(tx: Tx, userId: string, source: GuidedCal
     eq(calendarEvents.id, source.eventId),
     eq(calendarEvents.userId, userId),
   )).for("share");
-  return event && isGuidedCalendarOccurrence(event, source) ? event : undefined;
+  if (!event || !isGuidedCalendarOccurrence(event, source)) return undefined;
+  const changed = source.occurrenceStart && source.timezone && resolveCalendarOccurrence(event, source.occurrenceStart, source.timezone)?.details;
+  return changed ? { ...event, title: changed.title } : event;
 }
 
 async function ownsScheduledSource(tx: Tx, userId: string, source: ScheduledSource): Promise<boolean> {

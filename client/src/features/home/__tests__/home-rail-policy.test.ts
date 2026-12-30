@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {homeTransition,rankHomeRail,validRailPin} from "../home-rail-policy";
+import {homeTransition,rankHomeRail,validRailPin,workAwaitingAttention} from "../home-rail-policy";
 import {buildTransitionView} from "@shared/transitions";
 import {journeyView} from "@shared/transformation";
 import {begin,starter,change} from "@shared/together";
@@ -55,5 +55,16 @@ describe("home card ordering",()=>{
     const transitions = { ...distant, recent: { ...recent, record: { ...recent.record, status: "rest" as const } } };
     expect(homeTransition(transitions, now)).toMatchObject({ timing: "next", imminent: false });
     expect(rankHomeRail({ now, transitions, journey: journeyView("active", 2) })[0]).toBe("journey");
+  });
+  it("updates the wording for a saved schedule snapshot as the current commitment passes", () => {
+    const current = view(-10);
+    expect(homeTransition(current, now)?.timing).toBe("now");
+    expect(homeTransition(current, now + 25 * 60_000)?.timing).toBe("recent");
+    expect(homeTransition(current, now + 24 * 60 * 60_000)).toBeNull();
+  });
+  it("counts only verified assignments that require attention", () => {
+    expect(workAwaitingAttention({ ...work, queued: 2, verifiedToday: 6, needsReview: 2 })).toBe(3);
+    expect(workAwaitingAttention({ ...work, unknown: true })).toBe(0);
+    expect(workAwaitingAttention()).toBe(0);
   });
 });

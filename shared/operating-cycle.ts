@@ -1,4 +1,5 @@
 import { guidedCalendarKey, guidedCalendarSource, readGuidedCalendarKey, type GuidedCalendarReport, type GuidedCalendarSource, type GuidedCalendarStatus } from "./guided-calendar-outcome";
+import { calendarOccurrenceOverrides, type CalendarOccurrenceDetails, type CalendarOccurrenceOverride } from "./calendar-occurrence";
 /** DW's zero-provider operating cycle: project the existing life system into a
  * reviewable agenda and next-action proposals, without inventing user facts.
  * The server revalidates every scheduled action against current persisted data.
@@ -60,11 +61,13 @@ export type CycleAgendaItem = {
   external?: boolean;
   allDay?: boolean;
   taskId?: string;
+  taskCompleted?: boolean;
   /** Existing legacy link to a directly editable Calendar record. */
   calendarEventId?: string;
   /** Owned Calendar occurrence, including exact generated series instances. */
   calendarSource?: GuidedCalendarSource;
   scheduleBlockId?: string;
+  routineTransition?: { status: import("./transitions").TransitionStatus; revision: number };
   eventType?: string;
   guidedStatus?: GuidedCalendarStatus;
   completed?: boolean;
@@ -306,7 +309,7 @@ export function calendarOccurrenceSource(event: CycleEvent, start: string, timez
 
 /** Expands the app's daily, weekly and monthly series. Unsupported rules surface
  * a warning and prevent automatic claims about free time. No provider calls. */
-export function occurrences(
+function baseOccurrences(
   event: CycleEvent,
   start: number,
   end: number,
@@ -395,6 +398,49 @@ export function occurrences(
   return { ranges, uncertain: false };
 }
 
+type CalendarOccurrenceInstance = {
+  start: number;
+  end: number;
+  originalStart: number;
+  originalEnd: number;
+  details?: CalendarOccurrenceDetails;
+};
+
+/** Resolve by the selected slot, independent of the new date of a moved occurrence. */
+export function resolveCalendarOccurrence(event: CycleEvent, originalStart: string, timezone: string) {
+  if (!event.isRecurring || event.external || !isTimezone(timezone)) return undefined;
+  const start = scheduledInstant(originalStart);
+  if (start === null) return undefined;
+  const identity = new Date(start).toISOString();
+  const override = calendarOccurrenceOverrides(event.linkedMeta).get(identity);
+  if (override?.kind === "cancelled") return undefined;
+  if (override) return {
+    originalStart: identity, originalEnd: override.originalEnd, timezone: override.timezone,
+    startTime: override.details.startTime, endTime: override.details.endTime, details: override.details, revision: override.revision,
+  };
+  const zone = savedRecurrenceTimezone(event) ?? timezone;
+  const base = baseOccurrences(event, start, start + 1, zone);
+  const range = base.ranges.find(([candidate]) => candidate === start);
+  if (base.uncertain || !range) return undefined;
+  const endTime = new Date(range[1]).toISOString();
+  return { originalStart: identity, originalEnd: endTime, timezone: zone, startTime: identity, endTime, details: undefined, revision: 0 };
+}
+
+export function occurrences(event: CycleEvent, start: number, end: number, timezone: string) {
+  const base = baseOccurrences(event, start, end, timezone);
+  const overrides = event.isRecurring && !event.external ? calendarOccurrenceOverrides(event.linkedMeta) : new Map<string, CalendarOccurrenceOverride>();
+  const instances: CalendarOccurrenceInstance[] = base.ranges.flatMap(([a, b]) => overrides.has(new Date(a).toISOString())
+    ? [] : [{ start: a, end: b, originalStart: a, originalEnd: b }]);
+  for (const [identity, override] of overrides) {
+    if (override.kind !== "edited") continue;
+    const a = Date.parse(override.details.startTime), b = Date.parse(override.details.endTime);
+    if (overlaps(a, b, start, end)) instances.push({
+      start: a, end: b, originalStart: Date.parse(identity), originalEnd: Date.parse(override.originalEnd), details: override.details,
+    });
+  }
+  return { ranges: instances.map(({ start, end }) => [start, end] as [number, number]), instances, uncertain: base.uncertain };
+}
+
 /** A fallback timed item must stay visible if its Calendar mirror cannot
  * supply a valid representation. Check against the same expansion we render. */
 export function isValidTimedCalendarMirror(event: CycleEvent, timezone: string): boolean {
@@ -404,7 +450,7 @@ export function isValidTimedCalendarMirror(event: CycleEvent, timezone: string):
   const start = validTime(event.startTime), end = validTime(event.endTime);
   if (start === null || end === null || end <= start) return false;
   if (!event.isRecurring) return true;
-  const projection = occurrences(event, start, start + MAX_AGENDA_DAYS * DAY, timezone);
+  const projection = baseOccurrences(event, start, start + MAX_AGENDA_DAYS * DAY, timezone);
   return !projection.uncertain && projection.ranges.length > 0;
 }
 
@@ -419,12 +465,16 @@ export function mirroredScheduleBlockIds(events: CycleEvent[], timezone: string)
 export function isGuidedCalendarOccurrence(event: CycleEvent, source: GuidedCalendarSource): boolean {
   if (event.external || source.eventId !== event.id || (source.timezone && !isTimezone(source.timezone))) return false;
   const anchor = guidedCalendarSource(event);
-  if (anchor && anchor.occurrenceStart === source.occurrenceStart) return true;
-  if (!event.isRecurring || !source.occurrenceStart || !source.timezone) return false;
-  const start = Date.parse(source.occurrenceStart);
-  if (!Number.isFinite(start)) return false;
-  const expansion = occurrences(event, start, start + 1, source.timezone);
-  return !expansion.uncertain && expansion.ranges.some(([candidate]) => candidate === start);
+  if (!event.isRecurring) return anchor?.occurrenceStart === source.occurrenceStart;
+  if (!source.occurrenceStart) return false;
+  const normalized = scheduledInstant(source.occurrenceStart);
+  if (normalized === null) return false;
+  const originalStart = new Date(normalized).toISOString();
+  if (originalStart !== source.occurrenceStart) return false;
+  const override = calendarOccurrenceOverrides(event.linkedMeta).get(originalStart);
+  if (override) return override.kind === "edited";
+  if (anchor?.occurrenceStart === originalStart) return true; // prior saved anchor sessions
+  return !!source.timezone && !!resolveCalendarOccurrence(event, originalStart, source.timezone);
 }
 
 export function applyAgendaGuidedReports(
@@ -460,17 +510,18 @@ export function agendaFor(
       event.linkedType === "task" && event.linkedId ? tasksById.get(event.linkedId) : undefined;
     // A deleted operating-cycle task must not silently appear as incomplete work.
     // Preserve the calendar record, but don't show an unsupported completion control.
-    for (const [a, b] of result.ranges) {
+    for (const { start: a, end: b, originalStart, details } of result.instances) {
       if (task && !event.external && !result.uncertain && !isCycleAllDayEvent(event)) linked.add(task.id);
-      const calendarSource = calendarOccurrenceSource(event, new Date(a).toISOString(), zone);
+      const calendarSource = calendarOccurrenceSource(event, new Date(originalStart).toISOString(), zone);
+      const eventType = details ? details.eventType : event.eventType;
       items.push(
-        toItem(`${event.id}:${a}`, event.title, a, b, "event", {
-          description: event.description,
-          ...(event.external ? { external: true } : {}), ...(isCycleAllDayEvent(event) ? { allDay: true } : {}),
-          ...(!event.external && event.eventType ? { eventType: event.eventType } : {}),
+        toItem(`${event.id}:${originalStart}`, details?.title ?? event.title, a, b, "event", {
+          description: details ? details.description : event.description,
+          ...(event.external ? { external: true } : {}), ...((details?.isAllDay ?? isCycleAllDayEvent(event)) ? { allDay: true } : {}),
+          ...(!event.external && eventType ? { eventType } : {}),
           ...(calendarSource ? { calendarSource } : {}),
-          ...(!event.external && (!event.isRecurring || a === Date.parse(event.startTime)) ? { calendarEventId: event.id } : {}),
-          ...(task ? { taskId: task.id, completed: isTaskDone(task) } : {}),
+          ...(!event.external && (!event.isRecurring || originalStart === Date.parse(event.startTime)) ? { calendarEventId: event.id } : {}),
+          ...(task ? { taskId: task.id, taskCompleted: isTaskDone(task), completed: isTaskDone(task) } : {}),
         })
       );
     }

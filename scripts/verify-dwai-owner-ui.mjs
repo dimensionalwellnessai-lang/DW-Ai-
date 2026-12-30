@@ -34,7 +34,7 @@ const api={
   "/api/whats-new/state":{seen:true},
   "/api/accountability/check-in-status":{missedYesterday:false},
   "/api/life-os/together":{revision:1,session:null},
-  "/api/calendar":[{id:"event-future",title:"Practice calendar handoff",description:"Set out a notebook.\nReview one practice example.",startTime:"2027-01-09T02:00:00.000Z",endTime:"2027-01-09T02:30:00.000Z",eventType:"custom",dimensionTags:[]}],
+  "/api/calendar":[{id:"event-future",userId:"second-owner-fixture",title:"Practice calendar handoff",description:"Set out a notebook.\nReview one practice example.",startTime:"2027-01-09T02:00:00.000Z",endTime:"2027-01-09T02:30:00.000Z",eventType:"custom",dimensionTags:[]}],
   "/api/operating-cycle/agenda":{date:"2026-12-28",timezone:"America/Los_Angeles",items:[],uncertain:[],calendar:null},
   "/api/goals":[],"/api/habits":[],"/api/tasks":[savedTask],"/api/meal-logs":[],"/api/calendar/events":[],"/api/calendar-events":[],"/api/reminders":[],"/api/notifications":[],"/api/schedule-blocks":[],"/api/dw/followups":[],"/api/mood/today":null,
 };
@@ -83,13 +83,17 @@ try{
     if(!(await nav.isVisible())) await disclosure.click();
     await nav.waitFor();
   }
+  async function openLifeAreas(){
+    const disclosure=page.getByTestId("home-life-areas");
+    if(await disclosure.getAttribute("open")===null) await disclosure.locator(":scope > summary").click();
+  }
   await openHomeShortcuts();
-  assert.ok(await page.getByRole("heading",{name:"Now & next",exact:true}).isVisible());
+  assert.ok(await page.getByRole("heading",{name:"Prepare dinner",exact:true}).isVisible());
   assert.match(await page.getByRole("link", { name:"Open calendar event" }).getAttribute("href"),
     /^\/calendar\?view=event&selected=test&from=day&date=\d{4}-\d{2}-\d{2}$/);
 
   const order=await page.evaluate(()=>{
-    const transition=[...document.querySelectorAll("h2,h3")].find(el=>el.textContent==="Now & next");
+    const transition=document.querySelector('[data-testid="home-rail-card-transition"]');
     const journey=document.querySelector('[data-testid="transformation-entry-today"]');
     const shortcuts=document.querySelector('[data-testid="life-hq-shortcuts"]');
     return !!(transition.compareDocumentPosition(journey)&Node.DOCUMENT_POSITION_FOLLOWING) &&
@@ -97,6 +101,7 @@ try{
   });
   assert.ok(order,"Today comes first in the rail before journey and legacy Life OS shortcuts");
   assert.equal(await page.locator('[data-testid^="orbit-module-"]').count(),9);
+  assert.equal(await page.locator('[aria-roledescription="carousel"]').count(),1);
   assert.equal(await page.getByTestId("home-cosmic-shortcut").count(),0,"Cosmic stays off Home until enabled");
   assert.equal(await page.getByTestId("floating-dw-orb").count(),0,"The persistent DW tab replaces the floating widget");
   await page.evaluate(()=>localStorage.setItem("dw:lastRoute:owner-review-fixture","/workout"));
@@ -142,7 +147,11 @@ try{
   assert.equal(await page.getByTestId("section-feeling-chips").isVisible(), false);
   await homeDetails.click();
   assert.ok(await page.getByTestId("section-feeling-chips").isVisible());
-  assert.ok(await page.getByTestId("home-explore-carousel").isVisible());
+  const discover=page.getByTestId("home-discovery-disclosure");
+  await discover.locator(":scope > summary").click();
+  assert.ok(await discover.evaluate(element=>element.open));
+  assert.equal(await page.locator('[aria-roledescription="carousel"]').count(),1);
+  await discover.locator(":scope > summary").click();
   await homeDetails.click();
   const tabs=page.getByTestId("nav-bottom").getByRole("link");
   assert.deepEqual(await tabs.allTextContents(),["Calendar","My Life","Home","DW","Explore"]);
@@ -161,6 +170,7 @@ try{
   await page.getByRole("button",{name:"Next card: For you, from DW"}).click();
   await page.waitForFunction(()=>document.querySelector('[aria-label="For you, from DW cards"]').scrollLeft>0);
   await page.getByRole("button",{name:"Previous card: For you, from DW"}).click();
+  await openLifeAreas();
   await page.getByTestId("orbit-module-body").click();
   await page.getByRole("heading",{name:"My Body",exact:true}).waitFor();
   assert.ok(await page.getByRole("link",{name:"Meal prep",exact:true}).isVisible());
@@ -210,7 +220,7 @@ try{
   await page.goto(origin+"/command-center");
   const pin=page.getByLabel("Preferred first home card");
   async function openHomeCardPreferences(){
-    if(!(await pin.isVisible())) await page.getByTestId("home-card-preferences").locator("summary").click();
+    if(!(await pin.isVisible())) await page.getByTestId("home-card-preferences").locator(":scope > summary").click();
     await pin.waitFor();
   }
   await openHomeCardPreferences();
@@ -237,6 +247,7 @@ try{
   await page.getByTestId("home-quiet-rail").waitFor();
   assert.equal(await page.getByTestId("home-dw-carousel").isVisible(),false);
   const cosmicShortcut=page.getByTestId("home-cosmic-shortcut");
+  await openLifeAreas();
   await cosmicShortcut.waitFor();
   assert.equal(await cosmicShortcut.getAttribute("href"),"/cosmic","Opted-in Cosmic remains a manual shortcut in quiet mode");
   assert.ok(await page.getByRole("link",{name:"My schedule",exact:true}).isVisible());
@@ -259,6 +270,7 @@ try{
   assert.equal(await pin.inputValue(),"","Pin preference is owner scoped");
   assert.equal(await page.getByTestId("home-rail-card-resume").count(),0);
   assert.equal(await cosmicShortcut.count(),0,"An account without preferences has no Cosmic shortcut");
+  await openLifeAreas();
   await page.getByTestId("orbit-module-identity").click();
   assert.equal(await page.getByRole("link",{name:"Cosmic Hub",exact:true}).getAttribute("href"),"/cosmic","My Identity still offers direct Cosmic access");
   await page.getByTestId("nav-shortcuts").click();
@@ -273,7 +285,9 @@ try{
   await page.getByRole("dialog").getByText("Practice calendar handoff", { exact:true }).waitFor();
   await page.getByRole("dialog").getByRole("button", { name:"Do this with DW" }).click();
   const guided = page.getByRole("dialog", { name:"Do it with DW" });
-  await guided.getByText("Set out a notebook.", { exact:true }).waitFor();
+  await guided.getByTestId("scheduled-first-step").waitFor();
+  assert.equal(await guided.getByTestId("scheduled-first-step").textContent(),"Set out a notebook.");
+  await guided.getByText("Review steps", { exact:true }).click();
   assert.ok(await guided.getByText("Review one practice example.", { exact:true }).isVisible());
   assert.equal(errors.length,0,errors.join("; "));
   console.log("PASS: compiled mobile UI, nine orbit links, 320px single-line five-tab shell, cold Home, offline recovery, stationary greeting, exact task search, mocked task write/readback, quiet-mode tour replay, carousel interaction, refreshed area context, Master Life Plan views, preserved Life OS shortcuts, direct quiet-mode settings, Shared Attention disabled fallback, weekly outcomes, saved search, ranked/pinned carousel, session resume, quiet visibility and owner-specific pin, optional Cosmic, calendar event handoff; all real network mutations blocked");

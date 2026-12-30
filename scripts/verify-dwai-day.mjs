@@ -87,6 +87,20 @@ async function event(title) {
   await visible(headings(title));
 }
 
+async function showHomeCard(id) {
+  const card = page.getByTestId("home-rail-card-" + id);
+  await card.waitFor({ state: "attached" });
+  const next = buttons("Next card: For you, from DW");
+  if (await next.count() === 0) return;
+  await page.getByRole("group", { name: "For you, from DW cards" }).press("Home");
+  for (let attempt = 0; attempt < 6; attempt++) {
+    if (await card.evaluate(element => element.closest('[aria-roledescription="slide"]')?.getAttribute("aria-hidden") === "false")) return;
+    if (await next.getAttribute("aria-disabled") === "true") break;
+    await next.tap();
+  }
+  throw new Error("Could not bring the expected Home card into focus.");
+}
+
 try {
   await setClock("07:10");
   await page.goto(origin.origin + "/login");
@@ -112,7 +126,8 @@ try {
   const workPlan = await api("/api/plans", "POST", { name: "Prepare the library workshop" });
   await api("/api/plans/" + encodeURIComponent(workPlan.id) + "/milestones", "POST", { title: "Send the first draft", dueDate: "2026-12-31", order: 0 });
   await page.reload();
-  await visible(page.getByText("Start with water and a short walk", { exact: true }).first());
+  await showHomeCard("transition");
+  await visible(headings("Start with water and a short walk"));
   await capture("01-morning-home");
 
   await nav("calendar", "/calendar");
@@ -223,6 +238,7 @@ try {
   await setClock("18:20");
   await page.goto(origin.origin + "/");
   await page.waitForURL(/command-center/);
+  await showHomeCard("resume");
   await buttons("Resume with DW").tap();
   await visible(dialog.getByText(/Step 2 of /));
   await capture("05-resume-same-step");

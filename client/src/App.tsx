@@ -694,7 +694,7 @@ function AppContent() {
   };
 
   return (
-    <div className={`app-shell${calendarShell || home || conversation ? " app-shell-bounded" : ""}${showBottomNav ? " app-shell-with-nav" : ""}`}>
+    <div className={`app-shell${calendarShell || home || conversation ? " app-shell-bounded" : ""}${showBottomNav ? " app-shell-with-nav" : ""}${home ? " app-shell-home-lake" : ""}`}>
       <a href="#main-content" className="skip-to-main">Skip to main content</a>
       {demoActive && <DemoModeBanner onExit={handleExitDemo} />}
       {!isOnline && (

@@ -13,6 +13,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useScheduleAgenda } from "@/hooks/use-life-projections";
 import { PageHeader } from "@/components/page-header";
 import { DayAdjustmentPanel } from "@/components/day-adjustment";
+import { ScheduledCompletion } from "@/components/scheduled-completion";
 import { homeChatIntentHref } from "@/features/home/home-chat-intent";
 import { JourneyLink, useJourneyNavigation, useJourneyScroll } from "@/lib/journey-navigation";
 
@@ -35,7 +36,7 @@ export default function DayStartPage() {
   const now = new Date();
   const agenda = useScheduleAgenda(adjusting ? undefined : user?.id, format(now, "yyyy-MM-dd"));
   const next = agenda.data?.items.find(item => !item.allDay && !item.completed && Date.parse(item.end) > now.getTime());
-  const nextLink = next && calendarAgendaItemHref(next);
+  const nextLink = next && calendarAgendaItemHref(next, "day", now, agenda.data?.timezone);
 
   useJourneyScroll("day-start:" + (user?.id ?? "guest") + ":" + journey.address, undefined, !user || adjusting || !agenda.isPending);
   useEffect(() => {
@@ -74,13 +75,16 @@ export default function DayStartPage() {
           {!user ? (
             <Button variant="outline" className="min-h-11" asChild><JourneyLink href="/calendar">Sign in to see your Calendar</JourneyLink></Button>
           ) : next && nextLink ? (
-            <JourneyLink href={nextLink}
-              className="flex min-h-14 items-center gap-3 border-y border-border/60 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              data-testid="card-next-event">
-              <span className="text-sm tabular-nums text-muted-foreground">{new Date(next.start).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>
-              <span className="min-w-0 flex-1 break-words font-medium">{next.title}</span>
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            </JourneyLink>
+            <>
+              <JourneyLink href={nextLink}
+                className="flex min-h-14 items-center gap-3 border-y border-border/60 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                data-testid="card-next-event">
+                <span className="text-sm tabular-nums text-muted-foreground">{new Date(next.start).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>
+                <span className="min-w-0 flex-1 break-words font-medium">{next.title}</span>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              </JourneyLink>
+              {agenda.data && <ScheduledCompletion item={next} timezone={agenda.data.timezone} />}
+            </>
           ) : agenda.isPending ? (
             <p role="status" className="text-sm text-muted-foreground">{agenda.fetchStatus === "paused" ? "Reconnect to check today’s schedule." : "Checking today’s schedule…"}</p>
           ) : agenda.isError ? (

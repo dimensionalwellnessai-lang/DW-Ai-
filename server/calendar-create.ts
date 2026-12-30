@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { calendarEvents, insertCalendarEventSchema } from "@shared/schema";
+import { omitCalendarOccurrenceOverrides } from "@shared/calendar-occurrence";
 import { db } from "./db";
 import { storage } from "./storage";
 
@@ -13,7 +14,7 @@ function occurrenceId(ownerId: string, requestId: string) {
 }
 
 export async function createCalendarOccurrence(body: Record<string, unknown>, ownerId: string) {
-  const data = insertCalendarEventSchema.parse({ ...body, userId: ownerId });
+  const data = insertCalendarEventSchema.parse({ ...body, linkedMeta: omitCalendarOccurrenceOverrides(body.linkedMeta), userId: ownerId });
   if (body.requestId === undefined) return storage.createCalendarEvent(data);
 
   const requestId = calendarRequest.parse(body.requestId);

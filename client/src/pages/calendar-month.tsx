@@ -7,6 +7,7 @@ import {
 } from "date-fns";
 import { CalendarDays, ChevronLeft, ChevronRight, Ellipsis, Plus } from "lucide-react";
 import type { CalendarEvent, CalendarEventTask } from "@shared/schema";
+import type { CalendarOccurrenceView } from "@shared/calendar-occurrence";
 import type { CycleAgendaItem } from "@shared/operating-cycle";
 import { agendaPlan, planSchema, scheduledSourceForAgendaItem } from "@shared/together";
 import { PageHeader } from "@/components/page-header";
@@ -14,6 +15,7 @@ import { CalendarViewNav } from "@/components/calendar-view-nav";
 import { CalendarEventComposer } from "@/components/calendar-event-composer";
 import { CalendarConnectionsSheet } from "@/components/calendar-connections-sheet";
 import { CalendarTogetherButton } from "@/components/calendar-together-button";
+import { ScheduledCompletion } from "@/components/scheduled-completion";
 import { TogetherButton } from "@/components/together";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,7 +29,7 @@ import {
 import { calendarActivityHref, calendarDate } from "@/lib/calendar-activity";
 import { calendarDetails, calendarQueryKey, createCalendarEvent, rememberCalendarEvent, reportedCalendarStatus, useCalendarOutcomes } from "@/lib/calendar-records";
 import { guidedCalendarStatusLabels, type GuidedCalendarStatus } from "@shared/guided-calendar-outcome";
-import { calendarAgendaItemHref, calendarEventHref, calendarLocalDate, calendarViewHref, readCalendarView } from "@/lib/calendar-view";
+import { calendarAgendaItemHref, calendarEventHref, calendarLocalDate, calendarOccurrenceApiPath, calendarViewHref, readCalendarView } from "@/lib/calendar-view";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useAuth } from "@/hooks/use-auth";
 import { deviceTimezone, useScheduleAgenda } from "@/hooks/use-life-projections";
@@ -206,7 +208,7 @@ function CalendarMessage({ title, description, children }: { title: string; desc
   );
 }
 
-function EventTasks({ eventId, owner }: { eventId: string; owner: string }) {
+function EventTasks({ eventId, owner, series }: { eventId: string; owner: string; series?: boolean }) {
   const url = "/api/calendar/" + encodeURIComponent(eventId) + "/tasks";
   const tasks = useQuery<CalendarEventTask[]>({
     queryKey: ["/api/calendar", eventId, "tasks", owner],
@@ -220,7 +222,7 @@ function EventTasks({ eventId, owner }: { eventId: string; owner: string }) {
   if (!tasks.data?.length) return null;
   return (
     <section>
-      <h3 className="text-sm font-medium">Event steps</h3>
+      <h3 className="text-sm font-medium">{series ? "Steps saved for the series" : "Event steps"}</h3>
       <ul className="mt-1 list-disc pl-5 text-sm">
         {tasks.data.map(task => <li key={task.id}>{task.title}{task.isCompleted && <span className="text-muted-foreground"> · Done</span>}</li>)}
       </ul>
@@ -244,6 +246,7 @@ function ScheduledActivity({ row, heading, timezone, onTalk }: {
         <div className="flex flex-wrap items-center gap-2 border-b border-border/60 pb-4">
           {scheduled.taskId && <Button asChild className="min-h-11"><JourneyLink href={"/tasks?" + new URLSearchParams({ selected: scheduled.taskId })}>Open in Tasks</JourneyLink></Button>}
           {plan && plan.success && <TogetherButton plan={plan.data} label="Do this with DW" />}
+          <ScheduledCompletion item={scheduled} timezone={timezone} />
           <Button variant="ghost" className="min-h-11" onClick={onTalk}>Talk to DW about this {row.kind}</Button>
         </div>
       )}
@@ -263,9 +266,9 @@ export default function CalendarMonthPage() {
   const { user, hasKnownSession, sessionUnavailable, refetch: refetchSession } = useAuth();
   const owner = user?.id;
   const [connectionsOpen, setConnectionsOpen] = useState(false);
-  const [composer, setComposer] = useState<{ date: Date; event?: CalendarEvent } | null>(null);
+  const [composer, setComposer] = useState<{ date: Date; event?: CalendarEvent; occurrence?: CalendarOccurrenceView } | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<"occurrence" | "event" | null>(null);
   const [deleteError, setDeleteError] = useState(false);
   const searchEvents = queryParams.get("q") ?? "";
   const scroll = useRef<HTMLDivElement>(null);
@@ -277,7 +280,8 @@ export default function CalendarMonthPage() {
   const lastDay = addDays(firstDay, state.view === "week" ? 7 : 1);
   const archive = !state.showingEvent && state.view === "events";
   const ownedDetail = state.showingEvent && state.detailKind === "event";
-  const detailFromSchedule = state.showingEvent && (state.detailKind !== "event" || state.occurrenceStart !== null);
+  const exact = ownedDetail && state.eventId && state.occurrenceStart;
+  const detailFromSchedule = state.showingEvent && !ownedDetail;
   const rangeDate = detailFromSchedule ? calendarDate(state.occurrenceStart ?? "") ?? state.date
     : state.view === "month" ? startOfMonth(state.date) : firstDay;
   const days = state.showingEvent ? 1 : state.view === "agenda" ? agendaDays : state.view === "week" ? 7
@@ -289,37 +293,38 @@ export default function CalendarMonthPage() {
   });
   const detail = useQuery<CalendarEvent>({
     queryKey: ["/api/calendar", "detail", state.eventId, owner],
-    enabled: Boolean(owner && ownedDetail && state.eventId), retry: false, staleTime: 0,
+    enabled: Boolean(owner && ownedDetail && state.eventId && !exact), retry: false, staleTime: 0,
     queryFn: async () => (await apiRequest("GET", "/api/calendar/" + encodeURIComponent(state.eventId!))).json(),
   });
-  const outcomes = useCalendarOutcomes(archive || (ownedDetail && !detailFromSchedule) ? owner : undefined);
+  const occurrencePath = exact ? calendarOccurrenceApiPath(state.eventId!, state.occurrenceStart!, state.occurrenceZone ?? deviceTimezone()) : null;
+  const occurrenceQueryKey = ["/api/calendar", "occurrence", occurrencePath, owner] as const;
+  const occurrenceDetail = useQuery<CalendarOccurrenceView>({
+    queryKey: occurrenceQueryKey,
+    enabled: Boolean(owner && occurrencePath), retry: false, staleTime: 0,
+    queryFn: async () => (await apiRequest("GET", occurrencePath!)).json(),
+  });
+  const outcomes = useCalendarOutcomes(archive || (ownedDetail && !exact) ? owner : undefined);
   const rows = useMemo<TimelineRow[]>(() => archive
     ? (events.data ?? []).filter(event => event.userId === owner)
       .map(event => archivedEvent(event, reportedCalendarStatus(event, outcomes.data)))
       .sort((a, b) => (a.start?.getTime() ?? Infinity) - (b.start?.getTime() ?? Infinity) || a.key.localeCompare(b.key))
     : (agenda.data?.items ?? []).map(scheduledItem), [agenda.data, archive, events.data, outcomes.data, owner]);
-  const fromSchedule = detailFromSchedule && rows.find(({ occurrence: item }) => item && (
-    ownedDetail
-      ? item.calendarSource?.eventId === state.eventId && item.calendarSource?.occurrenceStart === state.occurrenceStart
-      : item.id === state.eventId && item.start === state.occurrenceStart && (item.external ? "external" : item.kind) === state.detailKind
-  ));
-  const detailMissing = ownedDetail && !!state.eventId && detail.error instanceof Error && /^(403|404):/.test(detail.error.message);
-  const selectedEvent = !detailMissing && detail.data?.userId === owner ? detail.data : undefined;
-  const selected = ownedDetail ? (selectedEvent && (!detailFromSchedule || fromSchedule)
-    ? fromSchedule || archivedEvent(selectedEvent, reportedCalendarStatus(selectedEvent, outcomes.data)) : undefined)
-    : fromSchedule || undefined;
-  const wholeSeries = selectedEvent?.isRecurring && !!fromSchedule &&
-    fromSchedule.start?.getTime() !== calendarDate(selectedEvent.startTime)?.getTime();
-  const response = archive ? events : ownedDetail && !detailFromSchedule ? detail : agenda;
-  const error = response.error ?? (ownedDetail && !detailMissing ? detail.error : null);
+  const fromSchedule = detailFromSchedule && rows.find(({ occurrence: item }) => item && item.id === state.eventId &&
+    item.start === state.occurrenceStart && (item.external ? "external" : item.kind) === state.detailKind);
+  const response = archive ? events : exact ? occurrenceDetail : ownedDetail ? detail : agenda;
+  const error = response.error;
+  const detailMissing = ownedDetail && !!state.eventId && error instanceof Error && /^(403|404):/.test(error.message);
+  const occurrence = exact && occurrenceDetail.data?.event.userId === owner ? occurrenceDetail.data : undefined;
+  const candidate = exact ? occurrence?.event : detail.data;
+  const selectedEvent = !detailMissing && candidate?.userId === owner ? candidate : undefined;
+  const selected = ownedDetail ? (selectedEvent ? archivedEvent(selectedEvent,
+    exact ? occurrence?.guidedStatus : reportedCalendarStatus(selectedEvent, outcomes.data)) : undefined) : fromSchedule || undefined;
+  const seriesSettings = selectedEvent?.isRecurring && !occurrence;
   const isSignedOut = hasKnownSession && !owner || (error instanceof Error && error.message.startsWith("401:"));
   const loading = (!state.showingEvent || !!state.eventId) && !detailMissing &&
-    (response.isPending || (ownedDetail && detail.isPending));
-  const paused = response.fetchStatus === "paused" || (ownedDetail && detail.fetchStatus === "paused");
-  const retry = () => {
-    if (!ownedDetail || detailFromSchedule) void response.refetch();
-    if (ownedDetail && state.eventId) void detail.refetch();
-  };
+    response.isPending;
+  const paused = response.fetchStatus === "paused";
+  const retry = () => void response.refetch();
   const returnPath = calendarViewHref(state.returnView, state.date);
   const calendarPath = journey.address;
   const calendarReady = isSignedOut || !loading;
@@ -382,14 +387,22 @@ export default function CalendarMonthPage() {
     : fromPath === "/my-life" ? "Back to My Life" : "Back to Calendar";
 
   async function deleteEvent() {
-    if (!selectedEvent || wholeSeries || deleting) return;
+    if (!selectedEvent || !deleteTarget || deleting) return;
     setDeleting(true);
     setDeleteError(false);
     try {
-      await apiRequest("DELETE", "/api/calendar/" + encodeURIComponent(selectedEvent.id));
-      queryClient.setQueryData<CalendarEvent[]>(calendarQueryKey, current => current?.filter(event => event.id !== selectedEvent.id));
+      if (deleteTarget === "occurrence") {
+        if (!occurrencePath || !occurrence) throw new Error("Occurrence no longer available");
+        const receipt = await (await apiRequest("DELETE", occurrencePath, { expectedOwner: owner, revision: occurrence.revision })).json();
+        if (!receipt?.success || receipt.eventId !== selectedEvent.id || receipt.occurrenceStart !== occurrence.source.occurrenceStart) {
+          throw new Error("Occurrence deletion receipt unavailable");
+        }
+      } else {
+        await apiRequest("DELETE", "/api/calendar/" + encodeURIComponent(selectedEvent.id));
+        queryClient.setQueryData<CalendarEvent[]>(calendarQueryKey, current => current?.filter(event => event.id !== selectedEvent.id));
+      }
       void queryClient.invalidateQueries({ queryKey: calendarQueryKey });
-      setDeleteOpen(false);
+      setDeleteTarget(null);
       journey.back(returnPath);
     } catch {
       setDeleteError(true);
@@ -461,29 +474,37 @@ export default function CalendarMonthPage() {
                     </div>
                     {location && <p className="text-sm text-muted-foreground">{location}</p>}
                     <div className="flex flex-wrap items-center gap-2 border-b border-border/60 pb-4">
-                      {selected.outcome === "completed"
+                      {seriesSettings && selected.start ? <Button variant="outline" asChild className="min-h-11"><JourneyLink href={calendarEventHref(selectedEvent.id, state.date,
+                        state.returnView, selected.start.toISOString())}>Open first occurrence</JourneyLink></Button> : selected.outcome === "completed"
                         ? <Button variant="outline" asChild className="min-h-11"><JourneyLink href="/my-life?view=review">Open Weekly Review</JourneyLink></Button>
-                        : <CalendarTogetherButton event={selectedEvent} calendarSource={selected.occurrence?.calendarSource} />}
-                      <Button variant="outline" asChild className="min-h-11">
+                        : !seriesSettings && <CalendarTogetherButton event={selectedEvent} calendarSource={occurrence?.source} />}
+                      {!seriesSettings && <Button variant="outline" asChild className="min-h-11">
                         <JourneyLink href={"/talk?" + new URLSearchParams({ calendarEvent: selectedEvent.id,
-                          ...(selected.occurrence?.calendarSource?.occurrenceStart ? { calendarOccurrence: selected.occurrence.calendarSource.occurrenceStart } : {}),
-                          ...(selected.occurrence?.calendarSource?.timezone ? { calendarZone: selected.occurrence.calendarSource.timezone } : {}),
+                          ...(occurrence?.source.occurrenceStart ? { calendarOccurrence: occurrence.source.occurrenceStart } : {}),
+                          ...(occurrence?.source.timezone ? { calendarZone: occurrence.source.timezone } : {}),
                         })}>Talk to DW about this event</JourneyLink>
-                      </Button>
+                      </Button>}
                       {selectedEvent.linkedType === "task" && selectedEvent.linkedId && <Button variant="ghost" asChild className="min-h-11"><JourneyLink href={"/tasks?" + new URLSearchParams({ selected: selectedEvent.linkedId })}>Open linked task</JourneyLink></Button>}
                       {calendarActivityHref(selectedEvent) && <Button variant="ghost" asChild className="min-h-11"><JourneyLink href={calendarActivityHref(selectedEvent)!}>Open related plan</JourneyLink></Button>}
                     </div>
                     {selectedEvent.description && <div className="space-y-2"><h3 className="text-sm font-medium">Notes</h3><p className="whitespace-pre-wrap break-words text-sm">{selectedEvent.description}</p></div>}
-                    <EventTasks eventId={selectedEvent.id} owner={owner} />
-                    {wholeSeries ? (
-                      <JourneyLink className="inline-flex min-h-11 items-center text-sm text-primary" href={calendarEventHref(selectedEvent.id, state.date, state.returnView)}>Open series settings</JourneyLink>
-                    ) : <div className="flex flex-wrap items-center gap-2">
-                      <Button variant="ghost" className="min-h-11 px-0" onClick={() => setComposer({ date: selected.start ?? state.date, event: selectedEvent })}>{selectedEvent.isRecurring ? "Edit series" : "Edit event"}</Button>
+                    <EventTasks eventId={selectedEvent.id} owner={owner} series={!!selectedEvent.isRecurring} />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button variant="ghost" className="min-h-11 px-0" onClick={() => setComposer({ date: selected.start ?? state.date, event: selectedEvent, occurrence })}>
+                        {occurrence ? "Edit this occurrence" : selectedEvent.isRecurring ? "Edit series" : "Edit event"}
+                      </Button>
                       <DropdownMenu modal={false}>
                         <DropdownMenuTrigger asChild><Button variant="ghost" className="size-11" aria-label="Event actions"><Ellipsis className="size-5" aria-hidden="true" /></Button></DropdownMenuTrigger>
-                        <DropdownMenuContent><DropdownMenuItem className="min-h-11 text-destructive" onSelect={() => { setDeleteError(false); setDeleteOpen(true); }}>{selectedEvent.isRecurring ? "Delete series" : "Delete event"}</DropdownMenuItem></DropdownMenuContent>
+                        <DropdownMenuContent>
+                          <DropdownMenuItem className="min-h-11 text-destructive" onSelect={() => { setDeleteError(false); setDeleteTarget(occurrence ? "occurrence" : "event"); }}>
+                            {occurrence ? "Delete this occurrence" : selectedEvent.isRecurring ? "Delete series" : "Delete event"}
+                          </DropdownMenuItem>
+                          {occurrence && <DropdownMenuItem className="min-h-11" asChild>
+                            <JourneyLink href={calendarEventHref(selectedEvent.id, state.date, state.returnView)}>Open series settings</JourneyLink>
+                          </DropdownMenuItem>}
+                        </DropdownMenuContent>
                       </DropdownMenu>
-                    </div>}
+                    </div>
                   </article>
                 ) : selected && !ownedDetail ? (
                   <ScheduledActivity row={selected} heading={eventHeading} timezone={agenda.data?.timezone ?? deviceTimezone()}
@@ -556,9 +577,25 @@ export default function CalendarMonthPage() {
       {owner && !isSignedOut && <CalendarConnectionsSheet open={connectionsOpen} onOpenChange={setConnectionsOpen} ownerId={owner} />}
       {owner && !isSignedOut && composer && (
         <CalendarEventComposer
-          date={composer.date} event={composer.event} onClose={() => setComposer(null)}
+          date={composer.date} event={composer.event} occurrenceOnly={!!composer.occurrence} onClose={() => setComposer(null)}
           onSave={async (draft, requestId) => {
             const editing = composer.event;
+            if (composer.occurrence) {
+              const current = composer.occurrence;
+              if (!current.source.occurrenceStart) throw new Error("The selected occurrence is unavailable");
+              const savePath = calendarOccurrenceApiPath(current.source.eventId, current.source.occurrenceStart, current.source.timezone ?? deviceTimezone());
+              const { isAllDay, location, meetingLink } = calendarDetails(draft.linkedMeta);
+              const saved = await (await apiRequest("PATCH", savePath, {
+                expectedOwner: owner, revision: current.revision,
+                details: { title: draft.title, description: draft.description ?? null, eventType: draft.eventType ?? null,
+                  startTime: draft.startTime, endTime: draft.endTime, isAllDay, location, meetingLink },
+              })).json() as CalendarOccurrenceView;
+              if (saved.event.userId !== owner || saved.source.eventId !== current.source.eventId ||
+                saved.source.occurrenceStart !== current.source.occurrenceStart) throw new Error("Occurrence update receipt unavailable");
+              queryClient.setQueryData(occurrenceQueryKey, saved);
+              setComposer(null);
+              return;
+            }
             const saved = editing
               ? await (await apiRequest("PATCH", "/api/calendar/" + encodeURIComponent(editing.id), draft)).json() as CalendarEvent
               : await createCalendarEvent(draft, requestId, owner);
@@ -567,22 +604,24 @@ export default function CalendarMonthPage() {
               rememberCalendarEvent(saved);
             }
             setComposer(null);
-            const href = calendarEventHref(saved.id, calendarDate(saved.startTime) ?? composer.date, state.returnView);
+            const firstOccurrence = !editing && saved.isRecurring ? calendarDate(saved.startTime)?.toISOString() : undefined;
+            const href = calendarEventHref(saved.id, calendarDate(saved.startTime) ?? composer.date, state.returnView, firstOccurrence, deviceTimezone());
             if (editing) journey.replace(href);
             else journey.open(href);
           }}
         />
       )}
-      <AlertDialog open={deleteOpen && Boolean(selectedEvent && selected) && !isSignedOut} onOpenChange={open => { if (!deleting) setDeleteOpen(open); }}>
+      <AlertDialog open={Boolean(deleteTarget && selectedEvent && selected) && !isSignedOut} onOpenChange={open => { if (!open && !deleting) setDeleteTarget(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{selectedEvent?.isRecurring ? "Delete this series?" : "Delete this event?"}</AlertDialogTitle>
-            <AlertDialogDescription>{selectedEvent?.isRecurring ? "All occurrences of " : ""}{selectedEvent?.title} will be removed from your calendar.</AlertDialogDescription>
+            <AlertDialogTitle>{deleteTarget === "occurrence" ? "Delete this occurrence?" : selectedEvent?.isRecurring ? "Delete this series?" : "Delete this event?"}</AlertDialogTitle>
+            <AlertDialogDescription>{deleteTarget === "occurrence" ? `Remove ${selectedEvent?.title} on ${selected?.start ? format(selected.start, "MMMM d") : "this date"}. The series continues.`
+              : `${selectedEvent?.isRecurring ? "All occurrences of " : ""}${selectedEvent?.title} will be removed from your calendar.`}</AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && <p className="text-sm text-destructive" role="alert">Calendar couldn’t confirm the deletion. Try again.</p>}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
-            <Button variant="destructive" disabled={deleting} onClick={() => void deleteEvent()}>{deleting ? "Deleting…" : selectedEvent?.isRecurring ? "Delete series" : "Delete event"}</Button>
+            <Button variant="destructive" disabled={deleting} onClick={() => void deleteEvent()}>{deleting ? "Deleting…" : deleteTarget === "occurrence" ? "Delete occurrence" : selectedEvent?.isRecurring ? "Delete series" : "Delete event"}</Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

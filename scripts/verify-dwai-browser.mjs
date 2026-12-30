@@ -77,6 +77,21 @@ async function showHeadquartersShortcuts(p){
   await visible(nav);
 }
 async function hq(p){await p.goto(origin.origin+"/command-center");await showHeadquartersShortcuts(p);}
+async function selectHomeCard(p,id){
+  const rail=p.getByTestId("home-dw-carousel");
+  const cardId="home-rail-card-"+id;
+  await rail.getByTestId(cardId).waitFor({state:"attached"});
+  const cards=rail.locator('[aria-roledescription="slide"]');
+  const order=await cards.evaluateAll(slides=>slides.map(slide=>slide.firstElementChild?.getAttribute("data-testid")));
+  const index=order.indexOf(cardId);
+  assert.ok(index>=0,"The requested Home recommendation has no carousel slide");
+  const track=rail.locator('[aria-label="For you, from DW cards"]');
+  await track.press("Home");
+  for(let i=0;i<index;i++)await track.press("ArrowRight");
+  const active=rail.locator('[aria-roledescription="slide"][aria-hidden="false"]').getByTestId(cardId);
+  await visible(active);
+  return active;
+}
 async function shortcut(p,name,view){
   await closeNews(p);
   const nav=p.getByRole("navigation",{name:"Life headquarters shortcuts"});
@@ -96,6 +111,13 @@ async function calendarRoute(p, view, id){
   await closeNews(p);
   await visible(heading);
   await noOverflow(p);
+}
+async function revealCalendarEvent(p,eventCard){
+  const earlier=p.locator("summary").filter({hasText:/Earlier today \(\d+\)/});
+  const visibleCard=eventCard.and(p.locator(":visible"));
+  await visible(visibleCard.or(earlier).first());
+  if(!await eventCard.isVisible())await earlier.tap();
+  await visible(eventCard);
 }
 function calendarTab(p){
   return p.getByRole("navigation",{name:"Main navigation"}).getByRole("link",{name:"Calendar",exact:true});
@@ -246,7 +268,10 @@ try{
  await showHeadquartersShortcuts(p);
  await closeNews(p);
  console.log("PASS 1a: touch Agenda, owner-empty create action, five Calendar views, keyboard tabs and one Back returning Home");
- const entry=p.getByTestId("transformation-entry-today");
+ phase="1b start Becoming Me from Master Life Plan";
+ await p.getByTestId("nav-shortcuts").tap();
+ await p.waitForURL(url=>url.pathname==="/my-life");
+ const entry=p.getByTestId("transformation-entry-plan");
  await entry.getByRole("button",{name:"Start with DW",exact:true}).click();
  await visible(p.getByTestId("input-talk-message"));
  assert.ok((await p.getByTestId("input-talk-message").inputValue()).includes("90-day"));
@@ -335,6 +360,9 @@ try{
  const start=new Date(Date.now()+10*60_000).toISOString(),end=new Date(Date.now()+25*60_000).toISOString();
  await api(p,"/api/calendar","POST",{title:"Synthetic transition exercise",description:"Practice saving your place.",startTime:start,endTime:end,allDay:false});
  await hq(p);
+ const preferences=p.getByTestId("home-card-preferences");
+ await preferences.getByText("Card preferences",{exact:true}).click();
+ await preferences.getByText("Transition notes and preferences",{exact:true}).click();
  const card=p.getByTestId("adaptive-transition-card");
  await visible(card);
  await visible(card.getByText("Synthetic transition exercise",{exact:true}).filter({visible:true}));
@@ -371,13 +399,7 @@ try{
  assert.ok(event?.id,"Calendar Plus must persist an owned record");
  assert.equal(event.eventType,"workout");
  const eventCard=p.getByTestId("event-card-"+event.id);
- const revealEvent=async()=>{
-   const earlier=p.locator("summary").filter({hasText:/Earlier today \(\d+\)/});
-   const visibleCard=eventCard.and(p.locator(":visible"));
-   await visible(visibleCard.or(earlier).first());
-   if(!await eventCard.isVisible())await earlier.tap();
-   await visible(eventCard);
- };
+ const revealEvent=()=>revealCalendarEvent(p,eventCard);
  const openEvent=async()=>{
    await revealEvent();
    await eventCard.getByRole("button",{name:"Open event: "+calendarTitle,exact:true}).tap();
@@ -448,7 +470,8 @@ try{
  await visible(eventCard.getByRole("heading",{name:calendarTitle,exact:true}));
  await p.goto(origin.origin+"/");
  await p.waitForURL(/command-center/);
- await p.getByRole("button",{name:"Resume with DW",exact:true}).click();
+ const resumeCard=await selectHomeCard(p,"resume");
+ await resumeCard.getByRole("button",{name:"Resume with DW",exact:true}).click();
  await visible(dialog.getByText(new RegExp("Step "+(savedIndex+1)+" of ")));
  await dialog.getByRole("button",{name:"I made partial progress"}).click();
  await visible(dialog.getByText("Saved: Reported partial progress", {exact:true}));
@@ -732,7 +755,7 @@ try{
  await loginFromGuest(guestPage,email);
  await finishCalendarSetup(guestPage);
  assert.equal((await api(guestPage,"/api/auth/me")).user.id,id);
- await visible(guestPage.getByTestId("event-card-"+event.id));
+ await revealCalendarEvent(guestPage,guestPage.getByTestId("event-card-"+event.id));
  assert.ok(!(await api(guestPage,"/api/auth/me")).user.onboardingCompleted);
  // Make this same fictional owner an established-account fixture. With no
  // messages, the authenticated endpoint marks onboarding complete locally.
@@ -744,7 +767,7 @@ try{
  await loginFromGuest(ownerPage,email);
  await calendarRoute(ownerPage,"agenda");
  assert.equal((await api(ownerPage,"/api/auth/me")).user.id,id);
- await visible(ownerPage.getByTestId("event-card-"+event.id));
+ await revealCalendarEvent(ownerPage,ownerPage.getByTestId("event-card-"+event.id));
  await ownerContext.close();
  phase="7c fresh Calendar signup returns to a separate empty workspace";
  const {guestContext:signupContext,guestPage:signupPage}=await openGuestCalendarLogin();
