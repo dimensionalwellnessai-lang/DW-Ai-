@@ -1,15 +1,14 @@
-let sequence = 0;
-let pending: { id: string; ownerId?: string; text: string } | null = null;
+import { prepareTalkHandoff } from "@/lib/talk-draft-storage";
 
-export function homeChatIntentHref(ownerId: string | undefined, text: string): string {
-  const id = String(++sequence);
-  pending = { id, ownerId, text };
-  return `/talk?homeIntent=${id}`;
+function hrefForHandoff(id: string | null): string {
+  return id ? "/talk?" + new URLSearchParams({ homeIntent: id }) : "/talk";
 }
 
-export function takeHomeChatIntent(ownerId: string | undefined, id: string): string | null {
-  if (pending?.id !== id) return null;
-  const intent = pending;
-  pending = null;
-  return intent.ownerId === ownerId ? intent.text : null;
+/** URLs carry only an opaque reference. */
+export function homeChatIntentHref(ownerId: string | undefined, text: string): string {
+  return hrefForHandoff(prepareTalkHandoff(ownerId, text));
+}
+
+export function homeComposerDraftHref(ownerId: string | undefined): string {
+  return hrefForHandoff(prepareTalkHandoff(ownerId));
 }

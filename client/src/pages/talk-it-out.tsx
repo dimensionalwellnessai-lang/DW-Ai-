@@ -52,7 +52,7 @@ import type { GuidedCalendarSource } from "@shared/guided-calendar-outcome";
 import { intent } from "@shared/together";
 import { deviceTimezone } from "@/hooks/use-life-projections";
 import { useJourneyNavigation, useJourneyScroll } from "@/lib/journey-navigation";
-import { takeHomeChatIntent } from "@/features/home/home-chat-intent";
+import { useTalkDrafts } from "@/hooks/use-talk-drafts";
 
 interface ChatMessage {
   role: "assistant" | "user" | "insight";
@@ -203,25 +203,14 @@ export function TalkItOutPage() {
   const support = useSupportExperience(ownerId);
   const queryClient = useQueryClient();
   const { captureInsight, insights } = useInsights();
-  const draftKey = talkDeviceKey("draft", ownerId);
-  const [input, setInput] = useState(() => {
-    try { return sessionStorage.getItem(draftKey) ?? ""; } catch { return ""; }
+  const conversationStatus = useQuery<{ conversationLocalOnly?: boolean }>({
+    queryKey: ["/api/ai/status"], staleTime: 30_000, retry: false,
   });
-  useEffect(() => {
-    try {
-      if (input.trim()) sessionStorage.setItem(draftKey, input);
-      else sessionStorage.removeItem(draftKey);
-    } catch { /* optional device storage */ }
-  }, [draftKey, input]);
+  const { input, active: activeDraft, recoverable, volatile, setInput, chooseDraft, restoreDraft, acceptHandoff } = useTalkDrafts(ownerId);
   const homeIntentId = new URLSearchParams(search).get("homeIntent");
-  const [homeContext, setHomeContext] = useState<{ id: string; text: string } | null>(null);
   useEffect(() => {
-    if (!homeIntentId) return;
-    const text = takeHomeChatIntent(ownerId, homeIntentId);
-    if (!text) return;
-    setHomeContext({ id: homeIntentId, text });
-    setInput((draft) => draft.trim() ? draft : text);
-  }, [homeIntentId, ownerId]);
+    if (homeIntentId) acceptHandoff(homeIntentId);
+  }, [homeIntentId, acceptHandoff]);
   const calendarParams = new URLSearchParams(search);
   const calendarEventId = calendarParams.get("calendarEvent");
   const occurrenceStart = calendarParams.get("calendarOccurrence");
@@ -266,8 +255,8 @@ export function TalkItOutPage() {
     weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
   }) : null;
   const activityDraft = activity ? `Help me prepare for the Calendar activity “${activity.title}”${activityTime ? ` on ${activityTime}` : ""}.` : null;
-  const homeDraft = homeContext?.id === homeIntentId ? homeContext.text : null;
-  const contextualEntry = Boolean(calendarEventId || homeDraft);
+  const fromHomeDraft = Boolean(homeIntentId && (activeDraft?.id === homeIntentId || recoverable.some(draft => draft.id === homeIntentId)));
+  const contextualEntry = Boolean(calendarEventId || fromHomeDraft);
   const prefillingActivity = useRef<string | null>(null);
   useEffect(() => {
     if (!activity || !activityDraft) return;
@@ -275,7 +264,7 @@ export function TalkItOutPage() {
     if (prefillingActivity.current === activityKey) return;
     prefillingActivity.current = activityKey;
     setInput((draft) => draft.trim() ? draft : activityDraft);
-  }, [activity, activityDraft, occurrenceStart]);
+  }, [activity, activityDraft, occurrenceStart, setInput]);
   const [supportOpen, setSupportOpen] = useState(false);
   const [bodyScanOpen, setBodyScanOpen] = useState(false);
   useEffect(() => {
@@ -312,6 +301,7 @@ export function TalkItOutPage() {
     return [intentMessage ?? getContextualWelcomeMessage(ownerId)];
   });
   const [isTyping, setIsTyping] = useState(false);
+  const sendInFlight = useRef(false);
   const [lastFailedMessage, setLastFailedMessage] = useState<string | null>(null);
   const [voiceModeActive, setVoiceModeActive] = useState(() => {
     try { return localStorage.getItem(talkDeviceKey("spoken-replies", ownerId)) === "on"; } catch { return false; }
@@ -585,7 +575,7 @@ export function TalkItOutPage() {
   const handleNewConversation = useCallback(() => {
     stopSpeaking();
     setMessages([getContextualWelcomeMessage(ownerId)]);
-    setInput("");
+    chooseDraft("");
     setLastFailedMessage(null);
     sessionIdRef.current = generateSessionId();
     titleGenAttempted.current = false;
@@ -596,7 +586,7 @@ export function TalkItOutPage() {
     } catch {
       // ignore
     }
-  }, [ownerId, stopSpeaking]);
+  }, [ownerId, stopSpeaking, chooseDraft]);
 
   const handleRestoreSession = useCallback((session: SavedSession) => {
     stopSpeaking();
@@ -655,7 +645,7 @@ export function TalkItOutPage() {
       const context = insight.summary
         ? `Continue from this insight — "${insight.title ?? ""}": ${insight.summary}`
         : `Continue from this insight: ${insight.title ?? ""}`;
-      setInput(context);
+      chooseDraft(context);
 
       // Remove only the insightId query param, preserving any others (e.g. jumpToMessageIndex)
       try {
@@ -668,10 +658,10 @@ export function TalkItOutPage() {
         // URL parsing failed – fail silently without changing the URL
       }
     }
-  }, [insights]); // re-run when backend insights load; guard prevents double-apply
+  }, [insights, chooseDraft]); // re-run when backend insights load; guard prevents double-apply
 
   // One-time generic prefill from ?prefill=<encoded-text>&src=home_card (or any src).
-  // Applied only once and only if the input is currently empty.
+  // A prefill opened deliberately becomes a separate draft.
   // Removes only the `prefill` (and `src`) params from the URL after applying.
   const genericPrefillApplied = useRef(false);
   useEffect(() => {
@@ -683,16 +673,8 @@ export function TalkItOutPage() {
     const prefillText = params.get("prefill");
     if (!prefillText) return;
 
-    // Apply only if input is currently empty (do not overwrite user's own typing).
-    // Checking `input` synchronously avoids side effects inside the state updater
-    // which can behave unexpectedly under React 18 StrictMode double-invocation.
-    if (input.trim() !== "") {
-      genericPrefillApplied.current = true;
-      return;
-    }
-
     genericPrefillApplied.current = true;
-    setInput(prefillText);
+    chooseDraft(prefillText);
 
     // Auto-focus the input so the user can start typing immediately.
     setTimeout(() => {
@@ -710,10 +692,7 @@ export function TalkItOutPage() {
     } catch {
       // URL parsing failed – fail silently
     }
-  }, []); // intentionally empty deps – run once on mount, guarded by ref
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  // NOTE: `input` is intentionally NOT in deps. We read it synchronously at
-  // mount time only; adding it would cause infinite re-runs.
+  }, [chooseDraft, navigate]);
 
   // Fetch owner-approved draft material via authenticated API, never place
   // private draft text in URL history or automatically send it to a model.
@@ -725,12 +704,12 @@ export function TalkItOutPage() {
     let active=true;
     void apiRequest("GET","/api/life-os/content/"+day).then(r=>r.json()).then(result=>{
       if(!active||typeof result.prompt!=="string")return;
-      setInput(old=>old.trim()?old:result.prompt);
+      chooseDraft(result.prompt);
       const url=new URL(window.location.href);url.searchParams.delete("draftDay");url.searchParams.delete("src");
       navigate(url.pathname+url.search,{replace:true});
     }).catch(()=>{if(active)toast({title:"Approved draft unavailable",description:"Return to My Plan to review your public-material approval."});});
     return ()=>{active=false;};
-  }, [user?.id]);
+  }, [user?.id, chooseDraft]);
 
   // Jump-to-moment: handle ?jumpToMessageIndex on first render
   useEffect(() => {
@@ -794,6 +773,7 @@ export function TalkItOutPage() {
       return response.json();
     },
     onSuccess: (data, variables) => {
+      sendInFlight.current = false;
       if (data && Object.prototype.hasOwnProperty.call(data, "journey")) {
         void queryClient.invalidateQueries({ queryKey: ["/api/transformation"] });
         void queryClient.invalidateQueries({ queryKey: ["/api/feed"] });
@@ -861,6 +841,7 @@ export function TalkItOutPage() {
       }
     },
     onError: (error, variables) => {
+      sendInFlight.current = false;
       if (!conversationMounted.current) return;
       setLastFailedMessage(variables);
       const errDetail = parseApiError(error);
@@ -887,7 +868,7 @@ export function TalkItOutPage() {
   }, []);
 
   const handleSend = () => {
-    if (!input.trim() || isTyping) return;
+    if (!input.trim() || sendInFlight.current) return;
 
     const userMessage = input.trim();
 
@@ -911,6 +892,7 @@ export function TalkItOutPage() {
     }
 
     if (openRequestedBodyScan(userMessage) || (isLoggedIn && openRequestedTogether(userMessage))) { setInput(""); return; }
+    sendInFlight.current = true;
     setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
     setInput("");
     setLastFailedMessage(null);
@@ -919,7 +901,7 @@ export function TalkItOutPage() {
   };
 
   const handleVoiceSend = useCallback((text: string) => {
-    if (!text.trim() || isTyping) return;
+    if (!text.trim() || sendInFlight.current) return;
     const crisisAnalysis = analyzeCrisisRisk(text);
     if (crisisAnalysis.isPotentialCrisis) {
       setPendingCrisisMessage(text);
@@ -927,18 +909,21 @@ export function TalkItOutPage() {
       return;
     }
     if (openRequestedBodyScan(text) || (isLoggedIn && openRequestedTogether(text))) return;
+    sendInFlight.current = true;
     setMessages((prev) => [...prev, { role: "user", content: text }]);
     setLastFailedMessage(null);
     setIsTyping(true);
     chatMutation.mutate(text);
-  }, [isTyping, chatMutation, isLoggedIn, openRequestedBodyScan, openRequestedTogether]);
+  }, [chatMutation, isLoggedIn, openRequestedBodyScan, openRequestedTogether]);
 
   const handleCrisisResume = (responseMessage?: string, sendToAI?: boolean) => {
     const messageToSend = pendingCrisisMessage;
-    setInput("");
+    if (sendToAI && sendInFlight.current) return;
+    setInput(draft => draft.trim() === messageToSend.trim() ? "" : draft);
     setPendingCrisisMessage("");
     
     if (sendToAI && messageToSend) {
+      sendInFlight.current = true;
       setMessages((prev) => [...prev, { role: "user", content: messageToSend }]);
       setIsTyping(true);
       chatMutation.mutate(messageToSend);
@@ -1254,7 +1239,7 @@ export function TalkItOutPage() {
                 <h2 className="truncate text-sm font-medium" title={activity.title}>{activity.title}</h2>
                 {activityTime && <p className="text-xs text-muted-foreground">{activityTime}</p>}
               </section>
-            ) : homeDraft ? (
+            ) : fromHomeDraft ? (
               <p className="min-w-0 text-sm text-muted-foreground">Continue from Home</p>
             ) : calendarEventId && (
               <p role="status" className="min-w-0 text-sm text-muted-foreground">
@@ -1268,9 +1253,9 @@ export function TalkItOutPage() {
             {calendarContext.error?.message === "Calendar activity could not be verified" && !activity && (
               <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={() => void calendarContext.refetch()}>Retry</Button>
             )}
-            {(activityDraft ?? homeDraft) && !input.includes((activityDraft ?? homeDraft)!) && (
-              <Button type="button" variant="ghost" size="sm" className="min-h-11 shrink-0 text-xs text-primary" onClick={() => setInput((draft) => [draft.trim(), activityDraft ?? homeDraft].filter(Boolean).join("\n"))}>
-                Add to draft
+            {activityDraft && input !== activityDraft && (
+              <Button type="button" variant="ghost" size="sm" className="min-h-11 shrink-0 text-xs text-primary" onClick={() => chooseDraft(activityDraft)}>
+                Use Calendar draft
               </Button>
             )}
           </div>
@@ -1440,6 +1425,8 @@ export function TalkItOutPage() {
                           size="sm"
                           className="h-7 text-xs gap-1.5 text-muted-foreground hover:text-primary"
                           onClick={() => {
+                            if (sendInFlight.current) return;
+                            sendInFlight.current = true;
                             setLastFailedMessage(null);
                             setMessages((prev) => prev.slice(0, -1));
                             setIsTyping(true);
@@ -1544,6 +1531,29 @@ export function TalkItOutPage() {
             </div>
           )}
           {(isSpeaking || isListening) && <p role="status" className="mb-1 px-1 text-xs text-muted-foreground">{isSpeaking ? "DW is speaking" : "Recording your message"}</p>}
+          {conversationStatus.data?.conversationLocalOnly === true && <p className="mb-1 px-1 text-xs text-muted-foreground" data-testid="dw-local-conversation-status">Local replies only. Full conversation needs a connected service.</p>}
+          {volatile && (input || recoverable.length > 0) && <p role="status" className="mb-1 px-1 text-xs text-muted-foreground">Device storage is unavailable. Your drafts stay available until you reload.</p>}
+          {!!recoverable.length && (
+            <div className="mb-1 px-1">
+              <Button type="button" size="sm" variant="ghost" className="min-h-9 text-xs text-primary" data-testid="restore-unsent-draft"
+                onClick={() => { restoreDraft(recoverable[0].id); inputRef.current?.focus(); }}>
+                Restore previous draft
+              </Button>
+              {recoverable.length > 1 && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer px-2 py-2 text-xs text-muted-foreground">Other unsent drafts</summary>
+                  <ul className="space-y-1 px-2">
+                    {recoverable.slice(1).map(draft => <li key={draft.id}>
+                      <button type="button" className="min-h-10 text-left text-sm text-primary"
+                        onClick={() => { restoreDraft(draft.id); inputRef.current?.focus(); }}>
+                        {draft.text.trim().slice(0, 90)}{draft.text.trim().length > 90 ? "…" : ""}
+                      </button>
+                    </li>)}
+                  </ul>
+                </details>
+              )}
+            </div>
+          )}
           <div className="flex min-w-0 items-end gap-1.5 rounded-[1.35rem] border border-border bg-card/80 p-1.5 focus-within:border-primary/45">
             <Textarea
               ref={inputRef}
@@ -1633,9 +1643,11 @@ export function TalkItOutPage() {
               variant="ghost"
               data-testid="button-ls-chat-anyway"
               onClick={() => {
+                if (sendInFlight.current) return;
+                sendInFlight.current = true;
                 setLifeSystemDialogOpen(false);
                 setMessages((prev) => [...prev, { role: "user", content: pendingLifeSystemText }]);
-                setInput("");
+                setInput(draft => draft.trim() === pendingLifeSystemText ? "" : draft);
                 setIsTyping(true);
                 chatMutation.mutate(pendingLifeSystemText);
                 setPendingLifeSystemText("");

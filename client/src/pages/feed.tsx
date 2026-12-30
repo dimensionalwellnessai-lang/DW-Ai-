@@ -96,11 +96,11 @@ function OpenSource({ url, route }: { url: string; route?: unknown }) {
   const external = externalLink(url);
   const internal = internalLink(route) ?? internalLink(url);
   if (external) return (
-    <Button size="sm" variant="outline" asChild>
+    <Button size="sm" variant="outline" className="min-h-11" asChild>
       <a href={external} target="_blank" rel="noopener noreferrer">Open source <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /></a>
     </Button>
   );
-  if (internal) return <Button size="sm" variant="outline" asChild><JourneyLink href={internal}>Open</JourneyLink></Button>;
+  if (internal) return <Button size="sm" variant="outline" className="min-h-11" asChild><JourneyLink href={internal}>Open</JourneyLink></Button>;
   return null;
 }
 
@@ -354,24 +354,24 @@ function FeedCard({ item, featured, personalized, signedIn, saved, saveReady, pe
     { name: "hide", label: "Not for me", icon: ShieldOff, active: false },
   ] as const;
   return (
-    <article className={cn("space-y-3 rounded-2xl border border-border/70 p-4", featured ? "bg-gradient-to-br from-primary/[0.09] via-card to-muted/30" : "bg-card")}>
+    <article className={cn("space-y-3 border-b border-border/70 pb-4", featured ? "pt-1" : "")}>
       {item.thumbnail?.startsWith("https://") && (
         <img src={item.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" className="aspect-video w-full rounded-xl object-cover" />
       )}
       <div className="space-y-1.5">
         {category && <p className="text-xs text-muted-foreground">{category}</p>}
-        <h3 className={cn("break-words font-semibold leading-snug", featured ? "text-lg" : "text-base")}>{item.title}</h3>
+        <h2 className={cn("break-words", featured ? "lake-editorial-title text-[1.7rem]" : "text-base font-semibold leading-snug")}>{item.title}</h2>
         <p className="break-words text-sm leading-relaxed text-muted-foreground">{item.description}</p>
         <p className="text-xs text-muted-foreground">{[item.source, item.duration].filter(Boolean).join(" · ")}</p>
       </div>
       {personalized && (item.whyForYou || item.timingNote) && <details className="text-xs text-muted-foreground">
-        <summary className="min-h-10 cursor-pointer py-2">Why this appeared</summary>
+        <summary className="min-h-11 cursor-pointer py-3">Why this appeared</summary>
         {item.whyForYou && <p>{item.whyForYou}</p>}
         {item.timingNote && <p>{item.timingNote}</p>}
       </details>}
       <div className="flex flex-wrap items-center gap-2">
         <OpenSource url={item.url} route={item.route} />
-        <Button size="sm" variant="ghost" asChild><JourneyLink href={discussion}>Explore with DW</JourneyLink></Button>
+        <Button size="sm" variant="ghost" className="min-h-11" asChild><JourneyLink href={discussion}>Explore with DW</JourneyLink></Button>
       </div>
       {signedIn && <div className="flex flex-wrap gap-1 border-t border-border/60 pt-2">
         {actions.map(action => <Button

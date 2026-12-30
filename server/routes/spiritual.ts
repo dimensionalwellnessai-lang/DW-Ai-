@@ -1,6 +1,5 @@
 // Spiritual workspace API: meditation library + sessions, prayer entries
-// (with optional collective sharing), summary, and a cached collective
-// "energy of the day" endpoint backed by Perplexity.
+// (with optional collective sharing), summary, and local Cosmic reflections.
 import type { Express, Request, Response, NextFunction } from "express";
 import { promises as fs } from "fs";
 import path from "path";
@@ -16,7 +15,6 @@ import {
   meditationThemeEnum,
   type MeditationTheme,
 } from "@shared/schema";
-import { aiCall } from "../ai-engine";
 import { openai } from "../openai";
 import { computeTodaySnapshot, computeCalendarEvents, currentTransits, moonPhaseInfo, withCache } from "../ephemeris";
 import { birthCharts } from "@shared/schema";
@@ -226,43 +224,11 @@ interface CollectiveEnergy {
   // Cosmic tab can render a "planetary movements" line without a second call.
   planetaryMovements: PlanetaryMovement[];
   collectiveCount: number; // Anonymous count of shared prayer entries today
-  source: "perplexity" | "fallback";
+  source: "local";
 }
 
 let CACHED_ENERGY: { value: CollectiveEnergy; expiresAt: number } | null = null;
 const ENERGY_TTL_MS = 12 * 60 * 60 * 1000;
-
-async function generateEnergyBlurb(snapshot: ReturnType<typeof computeTodaySnapshot>): Promise<{ blurb: string; source: "perplexity" | "fallback" }> {
-  const prompt =
-    `Write a calm, faith-neutral 2–3 sentence "energy of the day" reading for ${snapshot.date}. ` +
-    `Moon phase: ${snapshot.moonPhase} in ${snapshot.moonSign}. Sun in ${snapshot.sunSign}. ` +
-    `Energy word: ${snapshot.energyWord}. Avoid prediction language. ` +
-    `Speak gently to a wide audience as a shared collective feeling. No emoji. Plain prose only.`;
-  try {
-    // Skip OpenAI to favour Perplexity's current/contextual tone for this feature.
-    const text = await aiCall(
-      [
-        { role: "system", content: "You are a poetic but grounded astrology writer." },
-        { role: "user", content: prompt },
-      ],
-      { maxTokens: 220, skipProviders: ["openai"] }
-    );
-    const cleaned = text.trim().replace(/\s+/g, " ");
-    // Reject the AI-engine graceful fallback string and any obviously empty reply.
-    // Match all variants of the AI engine's graceful-fallback strings.
-    const looksLikeFallback = /reconnect|pick right up|interrupted my thinking|brief delay|send that again|i'll respond|i'll pick right up/i.test(cleaned);
-    if (!cleaned || cleaned.length < 40 || looksLikeFallback) throw new Error("empty");
-    return { blurb: cleaned, source: "perplexity" };
-  } catch {
-    return {
-      blurb:
-        `Today carries a ${snapshot.energyWord.toLowerCase()} undertone, with the ${snapshot.moonPhase} ` +
-        `in ${snapshot.moonSign} colouring how we feel and the Sun in ${snapshot.sunSign} ` +
-        `shaping where we direct our attention. A good day to move slowly and listen.`,
-      source: "fallback",
-    };
-  }
-}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 // Build the short, faith-neutral "what today means for you" paragraph used by
@@ -284,65 +250,14 @@ function buildPersonalReading(
     if (moon) parts.push(`${moon} Moon`);
     if (asc) parts.push(`${asc} Rising`);
     return (
-      `For your estimated ${parts.join(" / ")}, today's ${snapshot.moonPhase} in ${snapshot.moonSign} ` +
-      `highlights ${snapshot.energyWord.toLowerCase()} themes — pay attention to where the ` +
-      `transiting Moon meets your natal placements.`
+      `With your estimated ${parts.join(" / ")}, use today's ${snapshot.moonPhase} in ${snapshot.moonSign} ` +
+      `as a prompt to reflect on ${snapshot.energyWord.toLowerCase()} and what it means to you.`
     );
   }
   return (
-    `Today's ${snapshot.moonPhase} in ${snapshot.moonSign} brings a ` +
-    `${snapshot.energyWord.toLowerCase()} undertone. Add your birth details to make this reading personal.`
+    `Today's estimated ${snapshot.moonPhase} in ${snapshot.moonSign} offers a prompt: ` +
+    `what does ${snapshot.energyWord.toLowerCase()} mean to you today?`
   );
-}
-
-// The current day's reading is reusable for the same account and natal signs.
-const PERSONAL_READING_CACHE = new Map<string, { value: string; date: string; chartBits: string }>();
-
-async function generatePersonalReading(
-  userId: string,
-  snapshot: ReturnType<typeof computeTodaySnapshot>,
-  placements: NatalPlacement[] | null,
-): Promise<string> {
-  const sun = placements?.find((p) => p.planet === "Sun")?.sign ?? null;
-  const moon = placements?.find((p) => p.planet === "Moon")?.sign ?? null;
-  const asc = placements?.find((p) => p.planet === "Ascendant")?.sign ?? null;
-  const chartBits = [sun && `${sun} Sun`, moon && `${moon} Moon`, asc && `${asc} Rising`]
-    .filter(Boolean)
-    .join(", ");
-
-  const cached = PERSONAL_READING_CACHE.get(userId);
-  if (cached?.date === snapshot.date && cached.chartBits === chartBits) return cached.value;
-
-  const prompt =
-    `Write a calm, faith-neutral, personal "what today means for you" reading in 2–3 sentences for ${snapshot.date}. ` +
-    `Today's sky: ${snapshot.moonPhase} in ${snapshot.moonSign}, Sun in ${snapshot.sunSign}, energy word "${snapshot.energyWord}". ` +
-    (chartBits
-      ? `The person's approximate natal placements: ${chartBits}. Speak directly to them ("you") and connect today's estimated transits to their placements as prompts for reflection. `
-      : `The person has not shared birth details, so keep it gently universal and invite them to add birth details for a more personal reading. `) +
-    `Avoid deterministic prediction and any medical claims. No emoji. Plain prose only.`;
-
-  try {
-    const text = await aiCall(
-      [
-        { role: "system", content: "You are a poetic but grounded astrology writer who speaks warmly and personally." },
-        { role: "user", content: prompt },
-      ],
-      { maxTokens: 220 },
-    );
-    const cleaned = text.trim().replace(/\s+/g, " ");
-    const looksLikeFallback = /reconnect|pick right up|interrupted my thinking|brief delay|send that again|i'll respond|i'll pick right up/i.test(cleaned);
-    if (!cleaned || cleaned.length < 40 || looksLikeFallback) throw new Error("empty");
-    // Light pruning: drop stale-date entries before growing the map.
-    if (PERSONAL_READING_CACHE.size > 1000) {
-      for (const [k, v] of Array.from(PERSONAL_READING_CACHE.entries())) {
-        if (v.date !== snapshot.date) PERSONAL_READING_CACHE.delete(k);
-      }
-    }
-    PERSONAL_READING_CACHE.set(userId, { value: cleaned, date: snapshot.date, chartBits });
-    return cleaned;
-  } catch {
-    return buildPersonalReading(snapshot, placements);
-  }
 }
 
 async function loadUserPlacements(userId: string): Promise<NatalPlacement[] | null> {
@@ -627,7 +542,7 @@ export function registerSpiritualRoutes(app: Express): void {
         retrograde: t.retrograde,
       }));
 
-      const personal = await generatePersonalReading(userId, snapshot, placements);
+      const personal = buildPersonalReading(snapshot, placements);
 
       res.json({
         hasChart: !!placements && placements.length > 0,
@@ -678,7 +593,7 @@ export function registerSpiritualRoutes(app: Express): void {
           );
           if (placements && hasAnchor) {
             hasChart = true;
-            personalReading = await generatePersonalReading(userId, snapshot, placements);
+            personalReading = buildPersonalReading(snapshot, placements);
           }
         } catch (err) {
           // Personalisation failure must not break the public snapshot.
@@ -779,7 +694,7 @@ export function registerSpiritualRoutes(app: Express): void {
       const now = Date.now();
       if (!CACHED_ENERGY || CACHED_ENERGY.expiresAt < now) {
         const snapshot = computeTodaySnapshot("tropical");
-        const { blurb, source } = await generateEnergyBlurb(snapshot);
+        const blurb = buildPersonalReading(snapshot, null);
 
         // Anonymous collective count from shared prayer entries today.
         const since = startOfTodayUtc();
@@ -807,7 +722,7 @@ export function registerSpiritualRoutes(app: Express): void {
               longitude: Number(p.longitude.toFixed(2)),
             })),
             collectiveCount,
-            source,
+            source: "local",
           },
           expiresAt: now + ENERGY_TTL_MS,
         };

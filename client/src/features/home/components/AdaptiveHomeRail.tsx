@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { calendarDate } from "@/lib/calendar-activity";
 import { calendarAgendaItemHref, calendarEventHref, calendarViewHref } from "@/lib/calendar-view";
 import { isTimezone } from "@shared/operating-cycle";
+import { guidedCalendarKey } from "@shared/guided-calendar-outcome";
 import { journeyChatUrl } from "@shared/transformation";
 import { HomeRail } from "./HomeRail";
 import { hasSavedSession, homeTransition, rankHomeRail, railIds, railLabels, validRailPin, workAwaitingAttention, type RailId } from "../home-rail-policy";
@@ -31,16 +32,18 @@ function Recommendation({ label, title, description, icon: Icon, children }: {
   children: ReactNode;
 }) {
   return (
-    <article className="flex h-full min-w-0 flex-col items-start rounded-2xl border border-border/80 bg-card/85 px-4 py-3.5">
-      <div className="flex w-full items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs font-medium text-primary">{label}</p>
-          <h3 className="mt-1 break-words font-display text-lg font-semibold leading-snug">{title}</h3>
+    <article className="flex h-full min-w-0 flex-col items-start rounded-2xl border border-border/80 bg-card/85 px-4 py-3.5 [@media(max-height:560px)]:grid [@media(max-height:560px)]:grid-cols-[minmax(0,1fr)_auto] [@media(max-height:560px)]:items-center [@media(max-height:560px)]:gap-2 [@media(max-height:560px)]:px-3 [@media(max-height:560px)]:py-2">
+      <div className="w-full min-w-0">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-primary">{label}</p>
+            <h3 className="mt-1 break-words font-display text-lg font-semibold leading-snug [@media(max-height:560px)]:line-clamp-2 [@media(max-height:560px)]:text-base">{title}</h3>
+          </div>
+          <Icon className="mt-1 size-4 shrink-0 text-primary [@media(max-height:560px)]:hidden" aria-hidden="true" />
         </div>
-        <Icon className="mt-1 size-4 shrink-0 text-primary" aria-hidden="true" />
+        {description && <p className="mt-1.5 break-words text-sm text-muted-foreground [@media(max-height:560px)]:mt-0.5 [@media(max-height:560px)]:line-clamp-1 [@media(max-height:560px)]:text-xs">{description}</p>}
       </div>
-      {description && <p className="mt-1.5 break-words text-sm text-muted-foreground">{description}</p>}
-      <div className="mt-auto pt-2 [&>button]:min-h-11 [&>button]:text-primary">{children}</div>
+      <div className="mt-auto pt-2 [&>button]:min-h-11 [&>button]:text-primary [@media(max-height:560px)]:mt-0 [@media(max-height:560px)]:max-w-[8.25rem] [@media(max-height:560px)]:pt-0 [@media(max-height:560px)]:[&>*]:whitespace-normal">{children}</div>
     </article>
   );
 }
@@ -127,11 +130,21 @@ function OwnerRail({ owner, reducedCapacity, setupCard }: RailOptions & { owner:
   const order = rankHomeRail({ now, transitions, journey, execution, session: record, pin, reducedCapacity, setupAvailable: Boolean(setupCard) })
     .filter(id => Boolean(content[id]));
   const loading = [transitionQuery, journeyQuery, workQuery, togetherQuery].some(query => query.isPending);
+  const resumeSource = session?.plan.calendarSource;
+  const scheduledSource = session?.plan.scheduledSource;
+  const keys = {
+    resume: resumeSource ? guidedCalendarKey(resumeSource) : scheduledSource ? JSON.stringify(scheduledSource) : session?.logKey ?? session?.plan.title,
+    transition: activity?.calendarSource ? guidedCalendarKey(activity.calendarSource) : activity?.key,
+    journey: journey?.status + ":" + (lesson?.day ?? ""),
+    capacity: "capacity",
+    setup: "setup",
+    work: "work",
+  };
   const rail = (
     <>
-      <HomeRail title="For you, from DW" testId="home-dw-carousel" ownerId={owner} single firstCardPreference={pin}>
-        {order.length ? order.map(id => <div key={id} className="h-full" data-testid={"home-rail-card-" + id}>{content[id]}</div>) : (
-          <Recommendation label="Calendar" title="Make time for what matters" icon={CalendarDays}
+      <HomeRail title="For you, from DW" testId="home-dw-carousel" ownerId={owner} single firstCardPreference={pin} initializing={loading}>
+        {order.length ? order.map(id => <div key={id + ":" + keys[id]} className="h-full" data-testid={"home-rail-card-" + id}>{content[id]}</div>) : (
+          <Recommendation key="calendar-fallback" label="Calendar" title="Make time for what matters" icon={CalendarDays}
             description={loading ? "Checking your saved plans…" : undefined}>
             <CardLink href={calendarViewHref("agenda")}>Open Calendar</CardLink>
           </Recommendation>

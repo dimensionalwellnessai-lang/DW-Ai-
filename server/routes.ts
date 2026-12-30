@@ -1954,11 +1954,12 @@ export async function registerRoutes(
 
   // AI engine health status — shows which providers are active/circuit-open
   app.get("/api/ai/status", async (_req, res) => {
+    const conversationLocalOnly = process.env.DWAI_CHAT_LOCAL_ONLY === "1";
     try {
       const { getAIEngineStatus } = await import("./ai-engine");
-      res.json(getAIEngineStatus());
+      res.json({ ...getAIEngineStatus(), conversationLocalOnly });
     } catch {
-      res.json({ status: "unknown" });
+      res.json({ status: "unknown", conversationLocalOnly });
     }
   });
 

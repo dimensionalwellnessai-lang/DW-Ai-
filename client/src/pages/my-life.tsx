@@ -223,11 +223,11 @@ export default function MyLifePage() {
         )}
 
         {currentView === "plan" && <>
-          <section className="space-y-4 rounded-2xl border border-border/70 bg-gradient-to-br from-primary/[0.1] via-card to-card p-4">
+          <section className="space-y-3 border-b border-border/70 pb-4">
             <div className="flex items-start gap-3">
               <DWOrb size={64} state="idle" />
               <div className="min-w-0 flex-1 space-y-1">
-                <h2 className="font-display text-xl font-semibold">Your direction</h2>
+                <h2 className="lake-editorial-title text-[1.65rem]">Your direction</h2>
                 {typeof direction === "string" && direction.trim() ? (
                   <p className="break-words whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">{direction}</p>
                 ) : (
@@ -238,15 +238,15 @@ export default function MyLifePage() {
                 </JourneyLink>
               </div>
             </div>
-            <div className="flex flex-wrap justify-end items-center gap-2 border-t border-border/60 pt-2">
+            <div className="flex flex-wrap items-center gap-2 [&>button]:min-h-11">
               <TogetherButton label="With DW" />
-              <Button size="sm" variant="ghost" onClick={() => journey.open("/talk")} aria-label="Ask DW anything">Ask DW</Button>
+              <Button size="sm" variant="ghost" className="min-h-11" onClick={() => journey.open("/talk")} aria-label="Ask DW anything">Ask DW</Button>
             </div>
           </section>
           <TransformationEntry source="plan" />
           <section className="space-y-2" aria-labelledby="master-plan-week-heading">
             <div className="flex items-center justify-between">
-              <h2 id="master-plan-week-heading" className="font-semibold text-base">This week</h2>
+              <h2 id="master-plan-week-heading" className="lake-editorial-title text-2xl">This week</h2>
               <JourneyLink className="text-sm text-primary min-h-11 flex items-center" href="/calendar?view=week">Calendar</JourneyLink>
             </div>
             {nextSource && focus && <JourneyLink href={focus.href} className="flex min-h-14 items-center gap-3 rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-2">
@@ -261,7 +261,7 @@ export default function MyLifePage() {
           </section>
           <section className="space-y-3" aria-label="Plan tools">
             <div className="space-y-1">
-              <h2 className="font-semibold text-base">Build and adjust your plan</h2>
+              <h2 className="lake-editorial-title text-2xl">Build and adjust your plan</h2>
               {totals && <p className="text-sm text-muted-foreground">{totals.activeGoals} active goals · {totals.activeProjects} active projects · {totals.activeHabits} active habits</p>}
             </div>
             <ul className="divide-y divide-border/60 rounded-xl border border-border/70 bg-card">

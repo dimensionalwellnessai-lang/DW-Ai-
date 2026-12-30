@@ -52,7 +52,7 @@ vi.mock("../ephemeris", () => ({
     sunSign: "Taurus", energyWord: "calm", events: [], planetPositions: [],
   })),
   computeCalendarEvents,
-  currentTransits: vi.fn(),
+  currentTransits: vi.fn(() => []),
   moonPhaseInfo: vi.fn(() => ({name:"Full Moon",emoji:"🌕",illumination:1})),
   // Pass-through cache so the test exercises the real call path on every
   // request without sharing state across tests.
@@ -155,7 +155,9 @@ describe("GET /api/cosmic/calendar", () => {
   });
 });
 
-it("refreshes the private daily reading when the saved natal anchor changes on the same day", async () => {
+it("refreshes private local readings when the chart changes and never calls a provider on passive reads", async () => {
+  const { aiCall } = await import("../ai-engine");
+  vi.mocked(aiCall).mockClear();
   const read = () => fetch(`${baseUrl}/api/cosmic/today`, { headers: { "x-test-user": "fixture-owner" } });
   chartRows.mockReturnValueOnce([{
     birthTime: "",
@@ -172,4 +174,15 @@ it("refreshes the private daily reading when the saved natal anchor changes on t
   }]);
   const changed = await read();
   expect((await changed.json()).personalReading).toContain("Gemini Sun");
+
+  chartRows.mockReturnValueOnce([{ birthTime: "", placements: [{ planet: "Sun", sign: "Aries" }] }]);
+  const personal = await fetch(`${baseUrl}/api/cosmic/personal`, { headers: { "x-test-user": "fixture-owner" } });
+  expect(personal.status).toBe(200);
+  expect(await personal.json()).toMatchObject({ hasChart: true, personalReading: expect.stringContaining("Aries Sun") });
+  expect((await fetch(`${baseUrl}/api/cosmic/personal`)).status).toBe(401);
+
+  const collective = await fetch(`${baseUrl}/api/cosmic/collective`);
+  expect(collective.status).toBe(200);
+  expect(await collective.json()).toMatchObject({ source: "local", blurb: expect.stringContaining("estimated Full Moon") });
+  expect(aiCall).not.toHaveBeenCalled();
 });

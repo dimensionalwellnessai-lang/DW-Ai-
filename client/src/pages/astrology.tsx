@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
+import { useCosmicConsent, type CosmicConsent } from "@/hooks/use-cosmic-consent";
 import { loadBirthDataFor, saveBirthDataFor } from "@/lib/birth-data-storage";
 import { persistBirthData } from "@/lib/birth-data-sync";
 import { useMutation } from "@tanstack/react-query";
@@ -701,11 +702,12 @@ const HOROSCOPE_READINGS: Record<string, { daily: string; weekly: string; monthl
 
 export default function AstrologyPage() {
   const { user, isLoading: authLoading } = useAuth();
+  const { consent } = useCosmicConsent();
   const userId = user?.id ?? null;
-  return <AstrologyPageContent key={authLoading ? "loading" : cosmicStorageKey("astrology", userId)} userId={userId} authLoading={authLoading} />;
+  return <AstrologyPageContent key={authLoading ? "loading" : cosmicStorageKey("astrology", userId)} userId={userId} authLoading={authLoading} consent={consent} />;
 }
 
-function AstrologyPageContent({ userId, authLoading }: { userId: string | null; authLoading: boolean }) {
+function AstrologyPageContent({ userId, authLoading, consent }: { userId: string | null; authLoading: boolean; consent: CosmicConsent }) {
   usePageMeta("Cosmic Insights", "Explore your birth chart, lunar cycles, and cosmic transits.");
   useTutorialStart("astrology", 1000);
   const [notes, setNotes] = useState(() => authLoading ? [] : getStoredNotes(userId));
@@ -770,12 +772,16 @@ function AstrologyPageContent({ userId, authLoading }: { userId: string | null; 
   const aiReadingMutation = useMutation({
     mutationFn: async (type: "day" | "chart" | "pattern") => {
       const moonPhaseNow = getMoonPhase();
-      const lifePathNum = birthChart?.birthDate ? calculateLifePathNumber(birthChart.birthDate) : null;
+      const lifePathNum = consent.useNumerologyInGuidance && birthChart?.birthDate ? calculateLifePathNumber(birthChart.birthDate) : null;
       const lifePathMeaning = lifePathNum ? LIFE_PATH_MEANINGS[lifePathNum] : null;
-      
-      const placementsSummary = birthChart?.placements?.map(p => 
+      const placementsSummary = consent.useAstrologyInGuidance ? birthChart?.placements?.map(p =>
         `${p.planet} in ${p.sign} at ${p.degree} degrees`
-      ).join(", ") || "";
+      ).join(", ") : undefined;
+      const reflectionContext = [
+        `Estimated moon phase: ${moonPhaseNow}`,
+        placementsSummary ? `Approximate chart placements: ${placementsSummary}` : undefined,
+        lifePathNum ? `Life Path Number ${lifePathNum} (${lifePathMeaning?.title ?? ""})` : undefined,
+      ].filter(Boolean).join(". ");
       
       const voiceRules = `Follow this 4-step response structure strictly:
 1. GROUND: Start with "Pause for a second." or similar grounding phrase
@@ -787,23 +793,23 @@ Rules: Max 80 words total. Use words like "notice", "shift", "steady", "grounded
 
       let prompt = "";
       if (type === "day") {
-        prompt = `You are a gentle cosmic guide speaking in a warm, grounded voice. Given the estimated moon phase (${moonPhaseNow}) and these approximate birth chart placements: ${placementsSummary}, provide a daily cosmic reflection.
+        prompt = `Offer a daily cosmic reflection using the context below.
 
 ${voiceRules}`;
       } else if (type === "chart") {
-        prompt = `You are a gentle astrologer speaking in a warm, grounded voice. Offer a reflective interpretation of these approximate birth chart placements: ${placementsSummary}.
+        prompt = `Offer prompts for reflecting on chart themes. Use the saved placements if included below.
 
 ${voiceRules}`;
       } else {
-        const lpTitle = lifePathMeaning?.title || "unknown";
-        prompt = `You are a gentle cosmic guide speaking in a warm, grounded voice. This person has Life Path Number ${lifePathNum} (${lpTitle}) and these approximate placements: ${placementsSummary}. Offer prompts for reflecting on life patterns.
+        prompt = `Offer prompts for reflecting on life patterns. Use only the cosmic context below.
 
 ${voiceRules}`;
       }
       
       const response = await apiRequest("POST", "/api/chat/smart", {
-        message: prompt,
+        message: `${prompt}\n\n${reflectionContext}`,
         conversationHistory: [],
+        cosmicConsent: consent,
       });
       return response.json();
     },

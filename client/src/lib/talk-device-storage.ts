@@ -1,4 +1,4 @@
-type TalkDeviceRecord = "session" | "history" | "plans" | "draft" | "spoken-replies";
+type TalkDeviceRecord = "session" | "history" | "plans" | "draft" | "composer" | "spoken-replies";
 
 export function talkDeviceKey(record: TalkDeviceRecord, ownerId?: string) {
   const scope = ownerId ? `owner:${encodeURIComponent(ownerId)}` : "guest";

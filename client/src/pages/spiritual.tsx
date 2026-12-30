@@ -79,7 +79,7 @@ type CollectiveEnergy = {
   blurb: string;
   planetaryMovements: PlanetMovement[];
   collectiveCount: number;
-  source: "perplexity" | "fallback";
+  source: "local";
 };
 
 type CosmicToday = {
@@ -994,7 +994,7 @@ function CosmicTab() {
 
               {!personal.hasChart && (
                 <p className="text-xs text-muted-foreground italic" data-testid="text-no-chart">
-                  Add your birth details in the Cosmic workspace for a fully personalised reading.
+                  Add your birth details in the Cosmic workspace to see estimated personal placements.
                 </p>
               )}
 
@@ -1014,7 +1014,7 @@ function CosmicTab() {
           <CardTitle className="text-lg flex items-center gap-2">
             <Users className="h-4 w-4" /> Collective
           </CardTitle>
-          <CardDescription>The shared energy of today, refreshed every 12 hours.</CardDescription>
+          <CardDescription>Shared reflection based on today’s estimated sky.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {isLoading && <Skeleton className="h-24" />}

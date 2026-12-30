@@ -142,6 +142,21 @@ The review package starts a temporary local database with fictional records that
 
 The focused occurrence suite passed 54 tests against disposable PostgreSQL and shared policies. These covered owner, foreign and guest reads, a move across months, optimistic revisions, idempotent retries, preserving a sibling and series settings, and a single outcome after moving a running activity. Routine completion was exercised through mounted HTTP for one exact occurrence and an idempotent retry. The client passed 679 tests. Subscription export/sync of occurrence exceptions remains a separate gate.
 
+## Dec 30 editorial lake and conversation review candidate
+
+This candidate continues draft PR #327 from `5911c7342162f6592d9aaa4bc4435ee8f2daf2fc`. The owner’s original sunrise reference was recovered from the dedicated design conversation and matched against its supplied SHA-256. The app uses four newly rendered versions of its own lake scene. The reference informs color, composition and hierarchy. The live greeting and date come from the signed-in profile and the current local clock.
+
+| Review point | Acceptance criterion |
+| --- | --- |
+| Home and the main destinations | Give Home an editorial two-line greeting and warm morning contrast over a layered landscape. Keep one dashboard carousel and five familiar destinations. Use related type, spacing and a warm light or deep teal dark palette in Calendar, My Life, Talk and Explore. Keep optional features available through their existing routes. Compare the compiled screens before further styling or native review. |
+| Short-screen and changing recommendations | Keep the scheduled action fully above the tab bar at 390 × 510 with simulated safe areas. The same activity and its focused action stay active through a schedule refresh that changes ranking. If that activity disappears, return focus to the carousel. Verify direct touch, keyboard and reduced motion. |
+| Home → Ask DW → restore | The new question is active and editable immediately. The previous question is independently recoverable. Both survive Home, Back and reload. A second account cannot recover either. Explicit send submits only the selected question once. |
+| Conversation and specialized tools | Preserve `Ask DW…` for open-ended text. Clearly label Life OS file import, Body Scan photos and plan creation as separate tools. The local candidate uses local replies for supported tasks with the live service switched off. General conversational attachments and live reasoning require additional implementation or integration acceptance. |
+| Optional Cosmic reflections | Today, personal and collective snapshots compute locally. Opening Cosmic or changing the timeframe keeps readings on demand. A person can explicitly ask DW for a reading, with estimated natal and numerology context governed by their preferences. Tab navigation preserves one-step return and unavailable preferences offer an in-place retry. |
+| Release boundary | Keep the same draft PR. Review the actual candidate and run native iPhone and integration acceptance separately. Secondary routes remain subject to the action, account, accessibility and failure-state gates above. |
+
+The mounted HTTP provider spy and focused browser component tests covered the Cosmic request and consent boundaries with 31 passing checks. The compiled mobile replay on a disposable account confirmed both reported draft strings, edits, independent restore, refresh and Back, one manual send, and isolation in the same browser. Actual live Cosmic/provider replies, precise chart calculations and the complete secondary-route workflow matrix remain open.
+
 ## Owners and dependencies for remaining review
 
 - **Physical test devices:** iOS and Android for voice, microphone/camera permissions, native reminders, assistive technologies and interrupted sessions. Use consenting testers with fictional records.

@@ -38,6 +38,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { isFeatureEnabled } from "@/config/featureFlags";
 import { hydrateLanguageFromServer } from "@/lib/i18n";
 import { AccountabilityCheckIn } from "@/components/accountability-check-in";
+import "@/features/home/lake-home.css";
 
 // ── Page-level ErrorBoundary ──────────────────────────────────────────────────
 // Catches rendering exceptions inside any page component and shows a calm
@@ -595,6 +596,9 @@ function AppContent() {
   const calendarShell = isCalendarEntryPath(location);
   const home = location === "/command-center";
   const conversation = location === "/talk";
+  const lakeReview = home || conversation || calendarShell ||
+    location === "/my-life" || location === "/my-plan" ||
+    location === "/weekly-review" || location === "/calendar/manage" || location === "/feed";
   const [demoActive, setDemoActive] = useState(() => isDemoMode());
   const isOnline = useSyncExternalStore(subscribeToConnection, getConnectionState, () => true);
   const waitingForConnection = useIsMutating({ predicate: (mutation) => mutation.state.isPaused }) > 0;
@@ -694,7 +698,7 @@ function AppContent() {
   };
 
   return (
-    <div className={`app-shell${calendarShell || home || conversation ? " app-shell-bounded" : ""}${showBottomNav ? " app-shell-with-nav" : ""}${home ? " app-shell-home-lake" : ""}`}>
+    <div className={`app-shell${calendarShell || home || conversation ? " app-shell-bounded" : ""}${showBottomNav ? " app-shell-with-nav" : ""}${lakeReview ? " app-shell-lake-review" : ""}${home ? " app-shell-home-lake" : ""}`}>
       <a href="#main-content" className="skip-to-main">Skip to main content</a>
       {demoActive && <DemoModeBanner onExit={handleExitDemo} />}
       {!isOnline && (

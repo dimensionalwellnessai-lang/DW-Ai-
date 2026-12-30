@@ -1,54 +1,65 @@
-import { Children, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Children, isValidElement, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 
 const positions = new Map<string, number>();
+const viewedCards = new Map<string, string>();
 
-export function HomeRail({ title, testId, ownerId, single = false, firstCardPreference, children }: {
+function cardOffset(rail: HTMLDivElement, index: number) {
+  const card = rail.children[index];
+  const first = rail.children[0];
+  return card instanceof HTMLElement && first instanceof HTMLElement ? card.offsetLeft - first.offsetLeft : 0;
+}
+
+function closestCard(rail: HTMLDivElement) {
+  let index = 0;
+  let distance = Infinity;
+  for (let candidate = 0; candidate < rail.children.length; candidate += 1) {
+    const next = Math.abs(cardOffset(rail, candidate) - rail.scrollLeft);
+    if (next < distance) {
+      distance = next;
+      index = candidate;
+    }
+  }
+  return index;
+}
+
+export function HomeRail({ title, testId, ownerId, single = false, firstCardPreference, initializing = false, children }: {
   title: string;
   testId: string;
   ownerId?: string;
   single?: boolean;
   firstCardPreference?: string | null;
+  initializing?: boolean;
   children: ReactNode;
 }) {
   const railRef = useRef<HTMLDivElement>(null);
   const cards = Children.toArray(children);
-  const [selected, setSelected] = useState(0);
-  const priorPreference = useRef(firstCardPreference);
-  const active = Math.min(selected, Math.max(0, cards.length - 1));
+  const cardIds = cards.map((card, index) => isValidElement(card) && card.key !== null ? String(card.key) : String(index));
+  const cardOrder = JSON.stringify(cardIds);
   const trackId = `${testId}-track`;
   const key = `${ownerId ?? "guest"}:${testId}`;
-
-  function closestCard(rail: HTMLDivElement) {
-    const first = rail.children[0] as HTMLElement | undefined;
-    if (!first) return 0;
-    let index = 0;
-    let distance = Infinity;
-    for (const [candidate, child] of Array.from(rail.children).entries()) {
-      if (!(child instanceof HTMLElement)) continue;
-      const next = Math.abs(child.offsetLeft - first.offsetLeft - rail.scrollLeft);
-      if (next < distance) {
-        distance = next;
-        index = candidate;
-      }
-    }
-    return index;
-  }
+  const [selection, setSelection] = useState(() => ({ owner: key, id: viewedCards.get(key) }));
+  const priorPreference = useRef(firstCardPreference);
+  const preferenceChanged = priorPreference.current !== firstCardPreference;
+  const focused = useRef<{ element: HTMLElement; cardId: string } | null>(null);
+  const scrollingTo = useRef<string | undefined>(undefined);
+  const priorOrder = useRef(cardOrder);
+  const savedCard = selection.owner === key ? selection.id : viewedCards.get(key);
+  const active = preferenceChanged ? 0 : Math.max(0, cardIds.indexOf(savedCard ?? ""));
+  const activeId = cardIds[active];
 
   useLayoutEffect(() => {
     const rail = railRef.current;
     const saved = positions.get(key);
-    if (!rail || !saved) return;
+    if (!rail || !saved || single) return;
     if (rail.clientWidth) {
       rail.scrollLeft = saved;
-      if (single) setSelected(closestCard(rail));
       return;
     }
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       if (!rail.clientWidth) return;
       rail.scrollLeft = saved;
-      if (single) setSelected(closestCard(rail));
       observer.disconnect();
     });
     observer.observe(rail);
@@ -56,21 +67,54 @@ export function HomeRail({ title, testId, ownerId, single = false, firstCardPref
   }, [key, single]);
 
   useLayoutEffect(() => {
-    if (firstCardPreference === priorPreference.current) return;
     priorPreference.current = firstCardPreference;
-    positions.delete(key);
-    if (railRef.current) railRef.current.scrollLeft = 0;
-    setSelected(0);
-  }, [firstCardPreference, key]);
+    const reordered = priorOrder.current !== cardOrder;
+    priorOrder.current = cardOrder;
+    const rail = railRef.current;
+    if (!single || !rail || activeId === undefined) return;
+    if (preferenceChanged || savedCard !== undefined || !initializing) {
+      viewedCards.set(key, activeId);
+      if (savedCard !== activeId || selection.owner !== key) setSelection({ owner: key, id: activeId });
+    }
+
+    function align() {
+      if (!rail) return;
+      rail.scrollLeft = cardOffset(rail, active);
+    }
+    if (reordered || preferenceChanged || scrollingTo.current !== activeId) align();
+    scrollingTo.current = undefined;
+    const previousFocus = focused.current;
+    if (previousFocus && (document.activeElement === document.body || rail.contains(document.activeElement))) {
+      if (previousFocus.cardId !== activeId || !rail.contains(previousFocus.element)) {
+        focused.current = null;
+        rail.focus({ preventScroll: true });
+      } else if (document.activeElement !== previousFocus.element) {
+        previousFocus.element.focus({ preventScroll: true });
+      }
+    }
+    if (rail.clientWidth || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (!rail.clientWidth) return;
+      align();
+      observer.disconnect();
+    });
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [active, activeId, cardOrder, firstCardPreference, initializing, key, preferenceChanged, savedCard, selection.owner, single]);
+
+  function rememberCard(index: number) {
+    const id = cardIds[index];
+    if (id === undefined || id === savedCard) return;
+    viewedCards.set(key, id);
+    setSelection({ owner: key, id });
+  }
 
   const select = (candidate: number) => {
     const rail = railRef.current;
     const index = Math.min(Math.max(0, candidate), cards.length - 1);
-    const card = rail?.children[index];
-    const first = rail?.children[0];
-    if (!rail || !(card instanceof HTMLElement) || !(first instanceof HTMLElement) || index === active) return;
-    rail.scrollLeft = card.offsetLeft - first.offsetLeft;
-    setSelected(index);
+    if (!rail || index === active || index < 0) return;
+    rail.scrollLeft = cardOffset(rail, index);
+    rememberCard(index);
   };
   const move = (direction: number) => {
     const rail = railRef.current;
@@ -95,14 +139,27 @@ export function HomeRail({ title, testId, ownerId, single = false, firstCardPref
           <button type="button" aria-controls={trackId} aria-label={`Next card: ${title}`} aria-disabled={single && active === cards.length - 1} className="flex size-11 items-center justify-center rounded-full border border-border focus-visible:ring-2 focus-visible:ring-primary aria-disabled:opacity-40" onClick={() => move(1)}><ChevronRight aria-hidden="true" className="h-4 w-4" /></button>
         </div>}
       </div>
-      <div id={trackId} ref={railRef} onKeyDown={navigateCards} onScroll={event => {
+      <div id={trackId} ref={railRef} onKeyDown={navigateCards} onFocusCapture={event => {
+        if (!single || !(event.target instanceof HTMLElement)) return;
+        const cardId = event.target.closest<HTMLElement>("[data-carousel-card]")?.dataset.carouselCard;
+        focused.current = cardId ? { element: event.target, cardId } : null;
+        if (cardId) rememberCard(cardIds.indexOf(cardId));
+      }} onBlurCapture={event => {
+        if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) focused.current = null;
+      }} onScroll={event => {
         const rail = event.currentTarget;
         if (!rail.clientWidth) return;
-        positions.set(key, rail.scrollLeft);
-        if (single) setSelected(closestCard(rail));
+        if (!single) positions.set(key, rail.scrollLeft);
+        else {
+          const index = closestCard(rail);
+          if (index !== active) {
+            scrollingTo.current = cardIds[index];
+            rememberCard(index);
+          }
+        }
       }} className={`relative flex min-w-0 gap-3 overflow-x-auto snap-x snap-mandatory pb-2 outline-none focus-visible:ring-2 focus-visible:ring-primary [&>*]:shrink-0 [&>*]:snap-start [&>*]:min-w-0 ${single ? "[&>*]:basis-full" : "[&>*]:basis-[86%]"}`} tabIndex={0} role="group" aria-label={`${title} cards`}>
         {single ? cards.map((card, index) => (
-          <div key={index} role="group" aria-roledescription="slide" aria-label={`${index + 1} of ${cards.length}`}
+          <div key={cardIds[index]} data-carousel-card={cardIds[index]} role="group" aria-roledescription="slide" aria-label={`${index + 1} of ${cards.length}`}
             aria-hidden={active !== index} ref={element => { element?.toggleAttribute("inert", active !== index); }}>
             {card}
           </div>

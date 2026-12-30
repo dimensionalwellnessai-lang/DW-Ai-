@@ -123,7 +123,7 @@ function EventList({ rows, groupFrom, onOpen }: {
     <div className="space-y-4">
       {Array.from(groups, ([key, group]) => (
         <section key={key}>
-          <h3 className="px-1 pb-1 text-sm font-medium text-foreground">
+          <h3 className="px-1 pb-1 text-xs font-semibold text-muted-foreground">
             {key === "undated" ? "Needs a date" : format(calendarDate(key)!, "EEEE, MMM d, yyyy")}
           </h3>
           <ul className="divide-y divide-border/50">
@@ -137,12 +137,12 @@ function EventList({ rows, groupFrom, onOpen }: {
                   onClick={() => onOpen(row)}
                   className="flex w-full min-h-14 items-center gap-3 px-1 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
-                  <span className="w-[4.4rem] shrink-0 text-xs text-muted-foreground tabular-nums">
+                  <span className="w-[4.4rem] shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
                     {row.start && groupFrom && row.start < groupFrom ? "Continues"
                       : row.start && !row.allDay ? format(row.start, "h:mm a") : eventTime(row)}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5 border-s border-primary/35 ps-3 text-sm">
-                    <span className="break-words font-medium">{row.title}</span>
+                    <span className="break-words text-[.9375rem] font-medium">{row.title}</span>
                     {(row.status || row.label) && (
                       <span className="text-xs text-muted-foreground">{[row.label, row.status].filter(Boolean).join(" · ")}</span>
                     )}
@@ -467,7 +467,7 @@ export default function CalendarMonthPage() {
                   <article data-testid={"event-card-" + selectedEvent.id} className="space-y-4 py-5">
                     <div className="space-y-2">
                       {eventLabels[selectedEvent.eventType ?? ""] && <p className="text-sm text-primary">{eventLabels[selectedEvent.eventType ?? ""]}</p>}
-                      <h2 ref={eventHeading} tabIndex={-1} className="break-words text-2xl font-medium focus:outline-none">{selected.title}</h2>
+                      <h2 ref={eventHeading} tabIndex={-1} className="lake-editorial-title break-words text-3xl focus:outline-none">{selected.title}</h2>
                       <p className="text-sm text-muted-foreground">{selected.start && format(selected.start, "EEEE, MMMM d") + " · "}{eventTime(selected)}</p>
                       {selected.status && <p role="status" className="text-sm text-primary">{selected.status}</p>}
                       {dimension && <p className="text-xs capitalize text-muted-foreground">{dimension}</p>}
@@ -516,7 +516,7 @@ export default function CalendarMonthPage() {
                 )
               ) : (
                 <>
-                  <h2 className="pt-5 pb-2 text-[1.7rem] leading-tight font-medium">
+                  <h2 className="lake-editorial-title pt-5 pb-2 text-[2rem]">
                     {state.view === "events" ? "Saved events"
                       : state.view === "day" ? format(state.date, "EEEE, MMM d")
                         : format(state.date, "MMMM yyyy")}

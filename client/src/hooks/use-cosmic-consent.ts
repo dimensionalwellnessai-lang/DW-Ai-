@@ -28,6 +28,7 @@ export function useCosmicConsent() {
     queryKey: [CONSENT_ENDPOINT, ownerId],
     enabled: !authLoading && !!ownerId,
     staleTime: 60_000,
+    retry: false,
     refetchOnWindowFocus: true,
     queryFn: async ({ signal }) => {
       const response = await fetch(CONSENT_ENDPOINT, { credentials: "include", signal });
@@ -66,6 +67,9 @@ export function useCosmicConsent() {
       : guestConsent,
     update,
     unavailable: !!ownerId && preferences.isError,
+    waitingForConnection: !!ownerId && preferences.fetchStatus === "paused",
+    checking: authLoading || (!!ownerId && preferences.isFetching),
+    retry: () => preferences.refetch(),
     disabled: authLoading || (!!ownerId && (!preferences.isSuccess || save.isPending)),
   };
 }

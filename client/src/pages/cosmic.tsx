@@ -57,6 +57,7 @@ import {
 } from "@/lib/numerology";
 import { TTSButton } from "@/components/tts-button";
 import { apiRequest } from "@/lib/queryClient";
+import { useJourneyNavigation } from "@/lib/journey-navigation";
 import { loadBirthDataFor, saveBirthDataFor } from "@/lib/birth-data-storage";
 import { persistBirthData } from "@/lib/birth-data-sync";
 import {
@@ -596,16 +597,6 @@ Max 90 words. Do not create goals, habits, schedule blocks, or logs.`;
     },
   });
 
-  // Auto-fetch reading when user data is available (run once when ready)
-  const hasInitiated = useRef(false);
-  const { mutate: triggerReading } = readingMutation;
-  useEffect(() => {
-    if (!hasInitiated.current && (sunSign || lifePath !== null)) {
-      hasInitiated.current = true;
-      triggerReading();
-    }
-  }, [sunSign, lifePath, triggerReading]);
-
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">{today}</p>
@@ -772,7 +763,7 @@ Max 90 words. Do not create goals, habits, schedule blocks, or logs.`;
                   label="Listen"
                 />
               )}
-              <Button
+              {aiReading && <Button
                 variant="ghost"
                 size="sm"
                 className="h-7 w-7 p-0"
@@ -781,7 +772,7 @@ Max 90 words. Do not create goals, habits, schedule blocks, or logs.`;
                 aria-label="Refresh daily reading"
               >
                 <RefreshCw className={`h-3 w-3 ${readingMutation.isPending ? "animate-spin" : ""}`} />
-              </Button>
+              </Button>}
             </div>
           </div>
         </CardHeader>
@@ -803,22 +794,15 @@ Max 90 words. Do not create goals, habits, schedule blocks, or logs.`;
                 className="h-7 text-xs px-2 gap-1"
                 onClick={() => readingMutation.mutate()}
               >
-                Try personalized reading <RefreshCw className="h-3 w-3" />
+                Retry DW reading <RefreshCw className="h-3 w-3" />
               </Button>
             </div>
           ) : (
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">{MOON_PHASE_GUIDANCE[moonPhase]}</p>
-              {(sunSign || lifePath !== null) && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 text-xs px-2 gap-1"
-                  onClick={() => readingMutation.mutate()}
-                >
-                  Get personalized reading <Sparkles className="h-3 w-3" />
-                </Button>
-              )}
+              <Button variant="outline" size="sm" className="min-h-11" onClick={() => readingMutation.mutate()}>
+                Ask DW for a daily reading <Sparkles className="h-3 w-3" aria-hidden="true" />
+              </Button>
             </div>
           )}
         </CardContent>
@@ -1480,6 +1464,9 @@ function ConsentSection({
   update,
   disabled,
   unavailable,
+  waitingForConnection,
+  checking,
+  retry,
 }: ReturnType<typeof useCosmicConsent>) {
   const [saveError, setSaveError] = useState(false);
   const changeConsent = (key: keyof CosmicConsent, value: boolean) => {
@@ -1520,7 +1507,11 @@ function ConsentSection({
             aria-label="Use numerology in guidance"
           />
         </div>
-        {unavailable && <p role="status" className="text-xs text-muted-foreground">Guidance preferences are unavailable. Reload to try again.</p>}
+        {waitingForConnection ? <p role="status" className="text-xs text-muted-foreground">Reconnect to check your guidance preferences.</p>
+          : unavailable ? <div className="space-y-1">
+            <p role="status" className="text-xs text-muted-foreground">Guidance preferences are unavailable.</p>
+            <Button variant="outline" className="min-h-11" size="sm" disabled={checking} onClick={() => void retry()}>Retry guidance preferences</Button>
+          </div> : checking && <p role="status" className="text-xs text-muted-foreground">Checking your guidance preferences…</p>}
         {saveError && <p role="alert" className="text-xs text-destructive">Could not save your guidance preference. Try again.</p>}
       </CardContent>
     </Card>
@@ -1636,12 +1627,11 @@ function ReadingsTab({
   const [error, setError] = useState<string | null>(null);
   const [correspondenceText, setCorrespondenceText] = useState<string | null>(null);
   const [correspondenceLoading, setCorrespondenceLoading] = useState(false);
-
-  const hasCosmicData = !!(birthData?.birthDate || numerologyData?.birthDate);
+  const [correspondenceError, setCorrespondenceError] = useState(false);
 
   const fetchReading = useCallback(
     async (frame: ReadingTimeframe) => {
-      if (readings[frame]) return;
+      if (loading) return;
       setLoading(true);
       setError(null);
       try {
@@ -1652,21 +1642,22 @@ function ReadingsTab({
           cosmicConsent: consent,
         });
         const json = (await response.json()) as { response?: string };
-        if (typeof json.response === "string") {
-          setReadings((prev) => ({ ...prev, [frame]: json.response }));
-        }
+        const text = json.response;
+        if (typeof text !== "string" || !text.trim()) throw new Error("Missing reading");
+        setReadings((prev) => ({ ...prev, [frame]: text }));
       } catch {
         setError("Couldn't load this reading. Tap to try again.");
       } finally {
         setLoading(false);
       }
     },
-    [birthData, numerologyData, consent, readings],
+    [birthData, numerologyData, consent, loading],
   );
 
   const fetchCorrespondence = useCallback(async () => {
-    if (correspondenceText) return;
+    if (correspondenceLoading) return;
     setCorrespondenceLoading(true);
+    setCorrespondenceError(false);
     try {
       const moonPhase = getCurrentMoonPhase();
       const personalDay = numerologyData?.birthDate ? calcPersonalDay(numerologyData.birthDate) : null;
@@ -1689,23 +1680,14 @@ function ReadingsTab({
         cosmicConsent: consent,
       });
       const json = (await response.json()) as { response?: string };
-      if (typeof json.response === "string") {
-        setCorrespondenceText(json.response);
-      }
+      if (typeof json.response !== "string" || !json.response.trim()) throw new Error("Missing correspondence");
+      setCorrespondenceText(json.response);
     } catch {
-      // fail silently — this is supplemental
+      setCorrespondenceError(true);
     } finally {
       setCorrespondenceLoading(false);
     }
-  }, [birthData, numerologyData, consent, correspondenceText]);
-
-  useEffect(() => {
-    fetchReading(activeFrame);
-  }, [activeFrame]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    fetchCorrespondence();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [birthData, numerologyData, consent, correspondenceLoading]);
 
   const frame = READING_TIMEFRAMES.find((f) => f.id === activeFrame)!;
 
@@ -1717,12 +1699,14 @@ function ReadingsTab({
           <span className="text-base" aria-hidden="true">✦</span>
           <div>
             <p className="text-xs font-semibold text-foreground">Today's Cosmic Correspondence</p>
-            <p className="text-[10px] text-muted-foreground">How today's energy maps to your life</p>
+            <p className="text-[10px] text-muted-foreground">Reflect on today’s estimated sky with DW.</p>
           </div>
           {correspondenceText && (
             <button
               className="ml-auto text-[10px] text-muted-foreground/60 hover:text-muted-foreground"
-              onClick={() => { setCorrespondenceText(null); fetchCorrespondence(); }}
+              onClick={() => void fetchCorrespondence()}
+              disabled={correspondenceLoading}
+              aria-label="Refresh cosmic reflection"
               data-testid="button-refresh-correspondence"
             >
               ↺
@@ -1736,12 +1720,12 @@ function ReadingsTab({
               <div className="h-2.5 bg-muted/60 rounded w-[85%]" />
               <div className="h-2.5 bg-muted/60 rounded w-[70%]" />
             </div>
-          ) : correspondenceText ? (
-            <p className="text-xs text-foreground/80 leading-relaxed">{correspondenceText}</p>
           ) : (
-            <p className="text-xs text-muted-foreground italic">
-              Add birth data or goals to see your personal cosmic correspondence.
-            </p>
+            <div className="space-y-2">
+              {correspondenceText && <p className="text-xs text-foreground/80 leading-relaxed">{correspondenceText}</p>}
+              {correspondenceError && <p role="alert" className="text-xs text-muted-foreground">Couldn’t load this reflection. Try again.</p>}
+              {!correspondenceText && <Button variant="outline" size="sm" className="min-h-11" onClick={() => void fetchCorrespondence()}>Ask DW for a cosmic reflection</Button>}
+            </div>
           )}
         </div>
       </div>
@@ -1753,7 +1737,10 @@ function ReadingsTab({
             key={f.id}
             onClick={() => {
               setActiveFrame(f.id);
+              setError(null);
             }}
+            disabled={loading}
+            aria-pressed={activeFrame === f.id}
             className={`flex flex-col items-center justify-center p-3 rounded-2xl border text-center transition-all gap-1 ${
               activeFrame === f.id
                 ? "border-primary bg-primary/10 text-foreground"
@@ -1780,16 +1767,7 @@ function ReadingsTab({
         </div>
 
         <div className="p-4">
-          {!hasCosmicData && !consent?.useAstrologyInGuidance && !consent?.useNumerologyInGuidance ? (
-            <div className="text-center py-4 space-y-2">
-              <p className="text-sm text-muted-foreground">
-                Add your birth data in the Astrology or Numerology tab to get a personalized reading.
-              </p>
-              <p className="text-xs text-muted-foreground/60">
-                Even without birth data, you'll get a reading based on universal cosmic conditions.
-              </p>
-            </div>
-          ) : loading ? (
+          {loading ? (
             <div className="space-y-2 animate-pulse">
               <div className="h-3 bg-muted rounded w-full" />
               <div className="h-3 bg-muted rounded w-[90%]" />
@@ -1802,10 +1780,7 @@ function ReadingsTab({
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  setReadings((prev) => { const next = { ...prev }; delete next[activeFrame]; return next; });
-                  fetchReading(activeFrame);
-                }}
+                onClick={() => void fetchReading(activeFrame)}
               >
                 Try again
               </Button>
@@ -1819,21 +1794,23 @@ function ReadingsTab({
                 size="sm"
                 variant="ghost"
                 className="text-xs text-muted-foreground"
-                onClick={() => {
-                  setReadings((prev) => { const next = { ...prev }; delete next[activeFrame]; return next; });
-                  fetchReading(activeFrame);
-                }}
+                onClick={() => void fetchReading(activeFrame)}
                 data-testid={`button-refresh-reading-${activeFrame}`}
               >
                 ↺ Refresh reading
               </Button>
             </div>
-          ) : null}
+          ) : (
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">DW uses estimated cosmic themes. You can choose to include your chart or numbers under Use in DW Guidance.</p>
+              <Button variant="outline" size="sm" className="min-h-11" onClick={() => void fetchReading(activeFrame)}>Ask DW for a reading</Button>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Cosmic Alignment */}
-      <CosmicAlignmentSection birthData={birthData} numerologyData={numerologyData} />
+      <CosmicAlignmentSection consent={consent} numerologyData={numerologyData} />
     </div>
   );
 }
@@ -1841,10 +1818,10 @@ function ReadingsTab({
 // ─── Cosmic Alignment ──────────────────────────────────────────────────────────
 
 function CosmicAlignmentSection({
-  birthData,
+  consent,
   numerologyData,
 }: {
-  birthData: BirthData | null;
+  consent: CosmicConsent;
   numerologyData: NumerologyData | null;
 }) {
   const [otherName, setOtherName] = useState("");
@@ -1853,8 +1830,9 @@ function CosmicAlignmentSection({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const myLifePath = numerologyData?.birthDate ? calcLifePath(numerologyData.birthDate) : null;
-  const myPersonalYear = numerologyData?.birthDate ? calcPersonalYear(numerologyData.birthDate) : null;
+  const ownNumbersDate = consent.useNumerologyInGuidance ? numerologyData?.birthDate : undefined;
+  const myLifePath = ownNumbersDate ? calcLifePath(ownNumbersDate) : null;
+  const myPersonalYear = ownNumbersDate ? calcPersonalYear(ownNumbersDate) : null;
 
   const canRun = otherName.trim().length > 0 && otherBirthDate.length > 0;
 
@@ -1869,19 +1847,19 @@ function CosmicAlignmentSection({
       const myCtx = [
         myLifePath !== null ? `Life Path ${myLifePath}` : null,
         myPersonalYear !== null ? `Personal Year ${myPersonalYear}` : null,
-        birthData?.birthDate ? `Sun sign data available` : null,
       ].filter(Boolean).join(", ");
 
       const prompt = `You are a thoughtful cosmic guide. Compare the energetic alignment between two people for right now. Keep it warm, honest, and direct — max 150 words. No bullet points. Never be vague or generic.
 
 Person A (me): ${myCtx || "Limited data available"}
-Person B (${otherName.trim()}): Life Path ${otherLifePath}, Personal Year ${otherPersonalYear}
+Person B: Life Path ${otherLifePath}, Personal Year ${otherPersonalYear}
 
 Describe: 1) Where their energies naturally complement or support each other right now. 2) Where friction or growth edges may appear. 3) One question they could explore together. Keep it encouraging but honest.`;
 
       const response = await apiRequest("POST", "/api/chat/smart", {
         message: prompt,
         conversationHistory: [],
+        cosmicConsent: consent,
       });
       const json = (await response.json()) as { response?: string };
       if (typeof json.response === "string") {
@@ -1901,7 +1879,7 @@ Describe: 1) Where their energies naturally complement or support each other rig
           <span className="text-xl" aria-hidden="true">🔗</span>
           <div>
             <p className="text-sm font-semibold text-foreground">Cosmic Alignment</p>
-            <p className="text-xs text-muted-foreground">See how your energy aligns with someone else right now</p>
+            <p className="text-xs text-muted-foreground">Compare numerology prompts for reflection.</p>
           </div>
         </div>
       </div>
@@ -1910,6 +1888,7 @@ Describe: 1) Where their energies naturally complement or support each other rig
         <div className="space-y-2">
           <Input
             placeholder="Their name"
+            aria-label="Their name, kept on this screen"
             value={otherName}
             onChange={(e) => setOtherName(e.target.value)}
             className="h-10"
@@ -1917,6 +1896,7 @@ Describe: 1) Where their energies naturally complement or support each other rig
           />
           <Input
             type="date"
+            aria-label="Their birth date"
             value={otherBirthDate}
             onChange={(e) => setOtherBirthDate(e.target.value)}
             className="h-10"
@@ -1957,7 +1937,7 @@ Describe: 1) Where their energies naturally complement or support each other rig
 
         {!alignmentReading && !loading && !error && (
           <p className="text-xs text-muted-foreground text-center">
-            Enter their name and birthday — no account needed.
+            DW receives numbers calculated from their birth date. Their name stays on this screen.
           </p>
         )}
       </div>
@@ -2094,13 +2074,18 @@ export default function CosmicHubPage() {
   const guidance = useCosmicConsent();
   const ownerId = user?.id ?? null;
   const search = useSearch();
+  const journey = useJourneyNavigation();
   const tabs = ["calendar", "readings", "astrology", "numerology"] as const;
   type TabId = (typeof tabs)[number];
   const tabParam = new URLSearchParams(search).get("tab");
-  const requestedTab = tabs.find(tab => tab === tabParam) ?? "readings";
-  const [activeTab, setActiveTab] = useState<TabId>(requestedTab);
+  const activeTab = tabs.find(tab => tab === tabParam) ?? "readings";
 
-  useEffect(() => setActiveTab(requestedTab), [requestedTab, search]);
+  function showTab(tab: TabId) {
+    if (activeTab === tab) return;
+    const next = new URLSearchParams(search);
+    next.set("tab", tab);
+    journey.replace("/cosmic?" + next.toString());
+  }
 
   const [birthData, setBirthData] = useBirthData();
   const storedNumerology = useMemo(
@@ -2117,7 +2102,7 @@ export default function CosmicHubPage() {
       <PageHeader title="Cosmic Hub" />
 
       <ScrollArea className="flex-1">
-        <main className="p-4 max-w-2xl mx-auto pb-10 space-y-4">
+        <div className="p-4 max-w-2xl mx-auto pb-10 space-y-4">
           {/* Prominent entry point — visible on all tabs until birth details exist */}
           {!authLoading && !birthData && <BirthDetailsQuickAdd key={ownerId ?? "guest"} setBirthData={setBirthData} />}
 
@@ -2130,7 +2115,7 @@ export default function CosmicHubPage() {
             </CardContent>
           </Card>
 
-          <Tabs key={authLoading ? "loading" : ownerId === null ? "guest" : `account:${ownerId}`} value={activeTab} onValueChange={v => setActiveTab(v as TabId)}>
+          <Tabs key={authLoading ? "loading" : ownerId === null ? "guest" : `account:${ownerId}`} value={activeTab} onValueChange={v => showTab(v as TabId)}>
             <TabsList className="w-full grid grid-cols-4 h-auto p-1">
               <TabsTrigger value="calendar" className="flex flex-col gap-0.5 py-2" data-testid="tab-cosmic-calendar">
                 <Calendar className="h-4 w-4" />
@@ -2163,7 +2148,7 @@ export default function CosmicHubPage() {
                 birthData={birthData}
                 numerologyData={numerologyData}
                 consent={guidance.consent}
-                onViewNumerologyProfile={() => setActiveTab("numerology")}
+                onViewNumerologyProfile={() => showTab("numerology")}
               />
               {!authLoading && <AstrologyProfileTab birthData={birthData} setBirthData={setBirthData} />}
               <ConsentSection {...guidance} />
@@ -2176,14 +2161,14 @@ export default function CosmicHubPage() {
                   ownerId={ownerId}
                   numData={numerologyData}
                   onSave={data => setSavedNumerology({ ownerId, data })}
-                  onViewInsights={() => setActiveTab("readings")}
+                  onViewInsights={() => showTab("readings")}
                   sharedBirthDate={birthData?.birthDate}
                 />
               )}
               <ConsentSection {...guidance} />
             </TabsContent>
           </Tabs>
-        </main>
+        </div>
       </ScrollArea>
     </div>
   );

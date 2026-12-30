@@ -5,7 +5,6 @@ import { AdaptiveHomeRail } from "./components/AdaptiveHomeRail";
 import { CosmicHomeShortcut } from "./components/CosmicHomeShortcut";
 import { HomeConversationComposer } from "./components/HomeConversationComposer";
 import { homeDaypart, useHomeClock } from "./home-daypart";
-import "./lake-home.css";
 import { useSupportExperience } from "@/hooks/use-support-experience";
 import { LifeShortcuts } from "./components/LifeShortcuts";
 import { HomeSearch } from "./components/HomeSearch";
@@ -157,7 +156,7 @@ function getDynamicAffirmation(energyLevel: number | null, moodLevel: number | n
   return pool[idx];
 }
 
-const greetings = { morning: "Good morning", midday: "Good afternoon", evening: "Good evening", night: "Good evening" };
+const greetings = { morning: "Good morning", midday: "Good afternoon", evening: "Good evening", night: "Good night" };
 
 function truncateDirection(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
@@ -185,11 +184,12 @@ function HomeDetails({ owner, testId, mode, label, children }: {
       if (isOpen) sections.add(section);
       else sections.delete(section);
       openedHomeSections.set(sectionOwner, sections);
-    }} className="lake-disclosure rounded-2xl border border-border/70" data-testid={testId}>
-      <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    }} className="lake-disclosure" data-testid={testId}>
+      <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-3 text-sm font-medium">
         {label}
+        <ChevronRight className="lake-disclosure-chevron size-4 shrink-0" aria-hidden="true" />
       </summary>
-      <div className="space-y-4 px-3 pb-3">{children}</div>
+      <div className="space-y-4 pb-4">{children}</div>
     </details>
   );
 }
@@ -719,26 +719,24 @@ export default function HomeCommandCenter() {
   const priorityCard = renderPriorityCard();
   return (
     <div className="lake-home flex min-h-0 flex-1 flex-col" data-testid="home-lake-scene" data-daypart={daypart}>
-      <header className="shrink-0">
-        <div className="lake-home-header">
-          <div className="mx-auto flex min-h-14 max-w-xl items-center justify-between px-4 sm:px-7">
+      <header className="lake-sky shrink-0">
+        <div className="lake-home-header lake-dashboard">
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
-            className="flex min-h-11 items-center gap-2 rounded-lg px-1.5 text-foreground"
+            className="lake-header-menu"
             aria-label="Open menu"
             data-testid="btn-menu"
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
-            <span className="text-base font-semibold leading-none tracking-wide">DWAI</span>
           </button>
-          <HomeSearch />
-          </div>
+          <span className="lake-wordmark">DW</span>
+          <div className="justify-self-end"><HomeSearch /></div>
         </div>
         <div className="lake-dashboard lake-hero-intro text-left">
         <div className="lake-day-heading min-w-0">
           {!editingName && (
-            <time dateTime={todayDateKey()} className="lake-date mb-2 block">
+            <time dateTime={todayDateKey()} className="lake-date block">
               {now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
             </time>
           )}
@@ -776,13 +774,14 @@ export default function HomeCommandCenter() {
               </button>
             </div>
           ) : (
-            <div className="flex min-w-0 items-center gap-1">
-              <h1 className="lake-greeting text-foreground" data-testid="text-greeting">
-                {greetings[daypart]}{firstName ? `, ${firstName}` : ""}
+            <div className="lake-greeting-row">
+              <h1 className="lake-greeting" data-testid="text-greeting">
+                <span>{greetings[daypart]}{firstName ? "," : ""}</span>
+                {firstName && <span>{firstName}.</span>}
               </h1>
               {user && <button
                 onClick={startEditingName}
-                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-foreground"
+                className="lake-edit-name"
                 aria-label="Edit preferred name"
                 data-testid="btn-edit-name"
               >
