@@ -543,7 +543,9 @@ try{
    assert.ok(submit && nav && submit.y>=47 && submit.y+submit.height<=nav.y+1,"The chat Send button is obscured in the short viewport");
    await p.setViewportSize({width:390,height:844});
    const discover=p.getByRole("searchbox",{name:"Search discoveries",exact:true});
-   await mobilePrimaryTab(p,"explore","/feed",discover);
+   const searchTools=p.locator("summary").filter({hasText:"Search & sort"});
+   await mobilePrimaryTab(p,"explore","/feed",searchTools);
+   assert.equal(await discover.isVisible(),false,"Explore search should stay collapsed until opened");
    await p.goBack();
    await p.waitForURL(url=>url.pathname==="/talk");
    await visible(composerField);
@@ -553,9 +555,11 @@ try{
    await p.waitForURL(url=>url.pathname==="/my-life" && url.searchParams.get("view")==="review");
    await visible(report.getByText(/Reported complete/));
    await mobilePrimaryLayout(p,"shortcuts");
-   await mobilePrimaryTab(p,"explore","/feed",discover);
+   await mobilePrimaryTab(p,"explore","/feed",searchTools);
    const videos=p.getByRole("group",{name:"Content types",exact:true}).getByRole("link",{name:"Videos",exact:true});
    await videos.tap();
+   await searchTools.tap();
+   await visible(discover);
    await discover.fill("Fictional search context");
    const filteredExplore=url=>url.pathname==="/feed" && url.searchParams.get("filter")==="video" && url.searchParams.get("q")==="Fictional search context";
    await p.waitForURL(filteredExplore);
