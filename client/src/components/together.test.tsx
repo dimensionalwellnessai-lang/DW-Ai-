@@ -3,10 +3,11 @@ import { render, screen, act, fireEvent, cleanup, waitFor } from "@testing-libra
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TogetherHost, TogetherButton } from "./together";
 import { interceptTogether } from "@/lib/together";
+import { CalendarTogetherButton } from "./calendar-together-button";
 import { LocalControls } from "./together-media";
 import { FormCheckDialog } from "./form-check-dialog";
 import { apiRequest } from "@/lib/queryClient";
-import type { RecordState } from "@shared/together";
+import { begin, starter, type RecordState } from "@shared/together";
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "one" } }) }));
 vi.mock("@/lib/queryClient", () => ({ apiRequest: vi.fn() }));
 afterEach(() => {
@@ -49,6 +50,99 @@ it("launches by chat, checkpoints only with consent, resumes and never silently 
   fireEvent.click(await screen.findByText("Replace saved session and start"));
   await waitFor(() => expect(state.session?.plan.kind).toBe("cook"));
   expect(state.session?.marks).toEqual([]);
+});
+
+it("opens the exact Calendar workout before any write, separates resources, and resumes its saved step", async () => {
+  const previous = begin(starter("clean"));
+  let state: RecordState = { revision: 1, session: previous };
+  const request = vi.mocked(apiRequest);
+  request.mockClear();
+  request.mockImplementation(async (method, url, data) => {
+    if (url.endsWith("conversation-readiness")) return Response.json({ providerEnabled: false });
+    if (method === "PUT") {
+      const next = data as RecordState;
+      state = { revision: next.revision + 1, session: next.session };
+    }
+    return Response.json(state);
+  });
+  const event = {
+    id: "workout-1",
+    title: "Fictional strength practice",
+    eventType: "workout",
+    startTime: "2026-12-30T17:00:00Z",
+    description: "Lay out your resistance band.\nhttps://example.test/demo\nDo six slow rows.",
+  };
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TogetherHost owner="one" />
+      <CalendarTogetherButton event={event} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Do this with DW" }));
+  expect(await screen.findByRole("heading", { name: event.title })).toBeVisible();
+  expect(screen.getByTestId("scheduled-first-step")).toHaveTextContent("Lay out your resistance band.");
+  expect(screen.queryByRole("button", { name: /^Clean$/ })).toBeNull();
+  expect(screen.queryByRole("heading", { name: previous.plan.title })).toBeNull();
+  expect(state.session).toBe(previous);
+
+  fireEvent.click(screen.getByText("Resources"));
+  expect(screen.getByRole("link", { name: "example.test" })).toHaveAttribute("href", "https://example.test/demo");
+  const start = screen.getByRole("button", { name: "Start this activity" });
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  expect(request.mock.calls.some(([method]) => method === "PUT")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Replace saved session and start" }));
+  expect(await screen.findByTestId("scheduled-guided-runner")).toBeVisible();
+  expect(state.session?.plan.calendarSource).toEqual({ eventId: event.id, occurrenceStart: null });
+  expect(state.session?.plan.steps.map(step => step.text)).toEqual(["Lay out your resistance band.", "Do six slow rows."]);
+  fireEvent.click(screen.getByRole("button", { name: "Done with this step" }));
+  await screen.findByText("Do six slow rows.");
+  fireEvent.click(screen.getByRole("button", { name: "Pause & close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Do this with DW" }));
+  expect(await screen.findByText("Step 2 of 2")).toBeVisible();
+  expect(screen.getByText("Do six slow rows.")).toBeVisible();
+  expect(screen.queryByTestId("scheduled-guided-preview")).toBeNull();
+});
+
+it("opens a newer scheduled routine in context without displaying a saved same-titled occurrence", async () => {
+  const routine = {
+    kind: "ready" as const,
+    title: "Evening reset",
+    steps: [{ text: "Put the book on the desk.", seconds: 0 }],
+    scheduledSource: {
+      kind: "routine" as const, id: "routine-1", occurrenceStart: "2026-12-30T01:00:00.000Z", timezone: "America/Los_Angeles",
+    },
+  };
+  const previous = begin({
+    ...routine,
+    steps: [{ text: "Previous routine instruction.", seconds: 0 }],
+    scheduledSource: { ...routine.scheduledSource, occurrenceStart: "2026-12-29T01:00:00.000Z" },
+  });
+  let state: RecordState = { revision: 1, session: previous };
+  vi.mocked(apiRequest).mockImplementation(async (method, _url, data) => {
+    if (method === "PUT") {
+      const next = data as RecordState;
+      state = { revision: next.revision + 1, session: next.session };
+    }
+    return Response.json(state);
+  });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <TogetherHost owner="one" />
+    <TogetherButton plan={routine} />
+  </QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Do it with DW" }));
+  expect(await screen.findByText("A scheduled routine")).toBeVisible();
+  expect(screen.getByTestId("scheduled-first-step")).toHaveTextContent("Put the book on the desk.");
+  expect(screen.queryByText("Previous routine instruction.")).toBeNull();
+  const start = screen.getByRole("button", { name: "Start this activity" });
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  expect(state.session).toBe(previous);
+  fireEvent.click(screen.getByRole("button", { name: "Replace saved session and start" }));
+  expect(await screen.findByTestId("scheduled-guided-runner")).toBeVisible();
+  expect(state.session?.plan.scheduledSource).toEqual(routine.scheduledSource);
+  expect(screen.queryByText("Report how it went")).toBeNull();
 });
 function testCamera(facingMode: "user" | "environment") {
   const track = Object.assign(new EventTarget(), {

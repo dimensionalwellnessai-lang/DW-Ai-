@@ -6,11 +6,11 @@ import { useAssistantLaunch, getVoicePreferences } from "@/hooks/use-assistant-l
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { logAssistantAction } from "@/lib/assistant-analytics";
 import { useEffect } from "react";
-import type { CalendarEvent, Goal } from "@shared/schema";
-import { calendarDate } from "@/lib/calendar-activity";
-import { calendarDetails, calendarQueryKey, reportedCalendarStatus, useCalendarOutcomes } from "@/lib/calendar-records";
-import { calendarEventHref, calendarViewHref } from "@/lib/calendar-view";
+import { format } from "date-fns";
+import type { Goal } from "@shared/schema";
+import { calendarAgendaItemHref, calendarViewHref } from "@/lib/calendar-view";
 import { useAuth } from "@/hooks/use-auth";
+import { useScheduleAgenda } from "@/hooks/use-life-projections";
 import { PageHeader } from "@/components/page-header";
 import { DayAdjustmentPanel } from "@/components/day-adjustment";
 import { homeChatIntentHref } from "@/features/home/home-chat-intent";
@@ -31,19 +31,13 @@ export default function DayStartPage() {
   const prefs = getVoicePreferences();
   const { user } = useAuth();
   const goals = useQuery<Goal[]>({ queryKey: ["/api/goals"], enabled: !!user, retry: false });
-  const events = useQuery<CalendarEvent[]>({ queryKey: calendarQueryKey, enabled: !!user, retry: false });
-  const outcomes = useCalendarOutcomes(user?.id);
   const activeGoals = user ? (goals.data ?? []).filter(goal => goal.isActive === true).slice(0, 3) : [];
   const now = new Date();
-  const tomorrow = new Date(now);
-  tomorrow.setHours(24, 0, 0, 0);
-  const nextEvent = user ? (events.data ?? [])
-    .filter(event => !calendarDetails(event.linkedMeta).isAllDay && reportedCalendarStatus(event, outcomes.data) !== "completed")
-    .map(event => ({ event, start: calendarDate(event.startTime), end: calendarDate(event.endTime) }))
-    .filter((row): row is typeof row & { start: Date } => !!row.start && (row.end ?? row.start) > now && row.start < tomorrow)
-    .sort((a, b) => a.start.getTime() - b.start.getTime())[0] : undefined;
+  const agenda = useScheduleAgenda(adjusting ? undefined : user?.id, format(now, "yyyy-MM-dd"));
+  const next = agenda.data?.items.find(item => !item.allDay && !item.completed && Date.parse(item.end) > now.getTime());
+  const nextLink = next && calendarAgendaItemHref(next);
 
-  useJourneyScroll("day-start:" + (user?.id ?? "guest") + ":" + journey.address, undefined, !user || !events.isPending);
+  useJourneyScroll("day-start:" + (user?.id ?? "guest") + ":" + journey.address, undefined, !user || adjusting || !agenda.isPending);
   useEffect(() => {
     if (user) void logAssistantAction({
       source: context?.source ?? "internal",
@@ -73,26 +67,26 @@ export default function DayStartPage() {
         {!adjusting && <section className="space-y-2" aria-labelledby="next-commitment-heading">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-medium text-muted-foreground" id="next-commitment-heading">
-              {nextEvent && nextEvent.start <= now ? "Scheduled now" : "Next saved commitment"}
+              {next && Date.parse(next.start) <= now.getTime() ? "Scheduled now" : "Next saved commitment"}
             </h3>
             {user && <JourneyLink className="inline-flex min-h-11 items-center text-sm text-primary" href={calendarViewHref("day", now)}>Open day</JourneyLink>}
           </div>
           {!user ? (
             <Button variant="outline" className="min-h-11" asChild><JourneyLink href="/calendar">Sign in to see your Calendar</JourneyLink></Button>
-          ) : nextEvent ? (
-            <JourneyLink href={calendarEventHref(nextEvent.event.id, nextEvent.start, "day")}
+          ) : next && nextLink ? (
+            <JourneyLink href={nextLink}
               className="flex min-h-14 items-center gap-3 border-y border-border/60 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               data-testid="card-next-event">
-              <span className="text-sm tabular-nums text-muted-foreground">{nextEvent.start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>
-              <span className="min-w-0 flex-1 break-words font-medium">{nextEvent.event.title}</span>
+              <span className="text-sm tabular-nums text-muted-foreground">{new Date(next.start).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>
+              <span className="min-w-0 flex-1 break-words font-medium">{next.title}</span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             </JourneyLink>
-          ) : events.isPending ? (
-            <p role="status" className="text-sm text-muted-foreground">{events.fetchStatus === "paused" ? "Reconnect to check today’s events." : "Checking today’s events…"}</p>
-          ) : events.isError ? (
-            <p role="status" className="text-sm text-muted-foreground">Couldn’t check today’s events. <button type="button" className="underline" onClick={() => void events.refetch()}>Retry</button></p>
+          ) : agenda.isPending ? (
+            <p role="status" className="text-sm text-muted-foreground">{agenda.fetchStatus === "paused" ? "Reconnect to check today’s schedule." : "Checking today’s schedule…"}</p>
+          ) : agenda.isError ? (
+            <p role="status" className="text-sm text-muted-foreground">Couldn’t check today’s schedule. <button type="button" className="underline" onClick={() => void agenda.refetch()}>Retry</button></p>
           ) : (
-            <p className="py-2 text-sm text-muted-foreground">No saved timed events left today.</p>
+            <p className="py-2 text-sm text-muted-foreground">No timed commitments left today.</p>
           )}
         </section>}
 

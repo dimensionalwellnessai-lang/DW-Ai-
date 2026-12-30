@@ -1,4 +1,4 @@
-import { calendarEventHref, calendarViewHref } from "@/lib/calendar-view";
+import { calendarAgendaItemHref, calendarEventHref, calendarViewHref } from "@/lib/calendar-view";
 import { JourneyLink, useJourneyNavigation } from "@/lib/journey-navigation";
 import {useTransitionProjection} from "@/hooks/use-life-projections";
 import { useEffect, useState } from "react";
@@ -99,10 +99,16 @@ export function AdaptiveTransitionCard({ compact = false }: { compact?: boolean 
   const lead = homeTransition(view, Date.parse(view.asOf));
   const focus = (selected ? view[selected] : null) || (compact ? lead?.item : (imminent ? view.next : null) || view.now || view.next || view.recent);
   const focusDate = focus ? calendarDate(focus.start) ?? undefined : undefined;
-  const eventHref = focus?.kind === "event" && !focus.external && !focus.recurring && focusDate
-    ? calendarEventHref(focus.sourceId, focusDate, "day") : null;
-  const focusHref = eventHref ?? (focus?.kind === "task" ? `/tasks?selected=${encodeURIComponent(focus.sourceId)}` : calendarViewHref(focus ? "day" : "agenda", focusDate));
-  const focusLabel = eventHref ? "Open calendar event" : focus?.kind === "task" ? "Open scheduled task" : focus ? "Open day schedule" : "Open Calendar";
+  const exactHref = focus && (focus.end || focus.kind === "task") && calendarAgendaItemHref({
+    id: focus.kind === "task" ? focus.sourceId : `${focus.sourceId}:${Date.parse(focus.start)}`,
+    kind: focus.kind, start: focus.start, calendarSource: focus.calendarSource, external: focus.external,
+  }, "day", focusDate, view.preferences.timeZone ?? undefined);
+  const oldEventHref = focus?.kind === "event" && !focus.external && !focus.recurring && focusDate
+    ? calendarEventHref(focus.sourceId, focusDate, "day") : undefined;
+  const focusHref = exactHref || oldEventHref || (focus?.kind === "task" ? `/tasks?selected=${encodeURIComponent(focus.sourceId)}` : calendarViewHref(focus ? "day" : "agenda", focusDate));
+  const focusLabel = focus?.kind === "task" ? "Open scheduled task"
+    : exactHref && focus?.kind === "routine" ? "Open scheduled routine"
+    : exactHref || oldEventHref ? "Open calendar event" : focus ? "Open day schedule" : "Open Calendar";
   const timing = selected || lead?.timing;
   const actionLabel = timing === "recent" ? "Record what happened" : "Prepare or record outcome";
   return (
@@ -127,7 +133,7 @@ export function AdaptiveTransitionCard({ compact = false }: { compact?: boolean 
         })}
         {!focus && <p className="text-sm text-muted-foreground">{compact ? "No timed commitments need attention." : "No unresolved timed task or calendar event. You can rest or review your existing plan."}</p>}
         <div className={compact ? "flex flex-wrap items-center gap-x-3" : "space-y-2"}>
-          {(compact || eventHref) && <JourneyLink className="inline-flex min-h-11 items-center text-sm font-medium text-primary" href={focusHref}>{focusLabel}</JourneyLink>}
+          {(compact || exactHref || oldEventHref) && <JourneyLink className="inline-flex min-h-11 items-center text-sm font-medium text-primary" href={focusHref}>{focusLabel}</JourneyLink>}
           <Button className={compact ? "min-h-11 px-1" : "w-full"} size="sm" variant={compact ? "ghost" : "outline"} aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded ? "Hide transition details" : focus ? actionLabel : "Transition preferences"}</Button>
         </div>
         <div hidden={!expanded} className="space-y-3">

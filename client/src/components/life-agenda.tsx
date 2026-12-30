@@ -1,7 +1,6 @@
 import {DayAdjustmentPanel} from "./day-adjustment";
 import { TogetherButton } from "@/components/together";
-import { agendaPlan } from "@shared/together";
-import { fromNotes } from "@shared/guided-workout";
+import { scheduledActivityKind, scheduledAgendaPlan, scheduledSourceForAgendaItem } from "@shared/together";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -11,6 +10,8 @@ import { apiRequest,parseApiError } from "@/lib/queryClient";
 import { localDate } from "@shared/life-os";
 import type { CycleAgendaItem,CycleSnapshot } from "@shared/operating-cycle";
 import { isRouteEnabled } from "@/routes/registry";
+import { calendarAgendaItemHref } from "@/lib/calendar-view";
+import { JourneyLink } from "@/lib/journey-navigation";
 
 type Agenda={date:string;timezone:string;items:CycleAgendaItem[];uncertain:string[];calendar:CycleSnapshot["externalCalendar"]};
 export function LifeAgenda(){const {user}=useAuth();return user?<OwnerAgenda key={user.id} userId={user.id}/>:null;}
@@ -31,13 +32,17 @@ function OwnerAgenda({userId}:{userId:string}){
       {q.data.calendar&&<p className="text-xs text-muted-foreground">Last saved calendar read: {new Date(q.data.calendar.capturedAt).toLocaleString()}. {q.data.calendar.assistantOnly} assistant-only records excluded. <Link href="/my-plan?view=learning" className="underline">Manage source</Link></p>}
       {q.data.uncertain.length>0&&<p role="status" className="text-sm">Some commitments are unverified. Do not treat empty time as available until the source is refreshed.</p>}
       {!q.data.items.length&&<p className="text-sm text-muted-foreground">No saved activities for this date{q.data.uncertain.length?", but the schedule may be incomplete":""}.</p>}
-      {q.data.items.map(item=><article key={item.id} className="border-t pt-3 space-y-1">
+      {q.data.items.map(item=>{
+        const detailHref = isRouteEnabled("/calendar") ? calendarAgendaItemHref(item) : undefined;
+        const plan = !item.calendarSource || !detailHref
+          ? scheduledAgendaPlan({ ...item, scheduledSource: scheduledSourceForAgendaItem(item, timezone) }, scheduledActivityKind(item.eventType)) : null;
+        return <article key={item.id} className="border-t pt-3 space-y-1">
         <p className="text-xs text-muted-foreground">{item.allDay?"All day":clock(item.start)+" – "+clock(item.end)} · {item.external?"Approved external record (read-only)":item.kind==="routine"?"Routine":item.taskId?"Task":"Calendar"}</p>
         <p className="text-sm font-medium">{item.title}{item.completed?" · Recorded complete":""}</p>
-        {fromNotes(item.description||"").length>0&&<Link className="text-primary underline" href={"/my-plan?view=movement&date="+date}>Open workout videos & timer</Link>}
-        <TogetherButton plan={agendaPlan(item)} />
+        {detailHref && <JourneyLink href={detailHref} className="inline-flex min-h-11 items-center text-sm text-primary">Open scheduled activity</JourneyLink>}
+        {plan && <TogetherButton plan={plan} />}
         {item.description&&<details><summary className="text-xs cursor-pointer">Instructions / notes</summary><p className="text-sm whitespace-pre-wrap break-words">{item.description}</p></details>}
-      </article>)}
+      </article>})}
     </>}
     <div className="flex gap-3 flex-wrap">{isRouteEnabled("/calendar")&&<Link href="/calendar" className="text-xs underline text-primary">Open Calendar</Link>}<Link href="/command-center" className="text-xs underline text-primary">Back to Today</Link></div>
   </section>;

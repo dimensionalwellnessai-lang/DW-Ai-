@@ -46,7 +46,8 @@ export function chooseSlot(input: CycleInput, busy: Busy[], plan: Journey, now: 
   const [start, end] = dayBounds(now, plan.timezone);
   const agenda = agendaFor(input, start, end, plan.timezone);
   if (agenda.uncertain.length) return;
-  const ranges = [...agenda.items, ...busy].map((b) => [Date.parse(b.start), Date.parse(b.end)]);
+  const ranges = [...agenda.items, ...busy].map((b) => [Date.parse(b.start), Date.parse(b.end)])
+    .filter(([start, end]) => start < end);
   const format = new Intl.DateTimeFormat("en-US", {
     timeZone: plan.timezone,
     hour: "2-digit",

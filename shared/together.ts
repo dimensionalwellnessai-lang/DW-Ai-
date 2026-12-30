@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ids, moves, timed, fromNotes, type Move } from "./guided-workout";
-import { guidedCalendarKey, guidedCalendarReceiptSchema, guidedCalendarSourceSchema, type GuidedCalendarStatus } from "./guided-calendar-outcome";
+import { guidedCalendarKey, guidedCalendarReceiptSchema, guidedCalendarSourceSchema, type GuidedCalendarSource, type GuidedCalendarStatus } from "./guided-calendar-outcome";
+import { isTimezone, type CycleAgendaItem } from "./operating-cycle";
 
 export const activities = {
   cook: "Cook",
@@ -27,23 +28,61 @@ const step = z
   .strict();
 export type Cue = z.infer<typeof step>;
 export const cue = (text: string, seconds = 0): Cue => ({ text, seconds });
+const resource = z.object({
+  href: z.string().url().max(2048).refine((value) => /^https?:\/\//i.test(value)),
+  label: z.string().trim().min(1).max(160),
+}).strict();
+const sourceId = z.string().min(1).max(128);
+export const scheduledSourceSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("task"), id: sourceId }).strict(),
+  z.object({
+    kind: z.literal("routine"),
+    id: sourceId,
+    occurrenceStart: z.string().datetime(),
+    timezone: z.string().max(80).refine(isTimezone),
+  }).strict(),
+]);
+export type ScheduledSource = z.infer<typeof scheduledSourceSchema>;
+
+export function scheduledSourceForAgendaItem(item: CycleAgendaItem, timezone: string): ScheduledSource | undefined {
+  if (item.external || item.calendarSource) return;
+  const source = item.kind === "task" ? { kind: "task", id: item.taskId }
+    : item.kind === "routine" ? { kind: "routine", id: item.scheduleBlockId, occurrenceStart: item.start, timezone }
+      : null;
+  const parsed = scheduledSourceSchema.safeParse(source);
+  return parsed.success ? parsed.data : undefined;
+}
+
 export const planSchema = z
   .object({
     kind: z.enum(kinds as [Activity, ...Activity[]]),
     title: z.string().trim().min(1).max(300),
     steps: z.array(step).min(1).max(100),
+    resources: z.array(resource).max(100).optional(),
     calendarSource: guidedCalendarSourceSchema.optional(),
+    scheduledSource: scheduledSourceSchema.optional(),
   })
   .strict()
+  .refine((p) => !(p.calendarSource && p.scheduledSource))
   .refine((p) => JSON.stringify(p).length < 40000);
 export type Plan = z.infer<typeof planSchema>;
 export type Launch = { kind?: Activity; plan?: Plan };
+
+export function isScheduledPlan(plan: Plan | null | undefined): plan is Plan & ({ calendarSource: GuidedCalendarSource } | { scheduledSource: ScheduledSource }) {
+  return !!(plan?.calendarSource || plan?.scheduledSource);
+}
 
 export function isSameGuidedActivity(saved: Plan, requested: Plan): boolean {
   if (saved.calendarSource && requested.calendarSource) {
     return guidedCalendarKey(saved.calendarSource) === guidedCalendarKey(requested.calendarSource);
   }
   if (saved.calendarSource || requested.calendarSource) return false;
+  if (saved.scheduledSource || requested.scheduledSource) {
+    const previous = saved.scheduledSource;
+    const next = requested.scheduledSource;
+    if (!previous || !next || previous.kind !== next.kind || previous.id !== next.id) return false;
+    return previous.kind === "task" || (next.kind === "routine" && Date.parse(previous.occurrenceStart) === Date.parse(next.occurrenceStart));
+  }
   // JSONB can return old saved plans with a different object key order.
   const parsed = planSchema.safeParse(saved);
   const draft = planSchema.safeParse(requested);
@@ -309,38 +348,82 @@ export function feedback(s: Session) {
   );
 }
 
-export function agendaPlan(item: { title: string; description?: string | null }): Plan {
-  const notes = item.description || "";
-  const list = fromNotes(notes);
-  if (!list.length)
-    return {
-      kind: "custom",
-      title: item.title,
-      steps: [
-        cue(item.title),
-        ...notes
-          .split("\n")
-          .filter((t) => t.trim())
-          .map((t) => cue(t)),
-      ],
-    };
+type ScheduledInstructions = {
+  title: string;
+  description?: string | null;
+  calendarSource?: GuidedCalendarSource;
+  scheduledSource?: ScheduledSource;
+};
+
+const scheduledKinds: Record<string, Activity> = {
+  workout: "workout", meal: "cook", meal_prep: "cook", recipe: "cook", nutrition: "cook",
+  meditation: "pray", spiritual: "pray", journal: "reflect", reflection: "reflect",
+  learning: "study", lesson: "study", focus: "study", wake_up: "ready", wind_down: "ready",
+  routine: "ready", transition: "ready",
+};
+
+export function scheduledActivityKind(value?: string | null): Activity | undefined {
+  const key = value?.trim().toLowerCase().replaceAll("-", "_") ?? "";
+  return Object.hasOwn(scheduledKinds, key) ? scheduledKinds[key] : undefined;
+}
+
+export function parseGuidedInstructions(text: string, title?: string): Pick<Plan, "steps" | "resources"> {
+  const steps: Cue[] = [];
+  const resources = new Map<string, z.infer<typeof resource>>();
+  for (const line of text.split(/\r?\n/)) {
+    const links = /\[([^\]\r\n]+)\]\((https?:\/\/[^\s)]+)(?:[ \t]+["'][^"'\r\n]+["'])?\)|https?:\/\/[^\s<>"\])]+/gi;
+    let move: Move | undefined;
+    const labels: string[] = [];
+    const contents = line.replace(links, (match, label, href) => {
+      const value = String(href || match).replace(/[.,;!?]+$/g, "");
+      try {
+        const url = new URL(value);
+        if (!url.username && !url.password) {
+          const knownMove = fromNotes(value)[0];
+          const parsed = resource.safeParse({
+            href: value,
+            label: (label || (knownMove ? `${moves[knownMove][0]} demonstration` : url.hostname)).slice(0, 160),
+          });
+          if (parsed.success) resources.set(value, parsed.data);
+          move ??= knownMove;
+        }
+      } catch { /* malformed links are not usable resources */ }
+      const index = labels.push(label || "") - 1;
+      return `\u0000${index}\u0000`;
+    });
+    const bullets = /^\s*(?:[-*•#]+\s+|\d+[.)]\s+)/;
+    const normalized = contents.replace(/\u0000\d+\u0000/g, "").replace(bullets, "").trim();
+    const onlyResource = !normalized || /^(?:[\s.,;:–—-]|videos?|demonstrations?|watch(?: here)?|links?|resources?|references?)+$/i.test(normalized);
+    if (onlyResource || normalized === title?.trim()) {
+      const previous = steps.at(-1);
+      // Only attach a following demo to a preceding step that names that movement.
+      if (move && previous && !previous.move && previous.text.toLowerCase().includes(moves[move][0].toLowerCase())) previous.move = move;
+      continue;
+    }
+    const stepText = contents.replace(/\u0000(\d+)\u0000/g, (_, index) => labels[Number(index)] ?? "").replace(bullets, "").trim();
+    steps.push({ ...cue(stepText), ...(move ? { move } : {}) });
+  }
+  return { steps, ...(resources.size ? { resources: [...resources.values()] } : {}) };
+}
+
+export function scheduledAgendaPlan(item: ScheduledInstructions, kind?: Activity): Plan | null {
+  const parsed = parseGuidedInstructions(item.description ?? "", item.title);
+  if (!parsed.steps.length) return null;
   return {
-    kind: "workout",
+    kind: kind ?? (parsed.steps.some((item) => item.move) ? "workout" : "custom"),
     title: item.title,
-    steps: [
-      cue("Read the scheduled dose. Skip alternatives that are not assigned."),
-      cue(notes),
-      ...list.map((move) => ({
-        move,
-        seconds: 0,
-        text:
-          moves[move][0] +
-          ". Follow the scheduled dose. " +
-          moves[move][2] +
-          ". Avoid " +
-          moves[move][3] +
-          ".",
-      })),
-    ],
+    ...parsed,
+    ...(item.calendarSource ? { calendarSource: item.calendarSource } : {}),
+    ...(item.scheduledSource ? { scheduledSource: item.scheduledSource } : {}),
   };
+}
+
+export function agendaPlan(item: ScheduledInstructions): Plan {
+  const planned = scheduledAgendaPlan(item);
+  if (planned) return planned;
+  const notes = item.description ?? "";
+  const examples = fromNotes(notes);
+  const discovery = examples.length ? practice(examples) : { kind: "custom" as const, steps: [cue(item.title)] };
+  const { resources } = parseGuidedInstructions(notes);
+  return { ...discovery, title: item.title, ...(resources ? { resources } : {}) };
 }

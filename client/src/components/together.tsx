@@ -7,12 +7,16 @@ import { apiRequest, parseApiError } from "@/lib/queryClient";
 import { guidedCalendarStatusLabels, type GuidedCalendarStatus } from "@shared/guided-calendar-outcome";
 import { togetherEvent, openTogether } from "@/lib/together";
 import {
-  agendaPlan,
   activities,
   kinds,
   starter,
   planSchema,
+  scheduledActivityKind,
+  scheduledAgendaPlan,
+  scheduledSourceForAgendaItem,
+  parseGuidedInstructions,
   isSameGuidedActivity,
+  isScheduledPlan,
   begin,
   change,
   left,
@@ -24,7 +28,7 @@ import {
   type Activity,
   type Launch,
 } from "@shared/together";
-import { video, fromNotes, moves, timed, ids, logSchema } from "@shared/guided-workout";
+import { video, moves, timed, ids, logSchema } from "@shared/guided-workout";
 import { localDate } from "@shared/life-os";
 import type { CycleAgendaItem } from "@shared/operating-cycle";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
@@ -109,6 +113,7 @@ function Workspace({
     initial.plan ?? (initial.kind ? starter(initial.kind) : null)
   );
   const [editing, edit] = useState(false);
+  const [reviewOther, setReviewOther] = useState(false);
   const [error, E] = useState("");
   const [stale, conflict] = useState(false);
   const lock = useRef(false);
@@ -123,6 +128,12 @@ function Workspace({
     gcTime: 0,
   });
   const s = q.data?.session;
+  const offline = q.fetchStatus === "paused";
+  const scheduled = isScheduledPlan(draft) ? draft : isScheduledPlan(initial.plan) ? initial.plan : null;
+  const contextLabel = scheduled?.calendarSource ? "From your calendar"
+    : scheduled?.scheduledSource?.kind === "routine" ? "A scheduled routine"
+      : "A scheduled task";
+  const matchingScheduled = scheduled && s && isSameGuidedActivity(s.plan, scheduled);
   const requestedActivity = initial.plan && draft && s && !isSameGuidedActivity(s.plan, draft)
     ? draft
     : null;
@@ -133,6 +144,7 @@ function Workspace({
       client.setQueryData(key, next);
       edit(false);
       if (editing || !s) D(null);
+      if (scheduled && next.session && isSameGuidedActivity(next.session.plan, scheduled)) setReviewOther(false);
       if (exit) close();
     },
     onError: () => {
@@ -144,7 +156,7 @@ function Workspace({
     },
   });
   function save(session: Session | null, exit = false) {
-    if (!q.data || q.isFetching || stale || lock.current) return;
+    if (!q.data || q.isFetching || offline || stale || lock.current) return;
     lock.current = true;
     E("");
     m.mutate({ record: { revision: q.data.revision, session }, exit });
@@ -157,7 +169,7 @@ function Workspace({
     onSettled:()=>{lock.current=false;},
   });
   function ask(message:string,allowModel:boolean){
-    if(!q.data||q.isFetching||stale||lock.current)return;
+    if(!q.data||q.isFetching||offline||stale||lock.current)return;
     lock.current=true;converse.mutate({message,allowModel});
   }
   const report = useMutation({
@@ -171,14 +183,14 @@ function Workspace({
     onSettled: () => { lock.current = false; },
   });
   function saveCalendarOutcome(status: GuidedCalendarStatus) {
-    if (!q.data || q.isFetching || stale || lock.current) return;
+    if (!q.data || q.isFetching || offline || stale || lock.current) return;
     lock.current = true;
     E("");
     report.mutate({ revision: q.data.revision, status });
   }
   function dismiss() {
     if (lock.current) return;
-    if (s?.deadline && !stale && !q.isFetching) {
+    if (s?.deadline && (!scheduled || matchingScheduled || reviewOther) && !offline && !stale && !q.isFetching) {
       save(change(s, "pause", Date.now()), true);
       return;
     }
@@ -192,19 +204,18 @@ function Workspace({
       }}
     >
       <DialogContent>
-        <DialogHeader>
+        <DialogHeader className="pr-8 text-left">
           <DialogTitle>Do it with DW</DialogTitle>
           <DialogDescription>
-            One step at a time. Your saved session is private to this account.
+            {scheduled ? contextLabel : "One step at a time. Your saved session is private to this account."}
           </DialogDescription>
         </DialogHeader>
-        {support.data && (
+        {!scheduled && support.data && (
           <p className="text-xs text-muted-foreground">{supportCues[support.data.cue]}</p>
         )}
-        {q.isFetching ? (
-          <p>Opening your session…</p>
-        ) : q.isError || stale ? (
+        {q.isError || stale ? (
           <div>
+            {scheduled && <h3 className="mb-2 text-lg font-semibold break-words">{scheduled.title}</h3>}
             <p role="alert">{error || "Could not read this session."}</p>
             <Button
               onClick={() => {
@@ -216,6 +227,38 @@ function Workspace({
               Reload saved session
             </Button>
           </div>
+        ) : scheduled ? (
+          <>
+            {s && !q.isFetching && (matchingScheduled || reviewOther) ? (
+              <>
+                {reviewOther && !matchingScheduled && <Button variant="ghost" className="w-fit min-h-11" onClick={() => setReviewOther(false)}>Back to {scheduled.title}</Button>}
+                {offline && <p role="status" className="text-xs text-muted-foreground">Reconnect before changing your saved progress.</p>}
+                <Runner
+                  key={s.logKey ?? s.plan.title}
+                  s={s}
+                  displayTitle={matchingScheduled ? scheduled.title : undefined}
+                  busy={offline || m.isPending || converse.isPending || report.isPending}
+                  reportOutcome={saveCalendarOutcome}
+                  ask={ask}
+                  save={save}
+                  swap={() => setReviewOther(false)}
+                />
+              </>
+            ) : (
+              <ScheduledSetup
+                plan={scheduled}
+                loading={q.isPending || q.isFetching}
+                saved={q.isFetching || matchingScheduled ? null : s}
+                busy={m.isPending || !q.data}
+                offline={offline}
+                reviewSaved={() => setReviewOther(true)}
+                back={isScheduledPlan(initial.plan) ? undefined : () => D(null)}
+                start={plan => save(begin(plan))}
+              />
+            )}
+          </>
+        ) : q.isFetching || (offline && !q.data) ? (
+          <p role="status">{offline ? "Reconnect to open your saved session." : "Opening your session…"}</p>
         ) : s && !editing ? (
           <>
             {requestedActivity && (
@@ -237,7 +280,7 @@ function Workspace({
             <Runner
               key={s.plan.title}
               s={s}
-              busy={m.isPending || converse.isPending || report.isPending}
+              busy={offline || m.isPending || converse.isPending || report.isPending}
               reportOutcome={saveCalendarOutcome}
               ask={ask}
               save={save}
@@ -251,7 +294,7 @@ function Workspace({
             owner={owner}
             draft={draft}
             choose={D}
-            busy={m.isPending}
+            busy={offline || m.isPending}
             replace={!!s}
             cancel={() => edit(false)}
             start={(plan) => save(begin(plan))}
@@ -261,6 +304,101 @@ function Workspace({
     </Dialog>
   );
 }
+
+function ActivityResources({ resources }: { resources: Plan["resources"] }) {
+  if (!resources?.length) return null;
+  return (
+    <details className="rounded-lg border px-3" data-testid="scheduled-guided-resources">
+      <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Resources</summary>
+      <ul className="pb-2">
+        {resources.map(resource => (
+          <li key={resource.href}>
+            <a href={resource.href} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center break-all text-sm text-primary underline">
+              {resource.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function ScheduledSetup({ plan, saved, loading, offline, busy, start, reviewSaved, back }: {
+  plan: Plan;
+  saved?: Session | null;
+  loading: boolean;
+  offline: boolean;
+  busy: boolean;
+  start: (plan: Plan) => void;
+  reviewSaved: () => void;
+  back?: () => void;
+}) {
+  const originalSteps = plan.steps.map(step => step.text).join("\n");
+  const [title, setTitle] = useState(plan.title);
+  const [instructions, setInstructions] = useState(originalSteps);
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const edited = instructions === originalSteps ? null : parseGuidedInstructions(instructions, title);
+  const resources = [...new Map([...(plan.resources ?? []), ...(edited?.resources ?? [])].map(item => [item.href, item])).values()];
+  const parsed = planSchema.safeParse({
+    ...plan,
+    title,
+    steps: edited ? edited.steps.map((step, index) => plan.steps[index]?.text === step.text ? plan.steps[index] : step) : plan.steps,
+    ...(resources.length ? { resources } : {}),
+  });
+  const steps = parsed.success ? parsed.data.steps : plan.steps;
+
+  return (
+    <section className="space-y-3" aria-label="Scheduled activity preview" data-testid="scheduled-guided-preview">
+      <div className="space-y-1">
+        <h3 className="text-xl font-semibold leading-snug break-words">{title.trim() || plan.title}</h3>
+        <p className="text-xs text-muted-foreground">{steps.length === 1 ? "1 guided step" : `${steps.length} guided steps`}</p>
+      </div>
+      <div className="space-y-1 rounded-xl bg-muted/55 px-3 py-2">
+        <p className="text-xs font-medium text-muted-foreground">First step</p>
+        <p className="line-clamp-3 text-sm break-words" data-testid="scheduled-first-step">{steps[0]?.text}</p>
+      </div>
+      {(loading || offline) && <p role="status" className="text-xs text-muted-foreground">
+        {offline ? "Reconnect to check your saved progress before starting." : "Checking your saved progress…"}
+      </p>}
+      {confirmReplace && saved && (
+        <p role="status" className="text-sm">Starting will replace your saved session for {saved.plan.title}. Review it first to keep working there.</p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button className="min-h-11" disabled={busy || loading || offline || !parsed.success} onClick={() => {
+          if (!parsed.success) return;
+          if (saved && !confirmReplace) setConfirmReplace(true);
+          else start(parsed.data);
+        }}>
+          {confirmReplace && saved ? "Replace saved session and start" : "Start this activity"}
+        </Button>
+        {confirmReplace && saved && <Button variant="ghost" className="min-h-11" onClick={() => setConfirmReplace(false)}>Cancel</Button>}
+      </div>
+      <details className="rounded-lg border px-3">
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Review steps</summary>
+        <ol className="list-decimal space-y-2 pb-3 pl-5 text-sm">
+          {steps.map((step, index) => <li key={index} className="break-words">{step.text}</li>)}
+        </ol>
+      </details>
+      <ActivityResources resources={parsed.success ? parsed.data.resources : plan.resources} />
+      <details className="rounded-lg border px-3">
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Edit this activity</summary>
+        <div className="space-y-2 pb-3">
+          <label className="block text-sm">Session name
+            <input className="mt-1 w-full rounded border bg-background p-2" value={title} maxLength={300} onChange={event => setTitle(event.target.value)} />
+          </label>
+          <label className="block text-sm">Steps, one per line
+            <textarea className="mt-1 w-full rounded border bg-background p-2" value={instructions} rows={4} maxLength={38000} onChange={event => setInstructions(event.target.value)} />
+          </label>
+          <p className="text-xs text-muted-foreground">Edits apply to this session. Review the timers and demonstrations on any changed steps.</p>
+          {!parsed.success && <p role="alert" className="text-xs text-destructive">Enter a name and 1–100 steps. Shorten any long instructions.</p>}
+        </div>
+      </details>
+      {saved && <Button variant="ghost" className="min-h-11" disabled={busy || loading || offline} onClick={reviewSaved}>Review another saved session</Button>}
+      {back && <Button variant="ghost" className="min-h-11" disabled={busy || loading} onClick={back}>Back to activities</Button>}
+    </section>
+  );
+}
+
 function Setup({
   owner,
   draft,
@@ -293,6 +431,10 @@ function Setup({
       ).json(),
     retry: false,
   });
+  const entries = agenda.data?.items.flatMap(item => {
+    const plan = scheduledAgendaPlan({ ...item, scheduledSource: scheduledSourceForAgendaItem(item, zone) }, scheduledActivityKind(item.eventType));
+    return plan ? [{ item, plan }] : [];
+  }) ?? [];
   const parsed =
     draft &&
     planSchema.safeParse({
@@ -331,16 +473,16 @@ function Setup({
         ))}
       </div>
       {draft?.kind === "workout" &&
-        agenda.data?.items
-          .filter((i) => fromNotes(i.description || "").length)
-          .map((i) => (
+        entries
+          .filter(({ plan }) => plan.kind === "workout")
+          .map(({ item, plan }) => (
             <Button
-              key={i.id}
+              key={item.id}
               variant="outline"
               className="w-full truncate"
-              onClick={() => pick(agendaPlan(i))}
+              onClick={() => pick(plan)}
             >
-              Use today’s {i.title}
+              Use today’s {item.title}
             </Button>
           ))}
       <details>
@@ -349,17 +491,17 @@ function Setup({
           ? "Schedule unavailable"
           : agenda.isPending
             ? "Loading…"
-            : !agenda.data?.items.length
+            : !entries.length
               ? "No saved activities today."
               : null}
         {!!agenda.data?.uncertain.length && <p>Some schedule information needs verification.</p>}
-        {agenda.data?.items.map((item) => {
+        {entries.map(({ item, plan }) => {
           return (
             <button
               type="button"
               className="block text-left border-b py-2 w-full"
               key={item.id}
-              onClick={() => pick(agendaPlan(item))}
+              onClick={() => pick(plan)}
             >
               {item.title}
             </button>
@@ -422,6 +564,7 @@ function format(n: number) {
 }
 function Runner({
   s,
+  displayTitle,
   busy,
   save,
   swap,
@@ -429,6 +572,7 @@ function Runner({
   reportOutcome,
 }: {
   s: Session;
+  displayTitle?: string;
   busy: boolean;
   save: (s: Session | null, exit?: boolean) => void;
   swap: () => void;
@@ -447,6 +591,13 @@ function Runner({
   const readiness=useQuery({queryKey:[path+"/conversation-readiness"],queryFn:async()=>(await(await apiRequest("GET",path+"/conversation-readiness")).json()) as {providerEnabled:boolean},retry:false});
   const step = s.plan.steps[s.index],
     seconds = left(s, now);
+  const scheduled = isScheduledPlan(s.plan);
+  const savedStep = scheduled && step ? parseGuidedInstructions(step.text) : null;
+  const onlyResource = Boolean(savedStep && !savedStep.steps.length && savedStep.resources?.length);
+  const stepText = onlyResource
+    ? "Open this resource from your saved plan, or move on to the next step."
+    : savedStep?.steps.length ? savedStep.steps.map(item => item.text).join("\n") : step?.text;
+  const resources = [...new Map([...(s.plan.resources ?? []), ...(savedStep?.resources ?? [])].map(item => [item.href, item])).values()];
   useEffect(() => {
     tick(Date.now());
     if (!s.deadline&&!s.timers?.length) return;
@@ -470,14 +621,16 @@ function Runner({
       .replace(/[.!?]$/, "");
     if (busy || !step) return;
     M("");
-    if (["done", "complete step", "finished"].includes(text)) return action("done");
+    if (["done", "complete step", "finished"].includes(text)) return action(onlyResource ? "skip" : "done");
     if (["skip", "skip step"].includes(text)) return action("skip");
     if (text === "pause" || text === "stop") return action("pause");
     if (["resume", "start", "start timer", "ready"].includes(text) && seconds)
       return action("start");
     if (["back", "previous"].includes(text) && s.index) return action("back");
-    if (text === "repeat")
-      return A(response.startsWith("Again:") ? step.text : "Again: " + step.text);
+    if (text === "repeat") {
+      const instruction = stepText ?? step.text;
+      return A(response.startsWith("Again:") ? instruction : "Again: " + instruction);
+    }
     if (["next", "what's next", "what is next"].includes(text))
       return A(
         "Up next: " +
@@ -504,11 +657,11 @@ function Runner({
   const prompt =
     step && s.deadline && !seconds
       ? "Time is up. Check the step before moving on."
-      : response || (step?.text ?? feedback(s));
+      : response || (stepText ?? feedback(s));
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-testid={scheduled ? "scheduled-guided-runner" : undefined}>
       <div>
-        <h3 className="font-semibold break-words">{s.plan.title}</h3>
+        <h3 className="text-lg font-semibold break-words">{displayTitle ?? s.plan.title}</h3>
         <progress
           aria-label="Steps reviewed"
           className="w-full accent-primary"
@@ -516,20 +669,6 @@ function Runner({
           max={s.plan.steps.length}
         />
       </div>
-      {s.plan.calendarSource && (
-        <fieldset disabled={busy} className="space-y-2 rounded-lg border p-3">
-          <legend className="text-sm font-medium">Report how it went</legend>
-          <p className="text-xs text-muted-foreground">Your report appears in Weekly Review.</p>
-          {s.calendarReceipt && (
-            <p className="text-sm" role="status">Saved: {guidedCalendarStatusLabels[s.calendarReceipt.status]}</p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => reportOutcome("completed")}>I finished</Button>
-            <Button size="sm" variant="outline" onClick={() => reportOutcome("partial")}>I made partial progress</Button>
-            <Button size="sm" variant="ghost" onClick={() => reportOutcome("continue_later")}>Continue later</Button>
-          </div>
-        </fieldset>
-      )}
       {step ? (
         <>
           <div className="bg-muted rounded-xl p-4 space-y-2">
@@ -540,7 +679,7 @@ function Runner({
               className="text-lg whitespace-pre-wrap break-words max-h-44 overflow-y-auto"
               aria-live="polite"
             >
-              {step.text}
+              {stepText}
             </p>
             {step.move && (
               <a className="underline" href={video(step.move)} target="_blank" rel="noreferrer">
@@ -565,7 +704,7 @@ function Runner({
                 Reset timer
               </Button>
             )}
-            {!s.deadline &&
+            {!scheduled && !s.deadline &&
               [30, 60, 120, 300].map((n) => (
                 <Button
                   key={n}
@@ -593,10 +732,10 @@ function Runner({
             <Button variant="outline" disabled={!s.index} onClick={() => action("back")}>
               Back
             </Button>
-            <Button variant="outline" onClick={() => action("skip")}>
-              Skip
+            <Button variant={onlyResource ? "default" : "outline"} onClick={() => action("skip")}>
+              {onlyResource ? "Next step" : "Skip"}
             </Button>
-            <Button onClick={() => action("done")}>Done with this step</Button>
+            {!onlyResource && <Button onClick={() => action("done")}>Done with this step</Button>}
           </fieldset>
           <form
             className="flex gap-1"
@@ -621,7 +760,7 @@ function Runner({
             {s.conversation.slice(-6).map((turn,i)=><div className="text-sm space-y-1" key={i}><p className="font-medium break-words">You: {turn.question}</p><p className="break-words">DW: {turn.answer}</p><p className="text-xs text-muted-foreground">{turn.source==="local"?"Local guidance":"Conversation provider"}</p></div>)}
             <Button size="sm" variant="ghost" disabled={busy} onClick={()=>save({...s,conversation:[]})}>Clear saved activity conversation</Button>
           </div>}
-          {readiness.data?.providerEnabled?<label className="flex gap-2 text-xs"><input type="checkbox" checked={allowModel} onChange={e=>setAllowModel(e.target.checked)}/>Allow configured conversation provider to receive this activity step and recent private activity messages</label>:<p className="text-xs text-muted-foreground">Local questions use your saved activity. Unrestricted AI conversation is not enabled.</p>}
+          {!scheduled && !readiness.data?.providerEnabled && <p className="text-xs text-muted-foreground">Local questions use your saved activity. Unrestricted AI conversation is not enabled.</p>}
           {s.plan.kind==="cook"&&<details className="border rounded p-2">
             <summary className="cursor-pointer text-sm">Additional cooking timers</summary>
             <div className="space-y-2 mt-2">
@@ -632,14 +771,17 @@ function Runner({
               <p className="text-xs">These timestamps persist with your session. Use kitchen timers for safety-critical cooking; background alerts are not guaranteed.</p>
             </div>
           </details>}
-          <LocalControls prompt={prompt} onCommand={command} move={step.move} />
           <details>
-            <summary>Commands and help</summary>
+            <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Commands and help</summary>
             <p>
               Try start, pause, resume, repeat, back, skip, done or what’s next. Use your keyboard’s
               dictation if on-device commands are unavailable. Ask questions within the activity. Local answers use saved instructions; a configured provider requires your permission.
             </p>
+            {readiness.data?.providerEnabled && <label className="flex gap-2 text-xs"><input type="checkbox" checked={allowModel} onChange={e=>setAllowModel(e.target.checked)}/>Allow configured conversation provider to receive this activity step and recent private activity messages</label>}
+            {scheduled && <LocalControls prompt={prompt} onCommand={command} move={step.move} />}
           </details>
+          {!scheduled && <LocalControls prompt={prompt} onCommand={command} move={step.move} />}
+          <ActivityResources resources={resources} />
           <Button
             disabled={busy}
             variant="secondary"
@@ -683,6 +825,20 @@ function Runner({
           </Button>
         </>
       )}
+      {s.plan.calendarSource && (
+        <fieldset disabled={busy} className="space-y-2 rounded-lg border p-3">
+          <legend className="text-sm font-medium">Report how it went</legend>
+          <p className="text-xs text-muted-foreground">Your report appears in Weekly Review.</p>
+          {s.calendarReceipt && (
+            <p className="text-sm" role="status">Saved: {guidedCalendarStatusLabels[s.calendarReceipt.status]}</p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={() => reportOutcome("completed")}>I finished</Button>
+            <Button size="sm" variant="outline" onClick={() => reportOutcome("partial")}>I made partial progress</Button>
+            <Button size="sm" variant="ghost" onClick={() => reportOutcome("continue_later")}>Continue later</Button>
+          </div>
+        </fieldset>
+      )}
       <details>
         <summary>Session record</summary>
         {s.marks.map((m, i) => (
@@ -690,8 +846,13 @@ function Runner({
             {m} · {s.plan.steps[i].text}
           </p>
         ))}
+        {scheduled && !s.deadline && (
+          <Button disabled={busy} variant="ghost" onClick={() => (confirm ? save(null) : C(true))}>
+            {confirm ? "Confirm clearing saved progress" : "Clear saved session progress"}
+          </Button>
+        )}
       </details>
-      {!s.deadline && (
+      {!scheduled && !s.deadline && (
         <div className="flex gap-2 flex-wrap">
           <Button disabled={busy} variant="outline" onClick={swap}>
             Choose another activity

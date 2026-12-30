@@ -1,4 +1,5 @@
 import { calendarEventHref } from "@/lib/calendar-view";
+import { calendarDate } from "@/lib/calendar-activity";
 import { JourneyLink } from "@/lib/journey-navigation";
 import { ChevronRight } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
@@ -60,7 +61,9 @@ function GuidedCalendarWeek({ reports }: { reports: CycleSnapshot["week"]["guide
     {!reports.length ? <p className="text-xs text-muted-foreground">No guided calendar outcomes reported this week.</p> :
       <ul className="divide-y divide-border">
         {reports.map(report => <li key={report.occurrenceKey} className="space-y-1 py-2 text-sm">
-          {report.calendarAvailable ? <JourneyLink className="break-words font-medium text-primary underline" href={calendarEventHref(report.eventId)}>{report.title}</JourneyLink>
+          {report.calendarAvailable ? <JourneyLink className="break-words font-medium text-primary underline" href={calendarEventHref(
+            report.eventId, calendarDate(report.occurrenceStart ?? "") ?? undefined, "week", report.occurrenceStart, report.calendarTimezone ?? undefined,
+          )}>{report.title}</JourneyLink>
             : <span className="break-words font-medium">{report.title}</span>}
           <p className="text-xs text-muted-foreground">{guidedCalendarStatusLabels[report.status]} · {report.localDate}</p>
         </li>)}

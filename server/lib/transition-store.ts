@@ -79,7 +79,7 @@ export async function recordTransition(userId: string, key: string, revision: nu
       // Revalidate the precise current source under a lock before writing.
       const [lockedTasks, lockedEvents, lockedBlocks] = await Promise.all([
         client.query<import("../../shared/transitions").TimedTask>('SELECT id,title,scheduled_start AS "scheduledStart",scheduled_end AS "scheduledEnd",is_completed AS "isCompleted",status FROM tasks WHERE user_id=$1 FOR SHARE',[userId]),
-        client.query<import("../../shared/transitions").TimedEvent>('SELECT id,title,start_time AS "startTime",end_time AS "endTime",event_type AS "eventType",linked_type AS "linkedType",linked_id AS "linkedId",linked_meta AS "linkedMeta",is_recurring AS "isRecurring",recurrence_rule AS "recurrenceRule",recurrence_end_date AS "recurrenceEndDate" FROM calendar_events WHERE user_id=$1 FOR SHARE',[userId]),
+        client.query<import("../../shared/transitions").TimedEvent>('SELECT id,title,start_time AS "startTime",end_time AS "endTime",event_type AS "eventType",linked_type AS "linkedType",linked_id AS "linkedId",linked_route AS "linkedRoute",linked_meta AS "linkedMeta",is_recurring AS "isRecurring",recurrence_rule AS "recurrenceRule",recurrence_end_date AS "recurrenceEndDate" FROM calendar_events WHERE user_id=$1 FOR SHARE',[userId]),
         client.query<import("../../shared/operating-cycle").CycleBlock>('SELECT id,title,day_of_week AS "dayOfWeek",start_time AS "startTime",end_time AS "endTime" FROM schedule_blocks WHERE user_id=$1 FOR SHARE',[userId]),
       ]);
       const lockedWindow = window ? { ...window, blocks: lockedBlocks.rows } : undefined;

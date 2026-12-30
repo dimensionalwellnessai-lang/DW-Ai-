@@ -2,6 +2,7 @@ import {describe,it,expect} from "vitest";
 import {buildOperatingCycle,buildPlanWeek,type CycleInput} from "@shared/operating-cycle";
 import {journeyView} from "@shared/transformation";
 import {quietActive,quietAllows,defaultInteraction} from "@shared/support-modes";
+import { guidedCalendarKey } from "@shared/guided-calendar-outcome";
 const empty=():CycleInput=>({pillars:[],goals:[],projects:[],lifeProjects:[],insights:[],followups:[],tasks:[],events:[],blocks:[],habits:[],habitLogs:[]});
 const now=Date.parse("2026-12-30T16:00:00Z");
 const zone="America/Los_Angeles";
@@ -46,14 +47,30 @@ describe("Master Life Plan read-side evidence",()=>{
       { id: "elapsed-event", title: "Unknown outcome", startTime: "2026-12-29T20:00:00Z", endTime: "2026-12-29T20:30:00Z" },
     ];
     input.guidedCalendarReports = [
-      { occurrenceKey: "past", eventId: "saved-event", title: "Last week", status: "completed", reportedAt: "2026-12-28T07:59:00Z" },
-      { occurrenceKey: "partial", eventId: "saved-event", title: "Guided practice", status: "partial", reportedAt: "2026-12-28T08:00:00Z" },
-      { occurrenceKey: "later", eventId: "removed-event", title: "Guided reading", status: "continue_later", reportedAt: "2026-12-29T00:00:00Z" },
-      { occurrenceKey: "future", eventId: "saved-event", title: "Future update", status: "completed", reportedAt: "2026-12-31T20:00:00Z" },
+      { occurrenceKey: guidedCalendarKey({ eventId: "past-event", occurrenceStart: null }), eventId: "past-event", title: "Last week", status: "completed", reportedAt: "2026-12-28T07:59:00Z" },
+      { occurrenceKey: guidedCalendarKey({ eventId: "saved-event", occurrenceStart: null }), eventId: "saved-event", title: "Guided practice", status: "partial", reportedAt: "2026-12-28T08:00:00Z" },
+      { occurrenceKey: guidedCalendarKey({ eventId: "removed-event", occurrenceStart: null }), eventId: "removed-event", title: "Guided reading", status: "continue_later", reportedAt: "2026-12-29T00:00:00Z" },
+      { occurrenceKey: guidedCalendarKey({ eventId: "future-event", occurrenceStart: null }), eventId: "future-event", title: "Future update", status: "completed", reportedAt: "2026-12-31T20:00:00Z" },
     ];
     expect(buildPlanWeek(input, now, zone).guidedCalendarReports).toMatchObject([
       { title: "Guided reading", status: "continue_later", calendarAvailable: false, localDate: "2026-12-28" },
-      { title: "Guided practice", status: "partial", calendarAvailable: true, localDate: "2026-12-28" },
+      { title: "Guided practice", status: "partial", calendarAvailable: true, localDate: "2026-12-28", occurrenceStart: null },
+    ]);
+  });
+  it("preserves a historical recurring outcome when the exact occurrence is no longer in the series", () => {
+    const input = empty();
+    const occurrenceStart = "2026-12-28T18:00:00.000Z";
+    const series = { id: "series", title: "Guided practice", startTime: "2026-12-21T18:00:00.000Z",
+      endTime: "2026-12-21T18:30:00.000Z", isRecurring: true, recurrenceRule: "weekly" };
+    input.events = [series];
+    input.guidedCalendarReports = [{ occurrenceKey: guidedCalendarKey({ eventId: series.id, occurrenceStart }),
+      eventId: series.id, title: series.title, status: "completed", reportedAt: occurrenceStart }];
+    expect(buildPlanWeek(input, now, zone).guidedCalendarReports).toMatchObject([
+      { calendarAvailable: true, occurrenceStart, calendarTimezone: zone, status: "completed" },
+    ]);
+    input.events = [{ ...series, recurrenceRule: "FREQ=WEEKLY;INTERVAL=2" }];
+    expect(buildPlanWeek(input, now, zone).guidedCalendarReports).toMatchObject([
+      { calendarAvailable: false, occurrenceStart, calendarTimezone: null, status: "completed" },
     ]);
   });
   it("respects local week boundaries across offset and daylight savings",()=>{

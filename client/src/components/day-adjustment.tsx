@@ -4,8 +4,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiRequest } from "@/lib/queryClient";
-import { calendarDate } from "@/lib/calendar-activity";
-import { calendarEventHref } from "@/lib/calendar-view";
+import { calendarAgendaItemHref } from "@/lib/calendar-view";
 import { JourneyLink } from "@/lib/journey-navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { dayConditions, type DayCheck, type DayAdjustment } from "@shared/day-adjustment";
@@ -51,9 +50,7 @@ export function DayAdjustmentPanel({ initiallyOpen = false }: { initiallyOpen?: 
     }
   }, [ask.isSuccess, result]);
   const commitment = result?.nextCommitment;
-  const link = commitment?.calendarEventId
-    ? calendarEventHref(commitment.calendarEventId, calendarDate(commitment.start) ?? undefined, "day")
-    : commitment?.taskId ? "/tasks?selected=" + encodeURIComponent(commitment.taskId) : null;
+  const link = commitment && calendarAgendaItemHref(commitment, "day", undefined, result?.timezone);
   function choice(condition: Condition) {
     return <label key={condition} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm hover:bg-muted/40">
       <input className="size-4 shrink-0 accent-primary" type="checkbox" disabled={ask.isPending} checked={conditions.includes(condition)} onChange={event => {

@@ -12,7 +12,12 @@ export const guidedCalendarStatusLabels: Record<GuidedCalendarStatus, string> = 
 export const guidedCalendarSourceSchema = z.object({
   eventId: z.string().min(1).max(128),
   occurrenceStart: z.string().datetime().nullable(),
+  timezone: z.string().min(1).max(80).optional(),
 }).strict();
+const occurrenceKeySchema = z.tuple([
+  guidedCalendarSourceSchema.shape.eventId,
+  guidedCalendarSourceSchema.shape.occurrenceStart,
+]);
 
 export type GuidedCalendarSource = z.infer<typeof guidedCalendarSourceSchema>;
 export const guidedCalendarReceiptSchema = z.object({
@@ -35,16 +40,25 @@ type CalendarSourceEvent = {
   isRecurring?: boolean | null;
 };
 
-/** A one-off event keeps its identity when moved. A series needs an exact,
- * timezone-qualified occurrence; Calendar currently opens its saved base. */
-export function guidedCalendarSource(event: CalendarSourceEvent): GuidedCalendarSource | undefined {
+/** A one-off event keeps its identity when moved. A series uses the exact UTC
+ * start of the selected occurrence and the zone used to expand the series. */
+export function guidedCalendarSource(event: CalendarSourceEvent, timezone?: string): GuidedCalendarSource | undefined {
   if (!event.isRecurring) return { eventId: event.id, occurrenceStart: null };
   if (!z.string().datetime({ offset: true }).safeParse(event.startTime).success) return undefined;
   const time = Date.parse(event.startTime);
   if (!Number.isFinite(time)) return undefined;
-  return { eventId: event.id, occurrenceStart: new Date(time).toISOString() };
+  return { eventId: event.id, occurrenceStart: new Date(time).toISOString(), ...(timezone ? { timezone } : {}) };
 }
 
 export function guidedCalendarKey(source: GuidedCalendarSource): string {
   return JSON.stringify([source.eventId, source.occurrenceStart]);
+}
+
+export function readGuidedCalendarKey(key: string): GuidedCalendarSource | undefined {
+  try {
+    const parsed = occurrenceKeySchema.safeParse(JSON.parse(key));
+    if (parsed.success) return { eventId: parsed.data[0], occurrenceStart: parsed.data[1] };
+  } catch {
+    // Historical receipt text can still be shown without an actionable link.
+  }
 }

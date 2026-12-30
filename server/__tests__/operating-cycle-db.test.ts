@@ -12,6 +12,8 @@ import {
   goals, projects, projectMilestones,
   tasks,
   calendarEvents,
+  guidedCalendarReports,
+  scheduleBlocks,
   habits,
   habitLogs,
   onboardingProfiles, notifications, notificationPreferences, operatingCyclePreferences, operatingCycleNoticeLedger,
@@ -82,6 +84,7 @@ describe.skipIf(!url)("operating cycle — real local PostgreSQL and HTTP", () =
       await db.delete(workoutSessions).where(eq(workoutSessions.userId,id));
       await db.delete(notificationPreferences).where(eq(notificationPreferences.userId,id));
       await db.delete(calendarEvents).where(eq(calendarEvents.userId, id));
+      await db.delete(scheduleBlocks).where(eq(scheduleBlocks.userId, id));
       await db.delete(tasks).where(eq(tasks.userId, id));
       await db.delete(goals).where(eq(goals.userId, id));
       await db.delete(projects).where(eq(projects.userId, id));
@@ -305,6 +308,7 @@ describe.skipIf(!url)("operating cycle — real local PostgreSQL and HTTP", () =
     const path="/api/operating-cycle/workouts";
     const start=new Date(Date.now()+86400000*10).toISOString();
     const session={start,timezone:"UTC",minutes:20,sets:2,reps:8,list:["march","chair","wall"]};
+    await database.db.insert(tasks).values({ userId: otherUser, title: "Workout reminder point", scheduledStart: new Date(Date.parse(start) + 60000).toISOString() });
     expect((await request(path)).status).toBe(401);
     expect((await request(path+"/schedule",otherUser,session)).status).toBe(201);
     expect((await request(path+"/schedule",otherUser,session)).status).toBe(409);
@@ -331,6 +335,120 @@ describe.skipIf(!url)("operating cycle — real local PostgreSQL and HTTP", () =
     expect((await write(1,null,testUser)).status).toBe(200);
     expect((await write(0,session,testUser)).status).toBe(409);
     expect(await (await request(path,testUser)).json()).toEqual({revision:2,session:null});
+  });
+
+  it("reads a bounded owned timeline and records a generated recurring occurrence exactly once", async () => {
+    const { begin, starter } = await import("@shared/together");
+    const { db } = database;
+    const eventId = randomUUID();
+    const taskId = randomUUID();
+    const blockId = randomUUID();
+    const foreignEventId = randomUUID();
+    const timezone = "America/Los_Angeles";
+    const anchor = "2024-03-03T17:00:00.000Z";
+    const occurrenceStart = "2024-03-10T16:00:00.000Z";
+    await db.insert(calendarEvents).values([
+      { id: eventId, userId: testUser, title: "Weekly movement", eventType: "workout", startTime: anchor,
+        endTime: "2024-03-03T17:30:00.000Z", isRecurring: true, recurrenceRule: "weekly", linkedMeta: { recurrenceTimezone: timezone } },
+      { id: foreignEventId, userId: otherUser, title: "Another person's activity", startTime: occurrenceStart, endTime: "2024-03-10T16:30:00.000Z" },
+    ]);
+    await db.insert(tasks).values({ id: taskId, userId: testUser, title: "Timed task", scheduledStart: "2024-03-10T18:00:00.000Z", scheduledEnd: "2024-03-10T18:30:00.000Z" });
+    await db.insert(scheduleBlocks).values({ id: blockId, userId: testUser, title: "Weekly reflection", startTime: "12:00", endTime: "12:30", dayOfWeek: 0 });
+
+    const agendaPath = `/api/operating-cycle/agenda?date=2024-03-09&days=3&timezone=${encodeURIComponent(timezone)}`;
+    const bookedResponse = await request(agendaPath, testUser);
+    expect(bookedResponse.headers.get("cache-control")).toBe("private, no-store");
+    const booked = await bookedResponse.json();
+    const row = booked.items.find((item: { start: string }) => item.start === occurrenceStart);
+    const calendarSource = { eventId, occurrenceStart, timezone };
+    expect(row).toMatchObject({ kind: "event", eventType: "workout", calendarSource });
+    const otherZone = await (await request(agendaPath.replace(encodeURIComponent(timezone), "UTC"), testUser)).json();
+    expect(otherZone.items).toContainEqual(expect.objectContaining({ id: row.id, calendarSource }));
+    expect(booked.days).toBe(3);
+    expect(booked.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "task", taskId }),
+      expect.objectContaining({ kind: "routine", scheduleBlockId: blockId }),
+    ]));
+    expect((await request(agendaPath)).status).toBe(401);
+    expect((await request(agendaPath.replace("days=3", "days=43"), testUser)).status).toBe(400);
+    const other = await (await request(agendaPath, otherUser)).json();
+    expect(other.items.map((item: { calendarSource?: { eventId: string } }) => item.calendarSource?.eventId)).toEqual([foreignEventId]);
+
+    const together = "/api/life-os/together";
+    const readSession = async (uid: string) => (await request(together, uid)).json();
+    const revision = (await readSession(testUser)).revision;
+    const session = begin({ ...starter("workout"), calendarSource });
+    const write = async (uid: string, version: number, draft: typeof session) => fetch(origin + together, {
+      method: "PUT", headers: headers(uid), body: JSON.stringify({ revision: version, session: draft }),
+    });
+    const wrong = { ...session, plan: { ...session.plan, calendarSource: { ...calendarSource, occurrenceStart: "2024-03-10T17:00:00.000Z" } } };
+    expect((await write(testUser, revision, wrong)).status).toBe(409);
+    expect((await write(otherUser, (await readSession(otherUser)).revision, session)).status).toBe(409);
+    expect((await write(testUser, revision, session)).status).toBe(200);
+    const report = { revision: revision + 1, status: "completed" };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await request(together + "/calendar-outcome", testUser, report)).status).toBe(200);
+    }
+    const occurrenceKey = JSON.stringify([eventId, occurrenceStart]);
+    // The timeline must still report historical receipts outside the usual weekly cache.
+    await db.update(guidedCalendarReports).set({ reportedAt: new Date("2024-03-28T09:00:00Z") })
+      .where(eq(guidedCalendarReports.occurrenceKey, occurrenceKey));
+    expect(await (await request(together + "/calendar-outcomes", testUser)).json()).toEqual([{ occurrenceKey, status: "completed" }]);
+    expect(await (await request(together + "/calendar-outcomes", otherUser)).json()).toEqual([]);
+    const after = await (await request(agendaPath, testUser)).json();
+    expect(after.items.filter((item: { id: string }) => item.id === row.id)).toEqual([
+      expect.objectContaining({ calendarSource, completed: true, guidedStatus: "completed" }),
+    ]);
+  });
+
+  it("checks timed task and exact routine guide sources without reporting a Calendar outcome", async () => {
+    const { begin, starter } = await import("@shared/together");
+    type ScheduledSource = import("@shared/together").ScheduledSource;
+    const { db } = database;
+    const task = randomUUID(), foreignTask = randomUUID(), untimed = randomUUID(), point = randomUUID(), malformed = randomUUID();
+    const routine = randomUUID(), foreignRoutine = randomUUID();
+    const start = "2024-03-10T18:00:00.000Z", end = "2024-03-10T18:30:00.000Z";
+    await db.insert(tasks).values([
+      { id: task, userId: testUser, title: "Timed task", scheduledStart: start, scheduledEnd: end },
+      { id: foreignTask, userId: otherUser, title: "Private task", scheduledStart: start, scheduledEnd: end },
+      { id: untimed, userId: testUser, title: "Untimed task" },
+      { id: point, userId: testUser, title: "Start-only task", scheduledStart: start },
+      { id: malformed, userId: testUser, title: "Invalid end", scheduledStart: start, scheduledEnd: "not a date" },
+    ]);
+    await db.insert(scheduleBlocks).values([
+      { id: routine, userId: testUser, title: "Sunday routine", dayOfWeek: 0, startTime: "11:00", endTime: "11:30" },
+      { id: foreignRoutine, userId: otherUser, title: "Private routine", dayOfWeek: 0, startTime: "11:00", endTime: "11:30" },
+    ]);
+    const path = "/api/life-os/together";
+    const current = await (await request(path, testUser)).json();
+    const before = await (await request(path + "/calendar-outcomes", testUser)).json();
+    const write = (scheduledSource: ScheduledSource, revision = current.revision) => fetch(origin + path, {
+      method: "PUT", headers: headers(testUser), body: JSON.stringify({ revision, session: begin({ ...starter("custom"), scheduledSource }) }),
+    });
+    const source = { kind: "routine" as const, id: routine, occurrenceStart: start, timezone: "America/Los_Angeles" };
+    expect((await write({ kind: "task", id: foreignTask })).status).toBe(409);
+    expect((await write({ kind: "task", id: untimed })).status).toBe(409);
+    expect((await write({ kind: "task", id: malformed })).status).toBe(409);
+    expect((await write({ ...source, id: foreignRoutine })).status).toBe(409);
+    expect((await write({ ...source, occurrenceStart: "2024-03-10T19:00:00.000Z" })).status).toBe(409);
+
+    const pointWrite = await write({ kind: "task", id: point });
+    expect(pointWrite.status).toBe(200);
+    const taskWrite = await write({ kind: "task", id: task }, (await pointWrite.json()).revision);
+    expect(taskWrite.status).toBe(200);
+    const next = await taskWrite.json();
+    expect((await request(path + "/calendar-outcome", testUser, { revision: next.revision, status: "completed" })).status).toBe(409);
+    const routineWrite = await write(source, next.revision);
+    expect(routineWrite.status).toBe(200);
+    const saved = await routineWrite.json();
+    expect(saved.session.plan.scheduledSource).toEqual(source);
+    expect((await request(path + "/calendar-outcome", testUser, { revision: saved.revision, status: "completed" })).status).toBe(409);
+    expect(await (await request(path + "/calendar-outcomes", testUser)).json()).toEqual(before);
+    expect((await db.select().from(tasks).where(eq(tasks.id, task)))[0].isCompleted).toBe(false);
+
+    await db.insert(calendarEvents).values({ userId: testUser, title: "Moved routine", startTime: end,
+      endTime: "2024-03-10T19:00:00.000Z", linkedType: "schedule", linkedId: routine });
+    expect((await write(source, saved.revision)).status).toBe(409);
   });
 
 })

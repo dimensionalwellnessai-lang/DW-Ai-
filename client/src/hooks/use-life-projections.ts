@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
-import type { CycleSnapshot } from "@shared/operating-cycle";
+import type { CycleAgendaView, CycleSnapshot } from "@shared/operating-cycle";
 import type { ExecutionSummary } from "@shared/execution";
 import type { TransitionView } from "@shared/transitions";
 import type { JourneyView } from "@shared/transformation";
@@ -8,6 +8,15 @@ import type { RecordState } from "@shared/together";
 
 export const deviceTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const read = async <T,>(url: string): Promise<T> => (await apiRequest("GET", url)).json();
+
+export function useScheduleAgenda(owner: string | undefined, date: string, days = 1, timezone = deviceTimezone()) {
+  const query = new URLSearchParams({ date, timezone, days: String(days) });
+  return useQuery<CycleAgendaView>({
+    queryKey: ["/api/operating-cycle", "agenda", owner, date, days, timezone],
+    queryFn: () => read("/api/operating-cycle/agenda?" + query),
+    enabled: Boolean(owner), staleTime: 15_000, retry: false,
+  });
+}
 
 /** These are the existing cache keys and APIs, not a new data store.
  * Owner IDs are explicit; invalidate by the existing endpoint prefixes. */

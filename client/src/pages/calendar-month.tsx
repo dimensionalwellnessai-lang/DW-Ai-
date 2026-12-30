@@ -1,17 +1,20 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import {
-  addDays, addMonths, addWeeks, eachDayOfInterval, endOfMonth, endOfWeek,
+  addDays, addMonths, addWeeks, differenceInCalendarDays, eachDayOfInterval, endOfMonth, endOfWeek,
   format, isSameDay, isToday, startOfDay, startOfMonth, startOfWeek,
 } from "date-fns";
 import { CalendarDays, ChevronLeft, ChevronRight, Ellipsis, Plus } from "lucide-react";
 import type { CalendarEvent, CalendarEventTask } from "@shared/schema";
+import type { CycleAgendaItem } from "@shared/operating-cycle";
+import { agendaPlan, planSchema, scheduledSourceForAgendaItem } from "@shared/together";
 import { PageHeader } from "@/components/page-header";
 import { CalendarViewNav } from "@/components/calendar-view-nav";
 import { CalendarEventComposer } from "@/components/calendar-event-composer";
 import { CalendarConnectionsSheet } from "@/components/calendar-connections-sheet";
 import { CalendarTogetherButton } from "@/components/calendar-together-button";
+import { TogetherButton } from "@/components/together";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -24,13 +27,29 @@ import {
 import { calendarActivityHref, calendarDate } from "@/lib/calendar-activity";
 import { calendarDetails, calendarQueryKey, createCalendarEvent, rememberCalendarEvent, reportedCalendarStatus, useCalendarOutcomes } from "@/lib/calendar-records";
 import { guidedCalendarStatusLabels, type GuidedCalendarStatus } from "@shared/guided-calendar-outcome";
-import { calendarEventHref, calendarViewHref, readCalendarView } from "@/lib/calendar-view";
+import { calendarAgendaItemHref, calendarEventHref, calendarLocalDate, calendarViewHref, readCalendarView } from "@/lib/calendar-view";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useAuth } from "@/hooks/use-auth";
+import { deviceTimezone, useScheduleAgenda } from "@/hooks/use-life-projections";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { JourneyLink, useJourneyNavigation, useJourneyScroll } from "@/lib/journey-navigation";
+import { homeChatIntentHref } from "@/features/home/home-chat-intent";
 
-type ScheduledEvent = { event: CalendarEvent; start: Date | null; end: Date | null; outcome?: GuidedCalendarStatus };
+type TimelineRow = {
+  key: string;
+  title: string;
+  kind: "event" | "task" | "routine";
+  start: Date | null;
+  end: Date | null;
+  allDay?: boolean;
+  status?: string;
+  outcome?: GuidedCalendarStatus;
+  label?: string;
+  eventId?: string;
+  occurrence?: CycleAgendaItem;
+};
+
+const agendaDays = 30;
 
 const eventLabels: Record<string, string> = {
   workout: "Workout",
@@ -42,26 +61,54 @@ const eventLabels: Record<string, string> = {
   transition: "Transition",
 };
 
-function eventTime(row: ScheduledEvent) {
+function archivedEvent(event: CalendarEvent, outcome?: GuidedCalendarStatus): TimelineRow {
+  return {
+    key: "event:" + event.id,
+    eventId: event.id,
+    title: event.title,
+    kind: "event",
+    start: calendarDate(event.startTime), end: calendarDate(event.endTime),
+    allDay: calendarDetails(event.linkedMeta).isAllDay,
+    label: eventLabels[event.eventType ?? ""], outcome,
+    status: outcome ? guidedCalendarStatusLabels[outcome] : undefined,
+  };
+}
+
+function scheduledItem(item: CycleAgendaItem): TimelineRow {
+  return {
+    key: item.kind + ":" + item.id,
+    eventId: item.calendarSource?.eventId,
+    title: item.title,
+    kind: item.kind,
+    start: calendarDate(item.start), end: calendarDate(item.end),
+    allDay: item.allDay,
+    occurrence: item,
+    outcome: item.guidedStatus,
+    status: item.guidedStatus ? guidedCalendarStatusLabels[item.guidedStatus] : item.completed ? "Complete" : undefined,
+    label: item.external ? "Imported event" : item.kind === "task" ? "Task" : item.kind === "routine" ? "Routine" : eventLabels[item.eventType ?? ""],
+  };
+}
+
+function eventTime(row: TimelineRow) {
   if (!row.start) return "Date unavailable";
-  if (calendarDetails(row.event.linkedMeta).isAllDay) return "All day";
+  if (row.allDay) return "All day";
   const start = format(row.start, "h:mm a");
-  if (!row.end) return start;
+  if (!row.end || row.end.getTime() === row.start.getTime()) return start;
   return start + " – " + format(row.end, isSameDay(row.start, row.end) ? "h:mm a" : "MMM d, h:mm a");
 }
 
-function overlaps(row: ScheduledEvent, start: Date, end: Date) {
+function overlaps(row: TimelineRow, start: Date, end: Date) {
   return row.start !== null && row.start < end && (
     row.start >= start || (row.end !== null && row.end > start)
   );
 }
 
 function EventList({ rows, groupFrom, onOpen }: {
-  rows: ScheduledEvent[];
+  rows: TimelineRow[];
   groupFrom?: Date;
-  onOpen: (row: ScheduledEvent) => void;
+  onOpen: (row: TimelineRow) => void;
 }) {
-  const groups = new Map<string, ScheduledEvent[]>();
+  const groups = new Map<string, TimelineRow[]>();
   for (const row of rows) {
     const date = row.start && groupFrom && row.start < groupFrom ? groupFrom : row.start;
     const key = date ? format(date, "yyyy-MM-dd") : "undated";
@@ -79,22 +126,23 @@ function EventList({ rows, groupFrom, onOpen }: {
           </h3>
           <ul className="divide-y divide-border/50">
             {group.map(row => (
-              <li key={row.event.id} data-testid={"event-card-" + row.event.id}>
+              <li key={row.key} data-testid={row.eventId && !row.occurrence?.calendarSource?.occurrenceStart
+                ? "event-card-" + row.eventId : "calendar-row-" + row.key}>
                 <button
-                  id={"calendar-event-link-" + row.event.id}
+                  id={"calendar-item-link-" + row.key}
                   type="button"
-                  aria-label={"Open event: " + row.event.title}
+                  aria-label={"Open " + row.kind + ": " + row.title}
                   onClick={() => onOpen(row)}
                   className="flex w-full min-h-14 items-center gap-3 px-1 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
                   <span className="w-[4.4rem] shrink-0 text-xs text-muted-foreground tabular-nums">
                     {row.start && groupFrom && row.start < groupFrom ? "Continues"
-                      : row.start && !calendarDetails(row.event.linkedMeta).isAllDay ? format(row.start, "h:mm a") : eventTime(row)}
+                      : row.start && !row.allDay ? format(row.start, "h:mm a") : eventTime(row)}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5 border-s border-primary/35 ps-3 text-sm">
-                    <span className="break-words font-medium">{row.event.title}</span>
-                    {(row.outcome || eventLabels[row.event.eventType ?? ""]) && (
-                      <span className="text-xs text-muted-foreground">{row.outcome ? guidedCalendarStatusLabels[row.outcome] : eventLabels[row.event.eventType ?? ""]}</span>
+                    <span className="break-words font-medium">{row.title}</span>
+                    {(row.status || row.label) && (
+                      <span className="text-xs text-muted-foreground">{[row.label, row.status].filter(Boolean).join(" · ")}</span>
                     )}
                   </span>
                   <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -110,7 +158,7 @@ function EventList({ rows, groupFrom, onOpen }: {
 
 function DateGrid({ date, rows, week, onSelect }: {
   date: Date;
-  rows: ScheduledEvent[];
+  rows: TimelineRow[];
   week: boolean;
   onSelect: (day: Date) => void;
 }) {
@@ -130,7 +178,7 @@ function DateGrid({ date, rows, week, onSelect }: {
             key={key}
             type="button"
             data-testid={"day-" + key}
-            aria-label={format(day, "EEEE, MMMM d") + (count ? `, ${count} ${count === 1 ? "event" : "events"}` : "")}
+            aria-label={format(day, "EEEE, MMMM d") + (count ? `, ${count} ${count === 1 ? "item" : "items"}` : "")}
             aria-current={isToday(day) ? "date" : undefined}
             aria-pressed={selected}
             onClick={() => onSelect(day)}
@@ -158,10 +206,10 @@ function CalendarMessage({ title, description, children }: { title: string; desc
   );
 }
 
-function EventTasks({ eventId }: { eventId: string }) {
+function EventTasks({ eventId, owner }: { eventId: string; owner: string }) {
   const url = "/api/calendar/" + encodeURIComponent(eventId) + "/tasks";
   const tasks = useQuery<CalendarEventTask[]>({
-    queryKey: ["/api/calendar", eventId, "tasks"],
+    queryKey: ["/api/calendar", eventId, "tasks", owner],
     queryFn: async () => (await apiRequest("GET", url)).json(),
     retry: false,
   });
@@ -180,15 +228,40 @@ function EventTasks({ eventId }: { eventId: string }) {
   );
 }
 
+function ScheduledActivity({ row, heading, timezone, onTalk }: {
+  row: TimelineRow; heading: RefObject<HTMLHeadingElement>; timezone: string; onTalk: () => void;
+}) {
+  const scheduled = row.occurrence!;
+  const source = scheduledSourceForAgendaItem(scheduled, timezone);
+  const plan = source && !scheduled.completed && planSchema.safeParse({ ...agendaPlan(scheduled), scheduledSource: source });
+  return (
+    <article className="space-y-4 py-5">
+      <p className="text-sm text-primary">{row.label}</p>
+      <h2 ref={heading} tabIndex={-1} className="break-words text-2xl font-medium focus:outline-none">{row.title}</h2>
+      <p className="text-sm text-muted-foreground">{row.start && format(row.start, "EEEE, MMMM d") + " · "}{eventTime(row)}</p>
+      {row.status && <p role="status" className="text-sm text-primary">{row.status}</p>}
+      {scheduled.external ? <p className="text-sm text-muted-foreground">This event is managed by its source calendar.</p> : (
+        <div className="flex flex-wrap items-center gap-2 border-b border-border/60 pb-4">
+          {scheduled.taskId && <Button asChild className="min-h-11"><JourneyLink href={"/tasks?" + new URLSearchParams({ selected: scheduled.taskId })}>Open in Tasks</JourneyLink></Button>}
+          {plan && plan.success && <TogetherButton plan={plan.data} label="Do this with DW" />}
+          <Button variant="ghost" className="min-h-11" onClick={onTalk}>Talk to DW about this {row.kind}</Button>
+        </div>
+      )}
+      {scheduled.description && <div className="space-y-2"><h3 className="text-sm font-medium">Notes</h3><p className="whitespace-pre-wrap break-words text-sm">{scheduled.description}</p></div>}
+    </article>
+  );
+}
+
 export default function CalendarMonthPage() {
-  usePageMeta("Calendar", "View and manage your scheduled events.");
+  usePageMeta("Calendar", "See your scheduled events, tasks and routines together.");
   const journey = useJourneyNavigation();
   const search = useSearch();
   const queryParams = new URLSearchParams(search);
   const earlierOpen = queryParams.get("earlier") === "1";
   const today = new Date();
   const state = readCalendarView(search, today);
-  const { user } = useAuth();
+  const { user, hasKnownSession, sessionUnavailable, refetch: refetchSession } = useAuth();
+  const owner = user?.id;
   const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [composer, setComposer] = useState<{ date: Date; event?: CalendarEvent } | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -199,43 +272,79 @@ export default function CalendarMonthPage() {
   const eventHeading = useRef<HTMLHeadingElement>(null);
   const lastOpened = useRef<string | null>(null);
 
-  const events = useQuery<CalendarEvent[]>({ queryKey: calendarQueryKey, enabled: Boolean(user), retry: false });
-  const outcomes = useCalendarOutcomes(user?.id);
-  const rows = useMemo<ScheduledEvent[]>(() => (events.data ?? [])
-    .map(event => ({ event, start: calendarDate(event.startTime), end: calendarDate(event.endTime), outcome: reportedCalendarStatus(event, outcomes.data) }))
-    .sort((a, b) => (a.start?.getTime() ?? Infinity) - (b.start?.getTime() ?? Infinity) || a.event.id.localeCompare(b.event.id)), [events.data, outcomes.data]);
-  const selected = rows.find(row => row.event.id === state.eventId);
-  const isSignedOut = !user || (events.error instanceof Error && events.error.message.startsWith("401"));
+  const dayStart = startOfDay(state.date);
+  const firstDay = state.view === "week" ? startOfWeek(state.date) : dayStart;
+  const lastDay = addDays(firstDay, state.view === "week" ? 7 : 1);
+  const archive = !state.showingEvent && state.view === "events";
+  const ownedDetail = state.showingEvent && state.detailKind === "event";
+  const detailFromSchedule = state.showingEvent && (state.detailKind !== "event" || state.occurrenceStart !== null);
+  const rangeDate = detailFromSchedule ? calendarDate(state.occurrenceStart ?? "") ?? state.date
+    : state.view === "month" ? startOfMonth(state.date) : firstDay;
+  const days = state.showingEvent ? 1 : state.view === "agenda" ? agendaDays : state.view === "week" ? 7
+    : state.view === "month" ? differenceInCalendarDays(endOfMonth(state.date), rangeDate) + 1 : 1;
+  const agenda = useScheduleAgenda(!archive && (!state.showingEvent || detailFromSchedule) ? owner : undefined,
+    calendarLocalDate(rangeDate, detailFromSchedule ? state.occurrenceZone : undefined), days, detailFromSchedule ? state.occurrenceZone : undefined);
+  const events = useQuery<CalendarEvent[]>({
+    queryKey: calendarQueryKey, enabled: Boolean(owner && archive), retry: false, staleTime: 15_000,
+  });
+  const detail = useQuery<CalendarEvent>({
+    queryKey: ["/api/calendar", "detail", state.eventId, owner],
+    enabled: Boolean(owner && ownedDetail && state.eventId), retry: false, staleTime: 0,
+    queryFn: async () => (await apiRequest("GET", "/api/calendar/" + encodeURIComponent(state.eventId!))).json(),
+  });
+  const outcomes = useCalendarOutcomes(archive || (ownedDetail && !detailFromSchedule) ? owner : undefined);
+  const rows = useMemo<TimelineRow[]>(() => archive
+    ? (events.data ?? []).filter(event => event.userId === owner)
+      .map(event => archivedEvent(event, reportedCalendarStatus(event, outcomes.data)))
+      .sort((a, b) => (a.start?.getTime() ?? Infinity) - (b.start?.getTime() ?? Infinity) || a.key.localeCompare(b.key))
+    : (agenda.data?.items ?? []).map(scheduledItem), [agenda.data, archive, events.data, outcomes.data, owner]);
+  const fromSchedule = detailFromSchedule && rows.find(({ occurrence: item }) => item && (
+    ownedDetail
+      ? item.calendarSource?.eventId === state.eventId && item.calendarSource?.occurrenceStart === state.occurrenceStart
+      : item.id === state.eventId && item.start === state.occurrenceStart && (item.external ? "external" : item.kind) === state.detailKind
+  ));
+  const detailMissing = ownedDetail && !!state.eventId && detail.error instanceof Error && /^(403|404):/.test(detail.error.message);
+  const selectedEvent = !detailMissing && detail.data?.userId === owner ? detail.data : undefined;
+  const selected = ownedDetail ? (selectedEvent && (!detailFromSchedule || fromSchedule)
+    ? fromSchedule || archivedEvent(selectedEvent, reportedCalendarStatus(selectedEvent, outcomes.data)) : undefined)
+    : fromSchedule || undefined;
+  const wholeSeries = selectedEvent?.isRecurring && !!fromSchedule &&
+    fromSchedule.start?.getTime() !== calendarDate(selectedEvent.startTime)?.getTime();
+  const response = archive ? events : ownedDetail && !detailFromSchedule ? detail : agenda;
+  const error = response.error ?? (ownedDetail && !detailMissing ? detail.error : null);
+  const isSignedOut = hasKnownSession && !owner || (error instanceof Error && error.message.startsWith("401:"));
+  const loading = (!state.showingEvent || !!state.eventId) && !detailMissing &&
+    (response.isPending || (ownedDetail && detail.isPending));
+  const paused = response.fetchStatus === "paused" || (ownedDetail && detail.fetchStatus === "paused");
+  const retry = () => {
+    if (!ownedDetail || detailFromSchedule) void response.refetch();
+    if (ownedDetail && state.eventId) void detail.refetch();
+  };
   const returnPath = calendarViewHref(state.returnView, state.date);
-  const calendarPath = state.showingEvent && state.eventId
-    ? calendarEventHref(state.eventId, state.date, state.returnView)
-    : calendarViewHref(state.view, state.date);
-  const calendarReady = isSignedOut || Boolean(events.data) || events.isError;
+  const calendarPath = journey.address;
+  const calendarReady = isSignedOut || !loading;
   const scrollParams = new URLSearchParams(queryParams);
   scrollParams.delete("earlier");
   useJourneyScroll("calendar:" + (user?.id ?? "guest") + ":" + scrollParams.toString(), scroll, calendarReady);
 
-  const selectedId = selected?.event.id;
+  const selectedId = selected?.key;
   useEffect(() => {
     if (state.showingEvent && selectedId) eventHeading.current?.focus({ preventScroll: true });
     if (!state.showingEvent && lastOpened.current && calendarReady) {
-      document.getElementById("calendar-event-link-" + lastOpened.current)?.focus({ preventScroll: true });
+      document.getElementById("calendar-item-link-" + lastOpened.current)?.focus({ preventScroll: true });
       lastOpened.current = null;
     }
   }, [state.showingEvent, selectedId, calendarReady]);
 
-  const dayStart = startOfDay(state.date);
-  const firstDay = state.view === "week" ? startOfWeek(state.date) : dayStart;
-  const lastDay = addDays(firstDay, state.view === "week" ? 7 : 1);
   const visible = state.view === "events"
-    ? rows.filter(row => row.event.title.toLocaleLowerCase().includes(searchEvents.trim().toLocaleLowerCase()))
+    ? rows.filter(row => row.title.toLocaleLowerCase().includes(searchEvents.trim().toLocaleLowerCase()))
     : state.view === "agenda"
       ? rows.filter(row => row.start && (row.start >= dayStart || (row.end && row.end > dayStart)))
       : rows.filter(row => overlaps(row, firstDay, lastDay));
   const agendaToday = state.view === "agenda" && isToday(state.date);
   const earlier = agendaToday ? visible.filter(row => row.start && row.start < today && (row.end ?? row.start) <= today) : [];
-  const earlierIds = new Set(earlier.map(row => row.event.id));
-  const upcoming = agendaToday ? visible.filter(row => !earlierIds.has(row.event.id)) : visible;
+  const earlierIds = new Set(earlier.map(row => row.key));
+  const upcoming = agendaToday ? visible.filter(row => !earlierIds.has(row.key)) : visible;
   const periodLabel = state.view === "month"
     ? format(state.date, "MMMM yyyy")
     : state.view === "week"
@@ -249,9 +358,12 @@ export default function CalendarMonthPage() {
     journey.replace(calendarViewHref(state.view, next));
   }
 
-  function openEvent(row: ScheduledEvent) {
-    lastOpened.current = row.event.id;
-    journey.open(calendarEventHref(row.event.id, state.date, state.view));
+  function openEvent(row: TimelineRow) {
+    const href = row.occurrence ? calendarAgendaItemHref(row.occurrence, state.view, state.date)
+      : row.eventId ? calendarEventHref(row.eventId, state.date, state.view) : undefined;
+    if (!href) return;
+    lastOpened.current = row.key;
+    journey.open(href);
   }
 
   function changeSearch(value: string) {
@@ -263,20 +375,19 @@ export default function CalendarMonthPage() {
   const addEvent = () => setComposer({ date: selected?.start ?? state.date });
   const showPeriod = state.view === "day" || state.view === "week" || state.view === "month";
   const showGrid = state.view === "month" || state.view === "week";
-  const owner = user?.id;
-  const location = selected ? calendarDetails(selected.event.linkedMeta).location : null;
-  const dimension = selected?.event.dimensionTags?.[0];
+  const location = selectedEvent ? calendarDetails(selectedEvent.linkedMeta).location : null;
+  const dimension = selectedEvent?.dimensionTags?.[0];
   const fromPath = journey.origin?.split(/[?#]/, 1)[0];
   const backLabel = fromPath === "/command-center" ? "Back to Home" : fromPath === "/day/start" ? "Back to Today"
     : fromPath === "/my-life" ? "Back to My Life" : "Back to Calendar";
 
   async function deleteEvent() {
-    if (!selected || deleting) return;
+    if (!selectedEvent || wholeSeries || deleting) return;
     setDeleting(true);
     setDeleteError(false);
     try {
-      await apiRequest("DELETE", "/api/calendar/" + encodeURIComponent(selected.event.id));
-      queryClient.setQueryData<CalendarEvent[]>(calendarQueryKey, current => current?.filter(event => event.id !== selected.event.id));
+      await apiRequest("DELETE", "/api/calendar/" + encodeURIComponent(selectedEvent.id));
+      queryClient.setQueryData<CalendarEvent[]>(calendarQueryKey, current => current?.filter(event => event.id !== selectedEvent.id));
       void queryClient.invalidateQueries({ queryKey: calendarQueryKey });
       setDeleteOpen(false);
       journey.back(returnPath);
@@ -297,7 +408,7 @@ export default function CalendarMonthPage() {
         replaceBack
         backLabel={backLabel}
         showSearch={isSignedOut && !state.showingEvent}
-        rightContent={!isSignedOut && !state.showingEvent && (
+        rightContent={owner && !isSignedOut && !state.showingEvent && (
           <div className="flex items-center gap-1">
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
@@ -317,59 +428,70 @@ export default function CalendarMonthPage() {
         )}
       />
       {!state.showingEvent && <CalendarViewNav active={state.view} panelId="calendar-panel" onChange={view => journey.replace(calendarViewHref(view, state.date))} />}
-      <div ref={scroll} id="calendar-panel" role={state.showingEvent ? "region" : "tabpanel"} aria-label={state.showingEvent ? "Event details" : undefined} aria-labelledby={state.showingEvent ? undefined : "calendar-tab-" + state.view} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px] pb-5">
+      <div ref={scroll} id="calendar-panel" role={state.showingEvent ? "region" : "tabpanel"} aria-label={state.showingEvent ? (ownedDetail ? "Event details" : "Activity details") : undefined} aria-labelledby={state.showingEvent ? undefined : "calendar-tab-" + state.view} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px] pb-5">
         <div className="mx-auto w-full max-w-2xl">
           {isSignedOut ? (
-            <CalendarMessage title="Sign in to see your calendar" description="Use your account to see saved events or add a new one.">
+            <CalendarMessage title="Sign in to see your calendar" description="Sign in to view your saved schedule or add an event.">
               <Button asChild className="min-h-11"><Link replace href={"/login?" + new URLSearchParams({ returnTo: calendarPath })}>Sign in to Calendar</Link></Button>
             </CalendarMessage>
-          ) : events.isPending ? (
+          ) : !hasKnownSession && sessionUnavailable ? (
+            <CalendarMessage title="Can’t verify your session" description="Reconnect to open the requested calendar view.">
+              <Button variant="outline" className="min-h-11" onClick={() => void refetchSession()}>Retry</Button>
+            </CalendarMessage>
+          ) : !hasKnownSession || loading ? (
             <p role="status" className="py-6 text-center text-sm text-muted-foreground">
-              {events.fetchStatus === "paused" ? "Reconnect to load your calendar." : "Loading Calendar…"}
+              {paused ? "Reconnect to load your calendar." : "Loading Calendar…"}
             </p>
-          ) : events.isError && !events.data ? (
-            <CalendarMessage title="Calendar couldn’t load" description="Check your connection and try again.">
-              <Button variant="outline" className="min-h-11" onClick={() => void events.refetch()}>Retry</Button>
+          ) : !detailMissing && error && (!response.data || (state.showingEvent && !selected)) ? (
+            <CalendarMessage title={state.showingEvent ? "Couldn’t confirm this activity" : "Calendar couldn’t load"} description="Check your connection and try again.">
+              <Button variant="outline" className="min-h-11" onClick={retry}>Retry</Button>
             </CalendarMessage>
           ) : (
             <>
-              {events.isError && <p role="alert" className="py-2 text-sm text-muted-foreground">Showing saved events. <button type="button" className="underline" onClick={() => void events.refetch()}>Retry refresh</button></p>}
+              {error && !detailMissing && <p role="alert" className="py-2 text-sm text-muted-foreground">Showing the last loaded schedule. <button type="button" className="underline" onClick={retry}>Retry refresh</button></p>}
               {state.showingEvent ? (
-                selected ? (
-                  <article data-testid={"event-card-" + selected.event.id} className="space-y-4 py-5">
+                selected && selectedEvent && ownedDetail && owner ? (
+                  <article data-testid={"event-card-" + selectedEvent.id} className="space-y-4 py-5">
                     <div className="space-y-2">
-                      {eventLabels[selected.event.eventType ?? ""] && <p className="text-sm text-primary">{eventLabels[selected.event.eventType ?? ""]}</p>}
-                      <h2 ref={eventHeading} tabIndex={-1} className="break-words text-2xl font-medium focus:outline-none">{selected.event.title}</h2>
+                      {eventLabels[selectedEvent.eventType ?? ""] && <p className="text-sm text-primary">{eventLabels[selectedEvent.eventType ?? ""]}</p>}
+                      <h2 ref={eventHeading} tabIndex={-1} className="break-words text-2xl font-medium focus:outline-none">{selected.title}</h2>
                       <p className="text-sm text-muted-foreground">{selected.start && format(selected.start, "EEEE, MMMM d") + " · "}{eventTime(selected)}</p>
-                      {selected.outcome && <p role="status" className="text-sm text-primary">{guidedCalendarStatusLabels[selected.outcome]}</p>}
+                      {selected.status && <p role="status" className="text-sm text-primary">{selected.status}</p>}
                       {dimension && <p className="text-xs capitalize text-muted-foreground">{dimension}</p>}
                     </div>
                     {location && <p className="text-sm text-muted-foreground">{location}</p>}
                     <div className="flex flex-wrap items-center gap-2 border-b border-border/60 pb-4">
                       {selected.outcome === "completed"
                         ? <Button variant="outline" asChild className="min-h-11"><JourneyLink href="/my-life?view=review">Open Weekly Review</JourneyLink></Button>
-                        : <CalendarTogetherButton event={selected.event} />}
+                        : <CalendarTogetherButton event={selectedEvent} calendarSource={selected.occurrence?.calendarSource} />}
                       <Button variant="outline" asChild className="min-h-11">
-                        <JourneyLink href={"/talk?" + new URLSearchParams({ calendarEvent: selected.event.id })}>Talk to DW about this event</JourneyLink>
+                        <JourneyLink href={"/talk?" + new URLSearchParams({ calendarEvent: selectedEvent.id,
+                          ...(selected.occurrence?.calendarSource?.occurrenceStart ? { calendarOccurrence: selected.occurrence.calendarSource.occurrenceStart } : {}),
+                          ...(selected.occurrence?.calendarSource?.timezone ? { calendarZone: selected.occurrence.calendarSource.timezone } : {}),
+                        })}>Talk to DW about this event</JourneyLink>
                       </Button>
-                      {calendarActivityHref(selected.event) && <Button variant="ghost" asChild className="min-h-11"><JourneyLink href={calendarActivityHref(selected.event)!}>Open related plan</JourneyLink></Button>}
+                      {selectedEvent.linkedType === "task" && selectedEvent.linkedId && <Button variant="ghost" asChild className="min-h-11"><JourneyLink href={"/tasks?" + new URLSearchParams({ selected: selectedEvent.linkedId })}>Open linked task</JourneyLink></Button>}
+                      {calendarActivityHref(selectedEvent) && <Button variant="ghost" asChild className="min-h-11"><JourneyLink href={calendarActivityHref(selectedEvent)!}>Open related plan</JourneyLink></Button>}
                     </div>
-                    {selected.event.description && <div className="space-y-2"><h3 className="text-sm font-medium">Notes</h3><p className="whitespace-pre-wrap break-words text-sm">{selected.event.description}</p></div>}
-                    <EventTasks eventId={selected.event.id} />
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button variant="ghost" className="min-h-11 px-0" onClick={() => setComposer({ date: selected.start ?? state.date, event: selected.event })}>Edit event</Button>
+                    {selectedEvent.description && <div className="space-y-2"><h3 className="text-sm font-medium">Notes</h3><p className="whitespace-pre-wrap break-words text-sm">{selectedEvent.description}</p></div>}
+                    <EventTasks eventId={selectedEvent.id} owner={owner} />
+                    {wholeSeries ? (
+                      <JourneyLink className="inline-flex min-h-11 items-center text-sm text-primary" href={calendarEventHref(selectedEvent.id, state.date, state.returnView)}>Open series settings</JourneyLink>
+                    ) : <div className="flex flex-wrap items-center gap-2">
+                      <Button variant="ghost" className="min-h-11 px-0" onClick={() => setComposer({ date: selected.start ?? state.date, event: selectedEvent })}>{selectedEvent.isRecurring ? "Edit series" : "Edit event"}</Button>
                       <DropdownMenu modal={false}>
                         <DropdownMenuTrigger asChild><Button variant="ghost" className="size-11" aria-label="Event actions"><Ellipsis className="size-5" aria-hidden="true" /></Button></DropdownMenuTrigger>
-                        <DropdownMenuContent><DropdownMenuItem className="min-h-11 text-destructive" onSelect={() => { setDeleteError(false); setDeleteOpen(true); }}>Delete event</DropdownMenuItem></DropdownMenuContent>
+                        <DropdownMenuContent><DropdownMenuItem className="min-h-11 text-destructive" onSelect={() => { setDeleteError(false); setDeleteOpen(true); }}>{selectedEvent.isRecurring ? "Delete series" : "Delete event"}</DropdownMenuItem></DropdownMenuContent>
                       </DropdownMenu>
-                    </div>
+                    </div>}
                   </article>
-                ) : events.isError ? (
-                  <CalendarMessage title="Couldn’t confirm this event" description="Check your connection and try again.">
-                    <Button className="min-h-11" variant="outline" onClick={() => void events.refetch()}>Retry</Button>
-                  </CalendarMessage>
-                ) : (
+                ) : selected && !ownedDetail ? (
+                  <ScheduledActivity row={selected} heading={eventHeading} timezone={agenda.data?.timezone ?? deviceTimezone()}
+                    onTalk={() => journey.open(homeChatIntentHref(owner, `Help me with my scheduled ${selected.kind}: ${selected.title}`))} />
+                ) : ownedDetail ? (
                   <CalendarMessage title="Event unavailable" description="Open an event from your calendar to see its details." />
+                ) : (
+                  <CalendarMessage title="Activity unavailable" description="Return to the timeline to see what’s scheduled." />
                 )
               ) : (
                 <>
@@ -391,6 +513,7 @@ export default function CalendarMonthPage() {
                   </div>}
                   {showGrid && <DateGrid date={state.date} rows={rows} week={state.view === "week"} onSelect={day => journey.replace(calendarViewHref(state.view === "week" ? "day" : "month", day))} />}
                   {state.view === "agenda" && !isToday(state.date) && <div className="flex items-center justify-between border-b border-border/60 py-1">
+                    <Button variant="ghost" className="min-h-11 text-xs" onClick={() => journey.replace(calendarViewHref("agenda", addDays(dayStart, -agendaDays)))}>Previous {agendaDays} days</Button>
                     <span className="text-xs text-muted-foreground">From {format(state.date, "MMM d")}</span>
                     <Button variant="ghost" className="min-h-11 text-xs" onClick={() => journey.replace(calendarViewHref("agenda", today))}>Today</Button>
                   </div>}
@@ -398,10 +521,10 @@ export default function CalendarMonthPage() {
                   <div className="pt-3">
                     {upcoming.length > 0 ? (
                       <EventList rows={upcoming} groupFrom={state.view === "events" ? undefined : firstDay} onOpen={openEvent} />
-                    ) : events.isError ? null : (
+                    ) : error ? null : (
                       <CalendarMessage
                         title={state.view === "events" && searchEvents ? "No matching events" : earlier.length ? "Nothing else scheduled" : "No events scheduled"}
-                        description={state.view === "events" && searchEvents ? "Try a different search." : "Add an event when you’re ready."}
+                        description={state.view === "events" && searchEvents ? "Try a different search." : archive ? "Add an event when you’re ready." : "Your timed events, tasks and routines will appear here."}
                       >
                         {!(state.view === "events" && searchEvents) && <Button variant="outline" className="min-h-11" onClick={addEvent}>Add an event</Button>}
                       </CalendarMessage>
@@ -421,6 +544,8 @@ export default function CalendarMonthPage() {
                         <EventList rows={earlier} groupFrom={dayStart} onOpen={openEvent} />
                       </details>
                     )}
+                    {!archive && !!agenda.data?.uncertain.length && <p role="status" className="py-2 text-xs text-muted-foreground">Some schedule data could not be confirmed for this period.</p>}
+                    {state.view === "agenda" && <Button variant="ghost" className="mt-3 min-h-11" onClick={() => journey.replace(calendarViewHref("agenda", addDays(dayStart, agendaDays)))}>Next {agendaDays} days</Button>}
                   </div>
                 </>
               )}
@@ -448,16 +573,16 @@ export default function CalendarMonthPage() {
           }}
         />
       )}
-      <AlertDialog open={deleteOpen && Boolean(selected) && !isSignedOut} onOpenChange={open => { if (!deleting) setDeleteOpen(open); }}>
+      <AlertDialog open={deleteOpen && Boolean(selectedEvent && selected) && !isSignedOut} onOpenChange={open => { if (!deleting) setDeleteOpen(open); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this event?</AlertDialogTitle>
-            <AlertDialogDescription>{selected?.event.title} will be removed from your calendar.</AlertDialogDescription>
+            <AlertDialogTitle>{selectedEvent?.isRecurring ? "Delete this series?" : "Delete this event?"}</AlertDialogTitle>
+            <AlertDialogDescription>{selectedEvent?.isRecurring ? "All occurrences of " : ""}{selectedEvent?.title} will be removed from your calendar.</AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && <p className="text-sm text-destructive" role="alert">Calendar couldn’t confirm the deletion. Try again.</p>}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
-            <Button variant="destructive" disabled={deleting} onClick={() => void deleteEvent()}>{deleting ? "Deleting…" : "Delete event"}</Button>
+            <Button variant="destructive" disabled={deleting} onClick={() => void deleteEvent()}>{deleting ? "Deleting…" : selectedEvent?.isRecurring ? "Delete series" : "Delete event"}</Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

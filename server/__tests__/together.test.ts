@@ -10,6 +10,7 @@ import {
   planSchema,
   sessionSchema,
   agendaPlan,
+  scheduledAgendaPlan,
   feedback,
   reportGuidedCalendar,
   isSameGuidedActivity,
@@ -51,6 +52,37 @@ it("preserves movement order and keeps user-specific notes separate from generic
   expect(w.steps.map((s) => s.seconds)).toEqual([0, 0, 45, 0]);
   expect(planSchema.safeParse({ ...w, steps: [] }).success).toBe(false);
   expect(sessionSchema.safeParse({ ...begin(w), index: 4 }).success).toBe(false);
+});
+
+it("guides only saved instructions and displays demonstration and reference links separately", () => {
+  const source = guidedCalendarSource({ id: "owned-workout", startTime: "2026-12-30T17:00:00Z" })!;
+  const guide = scheduledAgendaPlan({
+    title: "Fictional movement",
+    calendarSource: source,
+    description: [
+      "Fictional movement",
+      "- Wall push-up · 2 sets of 6 reps",
+      video("wall"),
+      "Go for an easy [indoor walk](https://example.test/walk).",
+      "Resources: [Warm-up reference](https://example.test/warm-up)",
+      video("wall"),
+    ].join("\n"),
+  }, "workout");
+  expect(planSchema.parse(guide)).toEqual({
+    kind: "workout",
+    title: "Fictional movement",
+    calendarSource: source,
+    steps: [
+      { text: "Wall push-up · 2 sets of 6 reps", seconds: 0, move: "wall" },
+      { text: "Go for an easy indoor walk.", seconds: 0 },
+    ],
+    resources: [
+      { href: video("wall"), label: "Wall push-up demonstration" },
+      { href: "https://example.test/walk", label: "indoor walk" },
+      { href: "https://example.test/warm-up", label: "Warm-up reference" },
+    ],
+  });
+  expect(scheduledAgendaPlan({ title: "Resources only", description: video("walk"), calendarSource: source }, "workout")).toBeNull();
 });
 
 it("uses a stable one-off calendar source across moves and an exact anchor for recurring events", () => {
@@ -97,4 +129,25 @@ it("resumes the saved steps for a moved or renamed event instead of proposing a 
   expect(isSameGuidedActivity(saved, { ...reopened, calendarSource: { ...calendarSource, eventId: "different" } })).toBe(false);
   const generic = starter("ready");
   expect(isSameGuidedActivity(generic, { steps: generic.steps, title: generic.title, kind: generic.kind })).toBe(true);
+});
+
+it("resumes a task by its saved ID and distinguishes two occurrences of the same routine", () => {
+  const task = { ...starter("study"), scheduledSource: { kind: "task" as const, id: "task-1" } };
+  expect(isSameGuidedActivity(task, { ...task, title: "Updated title" })).toBe(true);
+  expect(isSameGuidedActivity(task, { ...task, scheduledSource: { kind: "task", id: "task-2" } })).toBe(false);
+  expect(isSameGuidedActivity(task, starter("study"))).toBe(false);
+
+  const routine = {
+    ...starter("ready"),
+    scheduledSource: {
+      kind: "routine" as const, id: "routine-1", occurrenceStart: "2026-12-30T01:00:00.000Z", timezone: "America/Los_Angeles",
+    },
+  };
+  expect(planSchema.safeParse(routine).success).toBe(true);
+  expect(planSchema.safeParse({ ...routine, scheduledSource: { ...routine.scheduledSource, timezone: "fictional" } }).success).toBe(false);
+  expect(planSchema.safeParse({ ...routine, calendarSource: { eventId: "owner-event", occurrenceStart: null } }).success).toBe(false);
+  expect(isSameGuidedActivity(routine, { ...routine })).toBe(true);
+  expect(isSameGuidedActivity(routine, {
+    ...routine, scheduledSource: { ...routine.scheduledSource, occurrenceStart: "2026-12-31T01:00:00.000Z" },
+  })).toBe(false);
 });

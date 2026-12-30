@@ -362,7 +362,7 @@ try{
  const composer=p.getByRole("dialog",{name:"Add event"});
  await composer.getByLabel("Title",{exact:true}).fill(calendarTitle);
  await composer.getByLabel("Activity type").selectOption("workout");
- await composer.getByLabel("Notes and steps for DW").fill("Supported mini squat · 1 × 6\nhttps://www.youtube.com/watch?v=Ubh9yjgBR8s");
+ await composer.getByLabel("Notes and steps for DW").fill("Clear a little space beside the chair.\nPause and check that your support is stable.\nSupported mini squat · 1 × 6\nhttps://www.youtube.com/watch?v=Ubh9yjgBR8s");
  await composer.getByRole("button",{name:"Save event",exact:true}).click();
  await composer.waitFor({state:"hidden"});
  const created=(await api(p,"/api/calendar")).filter(record=>record.title===calendarTitle);
@@ -371,17 +371,29 @@ try{
  assert.ok(event?.id,"Calendar Plus must persist an owned record");
  assert.equal(event.eventType,"workout");
  const eventCard=p.getByTestId("event-card-"+event.id);
- const openEvent=()=>eventCard.getByRole("button",{name:"Open event: "+calendarTitle,exact:true}).tap();
+ const revealEvent=async()=>{
+   const earlier=p.locator("summary").filter({hasText:/Earlier today \(\d+\)/});
+   const visibleCard=eventCard.and(p.locator(":visible"));
+   await visible(visibleCard.or(earlier).first());
+   if(!await eventCard.isVisible())await earlier.tap();
+   await visible(eventCard);
+ };
+ const openEvent=async()=>{
+   await revealEvent();
+   await eventCard.getByRole("button",{name:"Open event: "+calendarTitle,exact:true}).tap();
+ };
  await calendarRoute(p,"event",event.id);
  await visible(eventCard.getByRole("heading",{name:calendarTitle,exact:true}));
  await p.getByRole("button",{name:"Back to Calendar",exact:true}).tap();
  await calendarRoute(p,"agenda");
- await visible(eventCard);
+ phase="4b Calendar Agenda return and earlier items";
+ await revealEvent();
  await calendarScreenshot(p,"DWAI_Calendar_Agenda");
  for(const view of ["day","week","month","events"]){
+   phase="4b Calendar "+view+" view";
    await calendarView(p,view).tap();
    await calendarRoute(p,view);
-   await visible(eventCard);
+   await revealEvent();
    await calendarScreenshot(p,"DWAI_Calendar_"+view[0].toUpperCase()+view.slice(1));
  }
  await openEvent();
@@ -390,6 +402,7 @@ try{
  await calendarRoute(p,"events");
  await calendarView(p,"agenda").tap();
  await calendarRoute(p,"agenda");
+ phase="4b exact Calendar event and guided outcome";
  await openEvent();
  await calendarRoute(p,"event",event.id);
  await calendarScreenshot(p,"DWAI_Calendar_Event");
@@ -405,8 +418,15 @@ try{
  });
  console.log("PASS 4b event context: the exact Calendar title prepared a DW draft without sending, and Back opened the same event");
  await eventCard.getByRole("button",{name:"Do this with DW"}).tap();
- await dialog.getByRole("button",{name:"Prepare requested activity"}).click();
- await dialog.getByRole("button",{name:"Replace saved session and start"}).click();
+ const scheduledPreview=dialog.getByTestId("scheduled-guided-preview");
+ await visible(scheduledPreview.getByRole("heading",{name:calendarTitle,exact:true}));
+ await calendarScreenshot(p,"DWAI_Calendar_Scheduled_Workout_Preview");
+ const beforeReplacement=await api(p,"/api/life-os/together");
+ await scheduledPreview.getByRole("button",{name:"Start this activity",exact:true}).tap();
+ const confirmReplacement=scheduledPreview.getByRole("button",{name:"Replace saved session and start",exact:true});
+ await visible(confirmReplacement);
+ assert.deepEqual(await api(p,"/api/life-os/together"),beforeReplacement,"The preview or unconfirmed replacement changed the saved session");
+ await confirmReplacement.tap();
  await dialog.getByRole("button",{name:"Done with this step"}).click();
  await visible(dialog.getByText(/Step 2 of /));
  await dialog.getByRole("button",{name:"Continue later",exact:true}).click();
@@ -436,6 +456,8 @@ try{
    const next=dialog.getByRole("button",{name:"Done with this step"});
    await next.click();
    await visible(dialog.getByText(/Step 3 of /));
+   const commands=dialog.getByText("Commands and help",{exact:true});
+   if(await commands.isVisible() && !await dialog.getByRole("button",{name:"Open camera mirror"}).isVisible())await commands.tap();
    await dialog.getByRole("button",{name:"Open camera mirror"}).click();
    await dialog.getByRole("button",{name:"Use camera coach for this move"}).click();
    await visible(dialog.getByText("Step back or turn sideways so the camera can see the joints."));
@@ -492,6 +514,70 @@ try{
  await p.getByRole("button",{name:"Back to calendar",exact:true}).tap();
  await calendarRoute(p,"month");
  console.log("PASS 4d: invalid CSV did not invent a date, valid preview saved the real typed event, and one Back returned tools to Month");
+
+ phase="4d.1 mixed Calendar timeline and exact detail";
+ const monthUrl=p.url();
+ const sample=await p.evaluate(()=>{
+   const date=new Date();
+   date.setDate(date.getDate()+2);
+   const localDate=[date.getFullYear(),date.getMonth()+1,date.getDate()].map(value=>String(value).padStart(2,"0")).join("-");
+   const interval=(hour,startMinute,endMinute)=>{
+     const start=new Date(date),end=new Date(date);
+     start.setHours(hour,startMinute,0,0);
+     end.setHours(hour,endMinute,0,0);
+     return {startTime:start.toISOString(),endTime:end.toISOString()};
+   };
+   const allDayStart=new Date(date),allDayEnd=new Date(date);
+   allDayStart.setHours(0,0,0,0);
+   allDayEnd.setHours(23,59,0,0);
+   return {date:localDate,dayOfWeek:date.getDay(),allDay:{startTime:allDayStart.toISOString(),endTime:allDayEnd.toISOString()},
+     event:interval(9,0,35),task:interval(10,0,25),startOnly:interval(10,45,45).startTime,linked:interval(12,0,30)};
+ });
+ const allDayTitle="Synthetic mixed all-day event";
+ const timedTitle="Synthetic mixed appointment";
+ const taskTitle="Synthetic mixed task";
+ const startOnlyTitle="Synthetic mixed start-only task";
+ const routineTitle="Synthetic mixed routine";
+ const linkedTitle="Synthetic mixed linked work";
+ await api(p,"/api/calendar","POST",{title:allDayTitle,eventType:"event",...sample.allDay,linkedMeta:{isAllDay:true}});
+ await api(p,"/api/calendar","POST",{title:timedTitle,eventType:"event",...sample.event});
+ const mixedTask=await api(p,"/api/tasks","POST",{title:taskTitle,scheduledStart:sample.task.startTime,scheduledEnd:sample.task.endTime});
+ await api(p,"/api/tasks","POST",{title:startOnlyTitle,scheduledStart:sample.startOnly});
+ const mixedRoutine=await api(p,"/api/schedule","POST",{title:routineTitle,dayOfWeek:sample.dayOfWeek,startTime:"11:00",endTime:"11:20"});
+ const linkedTask=await api(p,"/api/tasks","POST",{title:linkedTitle,scheduledStart:sample.linked.startTime,scheduledEnd:sample.linked.endTime});
+ const linkedCalendar=await api(p,"/api/calendar","POST",{title:linkedTitle,eventType:"task",...sample.linked,linkedType:"task",linkedId:linkedTask.id,linkedRoute:"/my-plan"});
+ const dayHref="/calendar?"+new URLSearchParams({view:"day",date:sample.date});
+ await p.goto(origin.origin+dayHref);
+ await calendarRoute(p,"day");
+ const orderedLabels=["Open event: "+allDayTitle,"Open event: "+timedTitle,"Open task: "+taskTitle,"Open task: "+startOnlyTitle,"Open routine: "+routineTitle,"Open event: "+linkedTitle];
+ const rows=p.getByRole("tabpanel").getByRole("button",{name:/^Open (event|task|routine): Synthetic mixed /});
+ await visible(p.getByRole("button",{name:orderedLabels.at(-1),exact:true}));
+ assert.deepEqual(await rows.evaluateAll(nodes=>nodes.map(node=>node.getAttribute("aria-label"))),orderedLabels);
+ await visible(p.getByRole("button",{name:orderedLabels[0],exact:true}).getByText("All day",{exact:true}));
+ await visible(p.getByRole("button",{name:"Open task: "+startOnlyTitle,exact:true}).getByText("10:45 AM",{exact:true}));
+ await calendarScreenshot(p,"DWAI_Calendar_Mixed_Day");
+ for(const [kind,title,recordId] of [["task",taskTitle,mixedTask.id],["routine",routineTitle,mixedRoutine.id],["event",linkedTitle,linkedCalendar.id]]){
+   const label="Open "+kind+": "+title;
+   await p.getByRole("button",{name:label,exact:true}).tap();
+   await p.waitForURL(url=>url.pathname==="/calendar" && url.searchParams.get("selected")?.includes(recordId));
+   await visible(p.getByRole("heading",{name:title,exact:true}));
+   if(kind!=="event"){
+     const exactDetail=p.url();
+     await p.getByRole("region",{name:"Activity details",exact:true}).getByRole("button",{name:"Do this with DW",exact:true}).tap();
+     await visible(scheduledPreview.getByRole("heading",{name:title,exact:true}));
+     await visible(scheduledPreview.getByRole("button",{name:"Start this activity",exact:true}));
+     await calendarScreenshot(p,"DWAI_Calendar_"+kind+"_Preview");
+     await p.keyboard.press("Escape");
+     await dialog.waitFor({state:"hidden"});
+     assert.equal(p.url(),exactDetail,"Closing a scheduled preview left its exact Calendar detail");
+   }
+   await p.getByRole("button",{name:"Back to Calendar",exact:true}).tap();
+   await p.waitForURL(url=>url.pathname==="/calendar" && url.searchParams.get("view")==="day" && url.searchParams.get("date")===sample.date);
+   await p.waitForFunction(expected=>document.activeElement?.getAttribute("aria-label")===expected,label);
+ }
+ await p.goto(monthUrl);
+ await calendarRoute(p,"month");
+ console.log("PASS 4d.1: all-day events, timed events, tasks and routines share one day timeline; linked work appears once and exact Back restores focus");
 
  phase="4e cross-app touch navigation, context and safe areas";
  const device=await phone.newCDPSession(p);

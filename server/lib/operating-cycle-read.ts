@@ -1,9 +1,10 @@
 import { serverCalendarInfo } from "./life-calendar-sync";
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { readLifeOs } from "./life-os-store";
 import { externalEvents } from "@shared/life-os";
 import { db } from "../db";
-import type { CycleInput } from "@shared/operating-cycle";
+import { agendaFor, applyAgendaGuidedReports, type CycleInput } from "@shared/operating-cycle";
+import { guidedCalendarKey } from "@shared/guided-calendar-outcome";
 import {
   calendarEvents,
   dwFollowups,
@@ -23,6 +24,37 @@ import {
 } from "@shared/schema";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function readAgendaSources(tx: Tx, userId: string, now: number) {
+  const [userTasks, events, blocks, personal] = await Promise.all([
+    tx.select().from(tasks).where(eq(tasks.userId, userId)),
+    tx.select().from(calendarEvents).where(eq(calendarEvents.userId, userId)),
+    tx.select().from(scheduleBlocks).where(eq(scheduleBlocks.userId, userId)),
+    readLifeOs(userId, tx),
+  ]);
+  return {
+    tasks: userTasks,
+    events: [...events, ...externalEvents(personal, events, userTasks)],
+    externalCalendar: serverCalendarInfo(personal, now),
+    blocks,
+  };
+}
+
+/** Reported time can differ from the activity date. Read outcomes for these
+ * exact owned occurrences even when the selected week is historical. */
+export async function readCalendarAgenda(tx: Tx, userId: string, start: number, end: number, zone: string) {
+  const input = await readAgendaSources(tx, userId, Date.now());
+  const agenda = agendaFor(input, start, end, zone);
+  const keys = agenda.items.flatMap(item => item.calendarSource ? [guidedCalendarKey(item.calendarSource)] : []);
+  if (!keys.length) return { ...agenda, calendar: input.externalCalendar ?? null };
+  const reports = await tx.select({
+    occurrenceKey: guidedCalendarReports.occurrenceKey, status: guidedCalendarReports.status,
+  }).from(guidedCalendarReports).where(and(
+    eq(guidedCalendarReports.userId, userId), inArray(guidedCalendarReports.occurrenceKey, keys),
+  ));
+  return { ...agenda, items: applyAgendaGuidedReports(agenda.items, reports), calendar: input.externalCalendar ?? null };
+}
+
 export async function readCycle(tx: Tx, userId: string, now = Date.now()): Promise<CycleInput> {
   // Every source is scoped to the authenticated user, including logs via habit ownership.
   const [profile] = await tx
@@ -37,9 +69,7 @@ export async function readCycle(tx: Tx, userId: string, now = Date.now()): Promi
     lifeProjects,
     insights,
     followups,
-    userTasks,
-    events,
-    blocks,
+    agendaSources,
     userHabits,
     logs,
     milestones,
@@ -61,9 +91,7 @@ export async function readCycle(tx: Tx, userId: string, now = Date.now()): Promi
       .from(dwFollowups)
       .where(eq(dwFollowups.userId, userId))
       .orderBy(desc(dwFollowups.createdAt)),
-    tx.select().from(tasks).where(eq(tasks.userId, userId)),
-    tx.select().from(calendarEvents).where(eq(calendarEvents.userId, userId)),
-    tx.select().from(scheduleBlocks).where(eq(scheduleBlocks.userId, userId)),
+    readAgendaSources(tx, userId, now),
     tx.select().from(habits).where(eq(habits.userId, userId)),
     tx
       .select({ habitId: habitLogs.habitId, completedAt: habitLogs.completedAt })
@@ -93,8 +121,8 @@ export async function readCycle(tx: Tx, userId: string, now = Date.now()): Promi
       gte(guidedCalendarReports.reportedAt, new Date(now - 8 * 86400000)),
     )),
   ]);
-  const personal=await readLifeOs(userId,tx);
   return {
+    ...agendaSources,
     profile,
     pillars,
     goals: userGoals,
@@ -105,10 +133,6 @@ export async function readCycle(tx: Tx, userId: string, now = Date.now()): Promi
     lifeProjects,
     insights,
     followups,
-    tasks: userTasks,
-    events:[...events,...externalEvents(personal,events,userTasks)],
-    externalCalendar:serverCalendarInfo(personal,now),
-    blocks,
     habits: userHabits,
     habitLogs: logs,
   };

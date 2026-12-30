@@ -1,4 +1,4 @@
-import { guidedCalendarKey, type GuidedCalendarReport } from "./guided-calendar-outcome";
+import { guidedCalendarKey, guidedCalendarSource, readGuidedCalendarKey, type GuidedCalendarReport, type GuidedCalendarSource, type GuidedCalendarStatus } from "./guided-calendar-outcome";
 /** DW's zero-provider operating cycle: project the existing life system into a
  * reviewable agenda and next-action proposals, without inventing user facts.
  * The server revalidates every scheduled action against current persisted data.
@@ -33,6 +33,7 @@ export type CycleEvent = {
   title: string;
   startTime: string;
   endTime: string;
+  eventType?: string | null;
   isRecurring?: boolean | null;
   recurrenceRule?: string | null;
   recurrenceEndDate?: string | null;
@@ -59,7 +60,13 @@ export type CycleAgendaItem = {
   external?: boolean;
   allDay?: boolean;
   taskId?: string;
+  /** Existing legacy link to a directly editable Calendar record. */
   calendarEventId?: string;
+  /** Owned Calendar occurrence, including exact generated series instances. */
+  calendarSource?: GuidedCalendarSource;
+  scheduleBlockId?: string;
+  eventType?: string;
+  guidedStatus?: GuidedCalendarStatus;
   completed?: boolean;
 };
 export type CycleInput = {
@@ -120,6 +127,14 @@ export type ScheduleRequest = SourceRef & {
   timezone: string;
 };
 export type CycleSnapshot = ReturnType<typeof buildOperatingCycle>;
+export type CycleAgendaInput = Pick<CycleInput, "events" | "tasks" | "blocks" | "externalCalendar" | "guidedCalendarReports">;
+export type CycleAgendaView = ReturnType<typeof agendaFor> & {
+  date: string;
+  timezone: string;
+  days?: number;
+  calendar: NonNullable<CycleInput["externalCalendar"]> | null;
+};
+export const MAX_AGENDA_DAYS = 42;
 
 const DAY = 86_400_000;
 const weekdays = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
@@ -180,18 +195,50 @@ export function dayBounds(now: number, zone: string): [number, number] {
   if (start == null || end == null) throw new Error("Unable to resolve local day");
   return [start, end];
 }
+function calendarDayStamp(date: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const day = Date.parse(`${date}T00:00:00Z`);
+  return Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === date ? day : null;
+}
 export function localDateMidnight(date:string,zone:string):number {
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!isTimezone(zone))throw Error("Invalid local calendar date");
-  const day=Date.parse(date+"T00:00:00Z");
-  if(!Number.isFinite(day)||new Date(day).toISOString().slice(0,10)!==date)throw Error("Invalid local calendar date");
+  const day = calendarDayStamp(date);
+  if (day === null || !isTimezone(zone)) throw Error("Invalid local calendar date");
   const instant=toInstant(day,0,0,0,zone);
   if(instant==null)throw Error("Unresolved local calendar date");
   return instant;
+}
+/** Resolve a local date and 24-hour clock in an explicit time zone. */
+export function localDateTime(date: string, time: string, zone: string): number | null {
+  const day = calendarDayStamp(date);
+  const clock = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d{1,3}))?)?$/.exec(time);
+  if (day === null || !clock || !isTimezone(zone)) return null;
+  const instant = toInstant(day, Number(clock[1]), Number(clock[2]), Number(clock[3] ?? 0), zone);
+  return instant === null ? null : instant + Number((clock[4] ?? "").padEnd(3, "0"));
+}
+/** The end is the exclusive next local midnight, including DST changes. */
+export function agendaDateBounds(date: string, days: number, zone: string): [number, number] {
+  if (!Number.isInteger(days) || days < 1 || days > MAX_AGENDA_DAYS) throw Error("Invalid calendar range");
+  const start = localDateMidnight(date, zone);
+  const endDate = new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+  return [start, localDateMidnight(endDate, zone)];
 }
 function validTime(s: string | null | undefined): number | null {
   if (!s) return null;
   const t = Date.parse(s);
   return Number.isFinite(t) ? t : null;
+}
+/** Scheduled task instants need an offset to survive a different device zone. */
+export function scheduledInstant(value?: string | null): number | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return null;
+  return calendarDayStamp(value.slice(0, 10)) === null ? null : validTime(value);
+}
+
+export function scheduledTaskRange(startValue?: string | null, endValue?: string | null): [number, number] | null {
+  const start = scheduledInstant(startValue);
+  if (start === null) return null;
+  if (endValue == null) return [start, start];
+  const end = scheduledInstant(endValue);
+  return end !== null && end > start ? [start, end] : null;
 }
 function overlaps(a: number, b: number, start: number, end: number) {
   return a < end && b > start;
@@ -240,13 +287,30 @@ export function isCycleTaskMirror(event: CycleEvent): boolean {
   return event.linkedType === "task" && !!event.linkedId && (eventSource(event) !== null || event.linkedRoute === "/my-plan");
 }
 
-/** Expands the app's daily/weekly recurring events. Unsupported rules surface
+/** Preserve the creation zone across devices. Existing series without this
+ * metadata keep their current viewer-zone behavior. */
+function savedRecurrenceTimezone(event: Pick<CycleEvent, "linkedMeta" | "isRecurring">): string | undefined {
+  const timezone = (event.linkedMeta as { recurrenceTimezone?: unknown } | null)?.recurrenceTimezone;
+  return event.isRecurring && typeof timezone === "string" && isTimezone(timezone) ? timezone : undefined;
+}
+
+export function isCycleAllDayEvent(event: Pick<CycleEvent, "allDay" | "eventType" | "linkedMeta">): boolean {
+  return event.allDay === true || (event.linkedMeta as { isAllDay?: unknown } | null)?.isAllDay === true ||
+    ["all-day", "all_day", "allday"].includes(event.eventType?.toLowerCase() ?? "");
+}
+
+export function calendarOccurrenceSource(event: CycleEvent, start: string, timezone?: string): GuidedCalendarSource | undefined {
+  if (event.external) return undefined;
+  return guidedCalendarSource({ id: event.id, isRecurring: event.isRecurring, startTime: start }, savedRecurrenceTimezone(event) ?? timezone);
+}
+
+/** Expands the app's daily, weekly and monthly series. Unsupported rules surface
  * a warning and prevent automatic claims about free time. No provider calls. */
 export function occurrences(
   event: CycleEvent,
   start: number,
   end: number,
-  zone: string
+  timezone: string
 ): { ranges: Array<[number, number]>; uncertain: boolean } {
   const a = validTime(event.startTime),
     b = validTime(event.endTime);
@@ -254,18 +318,24 @@ export function occurrences(
   if (!event.isRecurring)
     return { ranges: overlaps(a, b, start, end) ? [[a, b]] : [], uncertain: false };
   if (a >= end) return { ranges: [], uncertain: false };
-  const raw = (event.recurrenceRule || "").replace(/^RRULE:/i, "").toUpperCase();
-  const fields: Record<string, string> = {};
-  for (const segment of raw.split(";")) {
-    const [k, v] = segment.split("=");
-    if (k && v) fields[k] = v;
+  const zone = savedRecurrenceTimezone(event) ?? timezone;
+  const raw = (event.recurrenceRule || "").trim().replace(/^RRULE:/i, "").toUpperCase();
+  const frequencies = ["DAILY", "WEEKLY", "MONTHLY"];
+  const rule = frequencies.includes(raw) ? `FREQ=${raw}` : raw;
+  const fields: Record<string, string> = Object.create(null);
+  for (const segment of rule.split(";").filter(Boolean)) {
+    const [key, value, extra] = segment.split("=");
+    if (!key || !value || extra !== undefined || Object.hasOwn(fields, key)) {
+      return { ranges: overlaps(a, b, start, end) ? [[a, b]] : [], uncertain: true };
+    }
+    fields[key] = value;
   }
   const interval = fields.INTERVAL ? Number(fields.INTERVAL) : 1;
   const allowed = new Set(["FREQ", "BYDAY", "INTERVAL", "UNTIL", "COUNT"]);
   const days = fields.BYDAY ? fields.BYDAY.split(",") : [];
   const count = fields.COUNT == null ? null : Number(fields.COUNT);
   const unsupported =
-    !["DAILY", "WEEKLY"].includes(fields.FREQ) ||
+    !frequencies.includes(fields.FREQ) ||
     Object.keys(fields).some((k) => !allowed.has(k)) ||
     !Number.isSafeInteger(interval) ||
     interval < 1 ||
@@ -275,12 +345,19 @@ export function occurrences(
   if (fields.UNTIL) {
     const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z)?$/.exec(fields.UNTIL);
     if (!m) return { ranges: [], uncertain: true };
-    until = Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 23), +(m[5] ?? 59), +(m[6] ?? 59));
+    if (m[4]) until = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+    else {
+      try { until = agendaDateBounds(`${m[1]}-${m[2]}-${m[3]}`, 1, zone)[1] - 1; }
+      catch { return { ranges: [], uncertain: true }; }
+    }
   }
   if (event.recurrenceEndDate) {
-    const v = validTime(event.recurrenceEndDate);
-    if (v == null) return { ranges: [], uncertain: true };
-    until = Math.min(until, /^\d{4}-\d{2}-\d{2}$/.test(event.recurrenceEndDate) ? v + DAY : v);
+    try {
+      const last = /^\d{4}-\d{2}-\d{2}$/.test(event.recurrenceEndDate)
+        ? agendaDateBounds(event.recurrenceEndDate, 1, zone)[1] - 1 : validTime(event.recurrenceEndDate);
+      if (last == null) return { ranges: [], uncertain: true };
+      until = Math.min(until, last);
+    } catch { return { ranges: [], uncertain: true }; }
   }
   if (until < start - (b - a)) return { ranges: [], uncertain: false };
   if (unsupported) return { ranges: overlaps(a, b, start, end) ? [[a, b]] : [], uncertain: true };
@@ -298,24 +375,72 @@ export function occurrences(
   for (let day = scanStart; day <= lastDay; day += DAY) {
     const elapsed = Math.round((day - origin) / DAY);
     if (elapsed < 0) continue;
-    const weekday = new Date(day).getUTCDay();
+    const calendarDay = new Date(day);
+    const weekday = calendarDay.getUTCDay();
     const weekIndex = Math.floor((day - originMonday) / (7 * DAY));
+    const monthIndex = (calendarDay.getUTCFullYear() - originParts.y) * 12 + calendarDay.getUTCMonth() + 1 - originParts.m;
     const dayMatches = days.length
       ? days.includes(weekdays[weekday])
-      : fields.FREQ === "DAILY" || weekday === originWeekday;
+      : fields.FREQ === "MONTHLY" ? calendarDay.getUTCDate() === originParts.d : fields.FREQ === "DAILY" || weekday === originWeekday;
     const cadenceMatches =
-      fields.FREQ === "DAILY" ? elapsed % interval === 0 : weekIndex % interval === 0;
+      (fields.FREQ === "MONTHLY" ? monthIndex : fields.FREQ === "DAILY" ? elapsed : weekIndex) % interval === 0;
     if (!dayMatches || !cadenceMatches) continue;
-    const t = toInstant(day, originParts.h, originParts.min, originParts.s, zone);
-    if (t === null) return { ranges, uncertain: true };
+    const second = toInstant(day, originParts.h, originParts.min, originParts.s, zone);
+    if (second === null) continue; // Skip a nonexistent local wall time and continue the series.
+    const t = second + ((a % 1000 + 1000) % 1000);
     if (t < a || t > until) continue;
     if (count != null && ++seen > count) break;
     if (overlaps(t, t + b - a, start, end)) ranges.push([t, t + b - a]);
   }
   return { ranges, uncertain: false };
 }
+
+/** A fallback timed item must stay visible if its Calendar mirror cannot
+ * supply a valid representation. Check against the same expansion we render. */
+export function isValidTimedCalendarMirror(event: CycleEvent, timezone: string): boolean {
+  if (event.external || isCycleAllDayEvent(event)) return false;
+  const timestamp = /^\d{4}-\d{2}-\d{2}T\S+(?:Z|[+-]\d{2}:\d{2})$/i;
+  if (!timestamp.test(event.startTime) || !timestamp.test(event.endTime)) return false;
+  const start = validTime(event.startTime), end = validTime(event.endTime);
+  if (start === null || end === null || end <= start) return false;
+  if (!event.isRecurring) return true;
+  const projection = occurrences(event, start, start + MAX_AGENDA_DAYS * DAY, timezone);
+  return !projection.uncertain && projection.ranges.length > 0;
+}
+
+export function mirroredScheduleBlockIds(events: CycleEvent[], timezone: string): Set<string> {
+  return new Set(events.flatMap(event =>
+    event.linkedType === "schedule" && event.linkedId && isValidTimedCalendarMirror(event, timezone) ? [event.linkedId] : [],
+  ));
+}
+
+/** Legacy series receipts refer to their saved anchor. A generated occurrence
+ * carries its projection zone and must belong to the current supported series. */
+export function isGuidedCalendarOccurrence(event: CycleEvent, source: GuidedCalendarSource): boolean {
+  if (event.external || source.eventId !== event.id || (source.timezone && !isTimezone(source.timezone))) return false;
+  const anchor = guidedCalendarSource(event);
+  if (anchor && anchor.occurrenceStart === source.occurrenceStart) return true;
+  if (!event.isRecurring || !source.occurrenceStart || !source.timezone) return false;
+  const start = Date.parse(source.occurrenceStart);
+  if (!Number.isFinite(start)) return false;
+  const expansion = occurrences(event, start, start + 1, source.timezone);
+  return !expansion.uncertain && expansion.ranges.some(([candidate]) => candidate === start);
+}
+
+export function applyAgendaGuidedReports(
+  items: CycleAgendaItem[], reports: Array<Pick<GuidedCalendarReport, "occurrenceKey" | "status">>,
+): CycleAgendaItem[] {
+  if (!reports.length) return items;
+  const outcomes = new Map(reports.map(report => [report.occurrenceKey, report.status]));
+  return items.map(item => {
+    const guidedStatus = item.calendarSource && outcomes.get(guidedCalendarKey(item.calendarSource));
+    if (!guidedStatus) return item;
+    return { ...item, guidedStatus, ...(guidedStatus === "completed" ? { completed: true } : {}) };
+  });
+}
+
 export function agendaFor(
-  input: Pick<CycleInput, "events" | "tasks" | "blocks" | "externalCalendar" | "guidedCalendarReports">,
+  input: CycleAgendaInput,
   start: number,
   end: number,
   zone: string
@@ -325,8 +450,9 @@ export function agendaFor(
   const source=input.externalCalendar;
   if(source&&(source.stale||start<Date.parse(source.coverageStart)||end>Date.parse(source.coverageEnd)))uncertain.push("External calendar snapshot needs refresh; free time is not verified.");
   const tasksById = new Map(input.tasks.map((t) => [t.id, t]));
-  const completedActivities = new Set(input.guidedCalendarReports?.filter(report => report.status === "completed").map(report => report.occurrenceKey));
-  const linked = new Set<string>();
+  const linked = new Set(input.events.flatMap(event =>
+    isCycleTaskMirror(event) && event.linkedId && isValidTimedCalendarMirror(event, zone) ? [event.linkedId] : [],
+  ));
   for (const event of input.events) {
     const result = occurrences(event, start, end, zone);
     if (result.uncertain) uncertain.push(event.title);
@@ -335,31 +461,29 @@ export function agendaFor(
     // A deleted operating-cycle task must not silently appear as incomplete work.
     // Preserve the calendar record, but don't show an unsupported completion control.
     for (const [a, b] of result.ranges) {
-      if (task) linked.add(task.id);
-      const recorded = !event.external && completedActivities.has(guidedCalendarKey({
-        eventId: event.id,
-        occurrenceStart: event.isRecurring ? new Date(a).toISOString() : null,
-      }));
+      if (task && !event.external && !result.uncertain && !isCycleAllDayEvent(event)) linked.add(task.id);
+      const calendarSource = calendarOccurrenceSource(event, new Date(a).toISOString(), zone);
       items.push(
         toItem(`${event.id}:${a}`, event.title, a, b, "event", {
           description: event.description,
-          ...(event.external?{external:true}:{}),...(event.allDay?{allDay:true}:{}),
+          ...(event.external ? { external: true } : {}), ...(isCycleAllDayEvent(event) ? { allDay: true } : {}),
+          ...(!event.external && event.eventType ? { eventType: event.eventType } : {}),
+          ...(calendarSource ? { calendarSource } : {}),
           ...(!event.external && (!event.isRecurring || a === Date.parse(event.startTime)) ? { calendarEventId: event.id } : {}),
-          ...(task ? { taskId: task.id } : {}),
-          ...(recorded || task ? { completed: recorded || !!task && isTaskDone(task) } : {}),
+          ...(task ? { taskId: task.id, completed: isTaskDone(task) } : {}),
         })
       );
     }
   }
   for (const task of input.tasks) {
     if (linked.has(task.id)) continue;
-    const a = validTime(task.scheduledStart),
-      b = validTime(task.scheduledEnd);
-    if (a === null || b === null || b <= a) {
+    const range = scheduledTaskRange(task.scheduledStart, task.scheduledEnd);
+    if (!range) {
       if (task.scheduledStart && !isTaskDone(task)) uncertain.push(task.title);
       continue;
     }
-    if (overlaps(a, b, start, end))
+    const [a, b] = range;
+    if (a === b ? a >= start && a < end : overlaps(a, b, start, end))
       items.push(
         toItem(task.id, task.title, a, b, "task", {
           taskId: task.id,
@@ -370,7 +494,9 @@ export function agendaFor(
   }
   const firstDay = wallDay(start, zone) - DAY,
     lastDay = wallDay(end, zone);
+  const mirroredBlocks = mirroredScheduleBlockIds(input.events, zone);
   for (const block of input.blocks) {
+    if (mirroredBlocks.has(block.id)) continue;
     const from = clock(block.startTime),
       to = clock(block.endTime);
     if (!from || !to || block.dayOfWeek < 0 || block.dayOfWeek > 6) {
@@ -387,20 +513,13 @@ export function agendaFor(
         continue;
       }
       if (!overlaps(a, b, start, end)) continue;
-      // Existing onboarding can create both a weekly block and an identical event.
-      if (
-        items.some(
-          (x) => x.title === block.title && Date.parse(x.start) === a && Date.parse(x.end) === b
-        )
-      )
-        continue;
-      items.push(toItem(`${block.id}:${a}`, block.title, a, b, "routine"));
+      items.push(toItem(`${block.id}:${a}`, block.title, a, b, "routine", { scheduleBlockId: block.id }));
     }
   }
   return {
-    items: items.sort(
+    items: applyAgendaGuidedReports(items.sort(
       (a, b) => Date.parse(a.start) - Date.parse(b.start) || a.id.localeCompare(b.id)
-    ),
+    ), input.guidedCalendarReports ?? []),
     uncertain: Array.from(new Set(uncertain)),
   };
 }
@@ -525,16 +644,24 @@ export function buildPlanWeek(input: CycleInput, now: number, timezone: string) 
   // Count distinct tasks, never their calendar mirrors or recurring instances.
   const scheduledTasks = new Set(agenda.items.flatMap(i => i.taskId ? [i.taskId] : []));
   const markedDone = input.tasks.filter(t => scheduledTasks.has(t.id) && isTaskDone(t)).length;
-  const localEvents = new Set(input.events.filter(event => !event.external).map(event => event.id));
+  const localEvents = new Map(input.events.filter(event => !event.external).map(event => [event.id, event]));
   const guidedCalendarReports = (input.guidedCalendarReports ?? [])
     .filter(report => inWeek(stamp(report.reportedAt)) && stamp(report.reportedAt) <= now)
     .sort((a, b) => stamp(b.reportedAt) - stamp(a.reportedAt) || a.occurrenceKey.localeCompare(b.occurrenceKey))
-    .map(report => ({
-      ...report,
-      reportedAt: new Date(stamp(report.reportedAt)).toISOString(),
-      localDate: date(wallDay(stamp(report.reportedAt), timezone)),
-      calendarAvailable: localEvents.has(report.eventId),
-    }));
+    .map(report => {
+      const event = localEvents.get(report.eventId);
+      const key = readGuidedCalendarKey(report.occurrenceKey);
+      const source = key?.eventId === report.eventId ? key : undefined;
+      const calendarAvailable = !!event && !!source && isGuidedCalendarOccurrence(event, { ...source, timezone });
+      return {
+        ...report,
+        reportedAt: new Date(stamp(report.reportedAt)).toISOString(),
+        localDate: date(wallDay(stamp(report.reportedAt), timezone)),
+        occurrenceStart: source?.occurrenceStart ?? null,
+        calendarTimezone: event && source?.occurrenceStart && calendarAvailable ? savedRecurrenceTimezone(event) ?? timezone : null,
+        calendarAvailable,
+      };
+    });
   return {
     startDate: date(monday), endDate: date(monday + 6 * DAY),
     scheduledOccurrences: agenda.items.length,

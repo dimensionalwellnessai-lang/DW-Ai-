@@ -294,9 +294,10 @@ export function registerJourney(app: Express) {
             task.scheduledStart ||
             input.events.some((e) => e.linkedType === "task" && e.linkedId === task.id) ||
             agenda.uncertain.length ||
-            [...agenda.items, ...(checked?.busy ?? [])].some(
-              (i) => Date.parse(i.start) < end && Date.parse(i.end) > start
-            )
+            [...agenda.items, ...(checked?.busy ?? [])].some(item => {
+              const itemStart = Date.parse(item.start), itemEnd = Date.parse(item.end);
+              return itemStart < itemEnd && itemStart < end && itemEnd > start;
+            })
           )
             return false;
           const stop = new Date(end).toISOString();

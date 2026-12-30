@@ -1,5 +1,6 @@
-import { interceptTogether } from "@/lib/together";
+import { openTogether } from "@/lib/together";
 import { TogetherButton } from "@/components/together";
+import { useCalendarGuidedPlan } from "@/components/calendar-together-button";
 import { BodyScanDialog } from "@/components/body-scan-dialog";
 import { requestsBodyScan } from "@/lib/body-scan-intent";
 import { useState, useRef, useEffect, useCallback } from "react";
@@ -45,8 +46,12 @@ import remarkGfm from "remark-gfm";
 import { Input } from "@/components/ui/input";
 import { readTalkDeviceSession, talkDeviceKey, writeTalkDeviceSession } from "@/lib/talk-device-storage";
 import { calendarDate } from "@/lib/calendar-activity";
-import { calendarEventHref } from "@/lib/calendar-view";
+import { calendarEventHref, calendarLocalDate, calendarOccurrenceZone } from "@/lib/calendar-view";
 import type { CalendarEvent } from "@shared/schema";
+import type { CycleAgendaView } from "@shared/operating-cycle";
+import type { GuidedCalendarSource } from "@shared/guided-calendar-outcome";
+import { intent } from "@shared/together";
+import { deviceTimezone } from "@/hooks/use-life-projections";
 import { useJourneyNavigation, useJourneyScroll } from "@/lib/journey-navigation";
 import { takeHomeChatIntent } from "@/features/home/home-chat-intent";
 
@@ -218,32 +223,61 @@ export function TalkItOutPage() {
     setHomeContext({ id: homeIntentId, text });
     setInput((draft) => draft.trim() ? draft : text);
   }, [homeIntentId, ownerId]);
-  const calendarEventId = new URLSearchParams(search).get("calendarEvent");
+  const calendarParams = new URLSearchParams(search);
+  const calendarEventId = calendarParams.get("calendarEvent");
+  const occurrenceStart = calendarParams.get("calendarOccurrence");
+  const occurrenceZone = calendarOccurrenceZone(calendarParams.get("calendarZone"));
   const validCalendarEventId = calendarEventId && /^[a-zA-Z0-9_-]{1,128}$/.test(calendarEventId)
     ? calendarEventId
     : null;
-  const calendarContext = useQuery<Pick<CalendarEvent, "id" | "title" | "startTime">>({
-    queryKey: ["dw-calendar-context", ownerId, validCalendarEventId],
+  const calendarContext = useQuery<CalendarEvent & { calendarSource?: GuidedCalendarSource }>({
+    queryKey: ["dw-calendar-context", ownerId, validCalendarEventId, occurrenceStart, occurrenceZone],
     enabled: Boolean(ownerId && validCalendarEventId),
     retry: false,
     queryFn: async ({ signal }) => {
-      const response = await fetch(`/api/calendar/${encodeURIComponent(validCalendarEventId!)}`, { signal, credentials: "include" });
-      if (!response.ok) throw new Error([401, 403, 404].includes(response.status) ? "Calendar activity unavailable" : "Calendar activity could not be verified");
-      const event: CalendarEvent = await response.json();
+      const eventResponse = await fetch(`/api/calendar/${encodeURIComponent(validCalendarEventId!)}`, { signal, credentials: "include" });
+      if (!eventResponse.ok) throw new Error([401, 403, 404].includes(eventResponse.status) ? "Calendar activity unavailable" : "Calendar activity could not be verified");
+      const event: CalendarEvent = await eventResponse.json();
       if (event.id !== validCalendarEventId || event.userId !== ownerId) throw new Error("Calendar activity unavailable");
-      return { id: event.id, title: event.title, startTime: event.startTime };
+      if (occurrenceStart !== null) {
+        const date = calendarDate(occurrenceStart);
+        if (!date || date.toISOString() !== occurrenceStart) throw new Error("Calendar activity unavailable");
+        const timezone = occurrenceZone ?? deviceTimezone();
+        const params = new URLSearchParams({ date: calendarLocalDate(date, timezone), timezone });
+        const response = await fetch(`/api/operating-cycle/agenda?${params}`, { signal, credentials: "include" });
+        if (!response.ok) throw new Error(response.status === 401 ? "Calendar activity unavailable" : "Calendar activity could not be verified");
+        const agenda: CycleAgendaView = await response.json();
+        const item = agenda.items.find(row => row.calendarSource?.eventId === validCalendarEventId && row.calendarSource?.occurrenceStart === occurrenceStart);
+        if (!item) throw new Error("Calendar activity unavailable");
+        return { ...event, startTime: item.start, endTime: item.end, calendarSource: item.calendarSource };
+      }
+      return event;
     },
   });
-  const activity = calendarContext.data;
-  const activityDraft = activity ? `Help me prepare for the Calendar activity “${activity.title}”.` : null;
+  const activity = calendarContext.error?.message === "Calendar activity unavailable" ? undefined : calendarContext.data;
+  const { plan: contextPlan, message: contextGuideStatus } = useCalendarGuidedPlan(activity);
+  const openRequestedTogether = useCallback((message: string) => {
+    const launch = intent(message);
+    if (!launch) return false;
+    if (calendarEventId && !launch.kind && !launch.plan && !/\bresume\b/i.test(message)) {
+      return !!contextPlan && openTogether({ plan: contextPlan });
+    }
+    return openTogether(launch);
+  }, [calendarEventId, contextPlan]);
+  const activityTime = activity && occurrenceStart ? new Date(activity.startTime).toLocaleString(undefined, {
+    weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+  }) : null;
+  const activityDraft = activity ? `Help me prepare for the Calendar activity “${activity.title}”${activityTime ? ` on ${activityTime}` : ""}.` : null;
   const homeDraft = homeContext?.id === homeIntentId ? homeContext.text : null;
   const contextualEntry = Boolean(calendarEventId || homeDraft);
   const prefillingActivity = useRef<string | null>(null);
   useEffect(() => {
-    if (!activity || !activityDraft || prefillingActivity.current === activity.id) return;
-    prefillingActivity.current = activity.id;
+    if (!activity || !activityDraft) return;
+    const activityKey = activity.id + ":" + (occurrenceStart ?? "");
+    if (prefillingActivity.current === activityKey) return;
+    prefillingActivity.current = activityKey;
     setInput((draft) => draft.trim() ? draft : activityDraft);
-  }, [activity, activityDraft]);
+  }, [activity, activityDraft, occurrenceStart]);
   const [supportOpen, setSupportOpen] = useState(false);
   const [bodyScanOpen, setBodyScanOpen] = useState(false);
   useEffect(() => {
@@ -878,7 +912,7 @@ export function TalkItOutPage() {
       return;
     }
 
-    if (openRequestedBodyScan(userMessage) || (isLoggedIn && interceptTogether(userMessage))) { setInput(""); return; }
+    if (openRequestedBodyScan(userMessage) || (isLoggedIn && openRequestedTogether(userMessage))) { setInput(""); return; }
     setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
     setInput("");
     setLastFailedMessage(null);
@@ -894,12 +928,12 @@ export function TalkItOutPage() {
       setCrisisDialogOpen(true);
       return;
     }
-    if (openRequestedBodyScan(text) || (isLoggedIn && interceptTogether(text))) return;
+    if (openRequestedBodyScan(text) || (isLoggedIn && openRequestedTogether(text))) return;
     setMessages((prev) => [...prev, { role: "user", content: text }]);
     setLastFailedMessage(null);
     setIsTyping(true);
     chatMutation.mutate(text);
-  }, [isTyping, chatMutation, isLoggedIn, openRequestedBodyScan]);
+  }, [isTyping, chatMutation, isLoggedIn, openRequestedBodyScan, openRequestedTogether]);
 
   const handleCrisisResume = (responseMessage?: string, sendToAI?: boolean) => {
     const messageToSend = pendingCrisisMessage;
@@ -950,6 +984,10 @@ export function TalkItOutPage() {
   const roleLabel = DW_MODES.find((mode) => mode.id === chatMode)?.label ?? "Companion";
 
   function draftSupportRequest(mode: SupportMode) {
+    if (mode === "together" && contextPlan && openTogether({ plan: contextPlan })) {
+      setSupportOpen(false);
+      return;
+    }
     const label = supportModeLabels[mode];
     setInput((draft) => draft.startsWith(label) ? draft : `${label}. ${draft}`);
     setSupportOpen(false);
@@ -972,7 +1010,7 @@ export function TalkItOutPage() {
         title="DW"
         placement="flow"
         showBack={journey.hasOrigin || Boolean(calendarEventId)}
-        backPath={activity ? calendarEventHref(activity.id, calendarDate(activity.startTime) ?? undefined) : "/command-center"}
+        backPath={activity ? calendarEventHref(activity.id, calendarDate(activity.startTime) ?? undefined, "events", occurrenceStart, occurrenceZone) : "/command-center"}
         replaceBack
         backLabel={calendarEventId ? "Back to activity" : "Back to where you were"}
         rightContent={
@@ -1216,6 +1254,7 @@ export function TalkItOutPage() {
               <section className="min-w-0 flex-1" aria-label="Calendar activity" data-testid="dw-calendar-context">
                 <p className="text-xs text-muted-foreground">Calendar activity</p>
                 <h2 className="truncate text-sm font-medium" title={activity.title}>{activity.title}</h2>
+                {activityTime && <p className="text-xs text-muted-foreground">{activityTime}</p>}
               </section>
             ) : homeDraft ? (
               <p className="min-w-0 text-sm text-muted-foreground">Continue from Home</p>
@@ -1455,7 +1494,10 @@ export function TalkItOutPage() {
                 Conversation tools
               </summary>
               <div className="flex flex-wrap items-center gap-1 pb-2">
-                <TogetherButton label="Do it with DW" />
+                {calendarEventId ? contextPlan
+                  ? <TogetherButton label="Do this with DW" plan={contextPlan} />
+                  : contextGuideStatus && <p role="status" className="text-xs text-muted-foreground">{contextGuideStatus}</p>
+                  : <TogetherButton label="Do it with DW" />}
                 <Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5" onClick={() => setBodyScanOpen(true)} data-testid="button-chat-body-scan">
                   <ScanLine className="h-4 w-4" aria-hidden="true" /> Body Scan
                 </Button>

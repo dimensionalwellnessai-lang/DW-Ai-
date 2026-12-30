@@ -40,7 +40,7 @@ export function registerGuidedWorkout(app: Express) {
       const saved = await db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
         const agenda = agendaFor(await readCycle(tx, userId), a, b, timezone);
-        if (agenda.items.length || agenda.uncertain.length) return false;
+        if (agenda.items.some(item => item.start < item.end) || agenda.uncertain.length) return false;
         await tx
           .insert(calendarEvents)
           .values({

@@ -118,7 +118,7 @@ export default function DailySchedulePage() {
     enabled: Boolean(user),
   });
   const linkedEvent = selectedId
-    ? dbEvents.find(event => event.id === selectedId) ?? dbEvents.find(event => event.linkedId === selectedId)
+    ? dbEvents.find(event => event.id === selectedId)
     : undefined;
   const linkedEventId = linkedEvent?.id;
   const selectedDate = calendarDate(linkedEvent?.startTime ?? "")
@@ -141,13 +141,19 @@ export default function DailySchedulePage() {
   const { events: legacyEvents, isLoading: eventsLoading } = useScheduleEvents(selectedDay);
   
   useEffect(() => {
-    if (!linkedEventId) return;
+    if (!linkedEventId) {
+      if (selectedId && !dbEventsLoading) {
+        setSelectedEventId(null);
+        setEventDetailOpen(false);
+      }
+      return;
+    }
     setSelectedEventId(linkedEventId);
     setEventDetailOpen(true);
     setHighlightedId(linkedEventId);
     const timer = setTimeout(() => setHighlightedId(null), 3000);
     return () => clearTimeout(timer);
-  }, [linkedEventId]);
+  }, [linkedEventId, selectedId, dbEventsLoading]);
 
   const deleteEventMutation = useMutation({
     mutationFn: async (id: string) => {
@@ -279,6 +285,9 @@ export default function DailySchedulePage() {
           </div>
         }
       />
+      {selectedId && !linkedEvent && !dbEventsLoading && (
+        <p role="status" className="px-4 py-2 text-sm text-muted-foreground">That event is unavailable. Choose an event from this day.</p>
+      )}
       <div className="px-4 py-2 border-b border-border/40">
         <CalendarViewNav active="day" />
       </div>

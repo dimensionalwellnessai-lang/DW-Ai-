@@ -1,5 +1,5 @@
 import { TogetherButton } from "@/components/together";
-import { agendaPlan,practice } from "@shared/together";
+import { practice, scheduledActivityKind, scheduledAgendaPlan, scheduledSourceForAgendaItem, starter } from "@shared/together";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -7,6 +7,9 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { localDate } from "@shared/life-os";
+import { calendarAgendaItemHref } from "@/lib/calendar-view";
+import { JourneyLink } from "@/lib/journey-navigation";
+import { isRouteEnabled } from "@/routes/registry";
 import {
   ids,
   fromNotes,
@@ -83,7 +86,10 @@ function Practice({ owner }: { owner: string }) {
     queryFn: async () => (await apiRequest("GET", path)).json(),
     retry: false,
   });
-  const sessions = agenda.data?.items.filter((i) => fromNotes(i.description || "").length) ?? [];
+  const sessions = agenda.data?.items.filter(item =>
+    scheduledActivityKind(item.eventType) === "workout" || fromNotes(item.description ?? "").length > 0
+  ) ?? [];
+  const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: zone });
   const [custom, choose] = useState<Move[] | null>(null);
   const [goal, setGoal] = useState<"strength" | "walk" | "mobility">("strength");
   const [band, B] = useState(false),
@@ -116,7 +122,6 @@ function Practice({ owner }: { owner: string }) {
   return (
     <section className="space-y-4 text-sm">
       <h2 className="text-xl font-semibold">Guided movement · {date}</h2>
-      <TogetherButton label="Work out with DW" kind="workout" plan={custom?.length?practice(custom,sets,reps):sessions.length?agendaPlan(sessions[0]):undefined}/>
       <Link className="underline" href="/my-plan?view=learning">
         Becoming Me lessons
       </Link>{" "}
@@ -129,14 +134,23 @@ function Practice({ owner }: { owner: string }) {
       ) : agenda.isPending ? (
         <p>Checking schedule…</p>
       ) : !sessions.length ? (
-        <p>No matching video guide in the saved schedule. Choose a practice below.</p>
+        <p>No workouts found in the saved schedule. Choose a practice below.</p>
       ) : (
-        sessions.map((s) => (
-          <details key={s.id}>
-            <summary>{s.title} · scheduled instructions</summary>
-            <p className="whitespace-pre-wrap break-words">{s.description}</p>
-          </details>
-        ))
+        <section className="space-y-2" aria-label="Scheduled workouts">
+          {sessions.map(item => {
+            const href = isRouteEnabled("/calendar") ? calendarAgendaItemHref(item) : undefined;
+            const plan = href ? null : scheduledAgendaPlan({ ...item, scheduledSource: scheduledSourceForAgendaItem(item, zone) }, "workout");
+            const time = new Date(item.start);
+            const timeLabel = item.allDay ? "All day" : Number.isFinite(time.getTime()) ? clock.format(time) : "Time unavailable";
+            return <article key={item.id} className="space-y-1 rounded-xl border p-3">
+              <h3 className="font-medium break-words">{item.title}</h3>
+              <p className="text-xs text-muted-foreground">{timeLabel}</p>
+              {href && <JourneyLink className="inline-flex min-h-11 items-center text-sm text-primary" href={href} aria-label={`Open ${item.title} in Calendar (${timeLabel})`}>Open in Calendar</JourneyLink>}
+              {plan && <TogetherButton label={`Guide ${item.title} with DW`} plan={plan} />}
+              {item.description && <details><summary className="cursor-pointer">Saved instructions</summary><p className="whitespace-pre-wrap break-words">{item.description}</p></details>}
+            </article>;
+          })}
+        </section>
       )}
       <p>
         Follow scheduled doses first. Alternatives are optional. Check supports and bands. Stop for
@@ -212,6 +226,7 @@ function Practice({ owner }: { owner: string }) {
           ))}
         </details>
       </fieldset>
+      <TogetherButton label="Practice with DW" plan={custom?.length ? practice(custom, sets, reps) : starter("workout")} />
       {custom && list.length > 0 && (
         <details>
           <summary>Schedule in DWAI with videos</summary>

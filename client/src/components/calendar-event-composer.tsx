@@ -1,12 +1,14 @@
 import { useRef, useState } from "react";
-import { format } from "date-fns";
 import type { CalendarEvent } from "@shared/schema";
+import { localDateTime } from "@shared/operating-cycle";
+import { deviceTimezone } from "@/hooks/use-life-projections";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { calendarDate } from "@/lib/calendar-activity";
+import { calendarLocalDate, calendarOccurrenceZone } from "@/lib/calendar-view";
 import { calendarDetails, type CalendarDraft } from "@/lib/calendar-records";
 
 const eventTypes = [
@@ -25,14 +27,19 @@ export function CalendarEventComposer({ date, event, onClose, onSave }: {
   const savedEnd = event && calendarDate(event.endTime);
   const start = savedStart || date;
   const end = savedEnd || start;
+  const metadata = event?.linkedMeta as { recurrenceTimezone?: unknown } | null | undefined;
+  const savedZone = event?.isRecurring && typeof metadata?.recurrenceTimezone === "string"
+    ? calendarOccurrenceZone(metadata.recurrenceTimezone) : undefined;
+  const zone = savedZone ?? deviceTimezone();
+  const displayTime = (date: Date) => date.toLocaleTimeString("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const details = calendarDetails(event?.linkedMeta);
   const [title, setTitle] = useState(event?.title ?? "");
   const [description, setDescription] = useState(event?.description ?? "");
   const [eventType, setEventType] = useState(event?.eventType ?? "event");
-  const [day, setDay] = useState(format(start, "yyyy-MM-dd"));
-  const [endDay, setEndDay] = useState(format(end, "yyyy-MM-dd"));
-  const [startTime, setStartTime] = useState(savedStart ? format(savedStart, "HH:mm") : "09:00");
-  const [endTime, setEndTime] = useState(savedEnd ? format(savedEnd, "HH:mm") : "10:00");
+  const [day, setDay] = useState(calendarLocalDate(start, zone));
+  const [endDay, setEndDay] = useState(calendarLocalDate(end, zone));
+  const [startTime, setStartTime] = useState(savedStart ? displayTime(savedStart) : "09:00");
+  const [endTime, setEndTime] = useState(savedEnd ? displayTime(savedEnd) : "10:00");
   const [allDay, setAllDay] = useState(details.isAllDay);
   const [location, setLocation] = useState(details.location ?? "");
   const [meetingLink, setMeetingLink] = useState(details.meetingLink ?? "");
@@ -44,9 +51,13 @@ export function CalendarEventComposer({ date, event, onClose, onSave }: {
 
   async function save() {
     if (saving) return;
-    const start = new Date(day + "T" + (allDay ? "00:00" : startTime));
-    const end = new Date(endDay + "T" + (allDay ? "23:59:59.999" : endTime));
-    if (!title.trim() || !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
+    const start = localDateTime(day, allDay ? "00:00" : startTime, zone);
+    const end = localDateTime(endDay, allDay ? "23:59:59.999" : endTime, zone);
+    if (start === null || end === null) {
+      setError(`Choose a date and time that exists in ${zone}.`);
+      return;
+    }
+    if (!title.trim() || end <= start) {
       setError("Enter a title and an end time after the start time.");
       return;
     }
@@ -57,8 +68,8 @@ export function CalendarEventComposer({ date, event, onClose, onSave }: {
     const draft: CalendarDraft = {
       title: title.trim(),
       description: description.trim(),
-      startTime: start.toISOString(),
-      endTime: end.toISOString(),
+      startTime: new Date(start).toISOString(),
+      endTime: new Date(end).toISOString(),
       eventType,
       isRecurring: Boolean(recur),
       recurrenceRule: recur || null,
@@ -66,6 +77,7 @@ export function CalendarEventComposer({ date, event, onClose, onSave }: {
       linkedMeta: {
         ...(event?.linkedMeta as object | undefined),
         isAllDay: allDay,
+        recurrenceTimezone: recur ? zone : null,
         location: location.trim() || null,
         meetingLink: meetingLink.trim() || null,
       },
@@ -137,6 +149,7 @@ export function CalendarEventComposer({ date, event, onClose, onSave }: {
                 </select>
               </div>
               {recur && <div><Label htmlFor="calendar-event-until">Repeat until</Label><Input id="calendar-event-until" type="date" min={day} value={until} onChange={e => setUntil(e.target.value)} /></div>}
+              {recur && <p className="text-xs text-muted-foreground">Repeats in {zone}.</p>}
             </details>
           </fieldset>
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}

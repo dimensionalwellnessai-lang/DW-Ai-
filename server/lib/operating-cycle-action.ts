@@ -105,7 +105,7 @@ export function planAction(
       409,
       "Some existing schedule entries could not be checked. Review your calendar first."
     );
-  if (availability.items.length)
+  if (availability.items.some(item => item.start < item.end))
     throw new CycleError(409, "That time overlaps your existing schedule. Choose another time.");
   const scheduledStart = new Date(start).toISOString(),
     scheduledEnd = new Date(end).toISOString();

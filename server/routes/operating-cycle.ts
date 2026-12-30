@@ -11,9 +11,9 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
 import { requireAuth } from "./_shared";
-import { buildOperatingCycle, isTimezone, agendaFor, localDateMidnight, dayBounds } from "@shared/operating-cycle";
+import { agendaDateBounds, buildOperatingCycle, isTimezone, MAX_AGENDA_DAYS, type CycleAgendaView } from "@shared/operating-cycle";
 import { tasks, calendarEvents } from "@shared/schema";
-import { readCycle } from "../lib/operating-cycle-read";
+import { readCalendarAgenda, readCycle } from "../lib/operating-cycle-read";
 import { CycleError, planAction, scheduleRequestSchema } from "../lib/operating-cycle-action";
 
 import { getOperatingCycleStatus, setOperatingCyclePreferences } from "../operating-cycle-scheduler";
@@ -64,15 +64,21 @@ export function registerOperatingCycleRoutes(app: Express) {
   });
   app.get("/api/operating-cycle/agenda",requireAuth,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
-    const query=z.object({date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),timezone:z.string().refine(isTimezone)}).safeParse(req.query);
-    if(!query.success)return res.status(400).json({error:"Select a valid date and timezone."});
+    const query = z.object({
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      timezone: z.string().min(1).max(80).refine(isTimezone),
+      days: z.coerce.number().int().min(1).max(MAX_AGENDA_DAYS).optional(),
+    }).safeParse(req.query);
+    if(!query.success)return res.status(400).json({error:"Select a valid date, timezone and calendar range."});
+    const { date, timezone, days } = query.data;
     let range:[number,number];
-    try{range=dayBounds(localDateMidnight(query.data.date,query.data.timezone)+1,query.data.timezone);}
+    try{range=agendaDateBounds(date, days ?? 1, timezone);}
     catch{return res.status(400).json({error:"Select a valid local calendar date."});}
     try{
-      const input=await db.transaction(tx=>readCycle(tx,req.session.userId!),{isolationLevel:"repeatable read",accessMode:"read only"});
-      const agenda=agendaFor(input,...range,query.data.timezone);
-      res.json({...query.data,...agenda,calendar:input.externalCalendar??null});
+      const agenda = await db.transaction(tx => readCalendarAgenda(tx, req.session.userId!, ...range, timezone), {
+        isolationLevel: "repeatable read", accessMode: "read only",
+      });
+      res.json({ ...query.data, ...agenda } satisfies CycleAgendaView);
     }catch{res.status(500).json({error:"Could not verify the saved schedule."});}
   });
   app.post("/api/operating-cycle/actions", requireAuth, async (req, res) => {

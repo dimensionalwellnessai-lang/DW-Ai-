@@ -2,14 +2,14 @@ import {z} from "zod";
 import {answerGuided} from "../lib/together-conversation";
 import type { Express } from "express";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { calendarEvents, guidedCalendarReports, togetherSessions } from "@shared/schema";
-import { recordSchema, reportGuidedCalendar } from "@shared/together";
+import { calendarEvents, guidedCalendarReports, scheduleBlocks, tasks, togetherSessions } from "@shared/schema";
+import { recordSchema, reportGuidedCalendar, type ScheduledSource } from "@shared/together";
 import {
   guidedCalendarKey,
-  guidedCalendarSource,
   guidedCalendarStatuses,
   type GuidedCalendarSource,
 } from "@shared/guided-calendar-outcome";
+import { agendaFor, isGuidedCalendarOccurrence, isTimezone, scheduledTaskRange } from "@shared/operating-cycle";
 import { db } from "../db";
 import { requireAuth } from "./_shared";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -19,9 +19,27 @@ async function readOwnedCalendarSource(tx: Tx, userId: string, source: GuidedCal
     eq(calendarEvents.id, source.eventId),
     eq(calendarEvents.userId, userId),
   )).for("share");
-  if (!event) return undefined;
-  const current = guidedCalendarSource(event);
-  return current && guidedCalendarKey(current) === guidedCalendarKey(source) ? event : undefined;
+  return event && isGuidedCalendarOccurrence(event, source) ? event : undefined;
+}
+
+async function ownsScheduledSource(tx: Tx, userId: string, source: ScheduledSource): Promise<boolean> {
+  if (source.kind === "task") {
+    const [task] = await tx.select({ start: tasks.scheduledStart, end: tasks.scheduledEnd }).from(tasks)
+      .where(and(eq(tasks.userId, userId), eq(tasks.id, source.id))).for("share");
+    return scheduledTaskRange(task?.start, task?.end) !== null;
+  }
+
+  if (!isTimezone(source.timezone)) return false;
+  const start = Date.parse(source.occurrenceStart);
+  if (!Number.isFinite(start)) return false;
+  const [block] = await tx.select().from(scheduleBlocks)
+    .where(and(eq(scheduleBlocks.userId, userId), eq(scheduleBlocks.id, source.id))).for("share");
+  if (!block) return false;
+  const mirrors = await tx.select().from(calendarEvents).where(and(
+    eq(calendarEvents.userId, userId), eq(calendarEvents.linkedType, "schedule"), eq(calendarEvents.linkedId, source.id),
+  )).for("share");
+  return agendaFor({ tasks: [], events: mirrors, blocks: [block] }, start, start + 1, source.timezone).items
+    .some(item => item.scheduleBlockId === source.id && Date.parse(item.start) === start);
 }
 
 export function registerTogether(app: Express) {
@@ -167,6 +185,10 @@ export function registerTogether(app: Express) {
         const sameSource = source && previousSource && guidedCalendarKey(source) === guidedCalendarKey(previousSource);
         if (source && !sameSource && !await readOwnedCalendarSource(tx, userId, source)) {
           return { error: "This calendar activity changed or is unavailable. Reload your calendar." };
+        }
+        const scheduledSource = session?.plan.scheduledSource;
+        if (scheduledSource && !await ownsScheduledSource(tx, userId, scheduledSource)) {
+          return { error: "This scheduled activity changed or is unavailable. Reload your calendar." };
         }
         // Only the dedicated report endpoint can set a receipt.
         const calendarReceipt = sameSource ? prior?.session?.calendarReceipt : undefined;

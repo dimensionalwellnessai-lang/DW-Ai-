@@ -1,6 +1,6 @@
-import { agendaFor, occurrences, type CycleBlock } from "./operating-cycle";
+import { agendaFor, calendarOccurrenceSource, isCycleAllDayEvent, isCycleTaskMirror, isValidTimedCalendarMirror, mirroredScheduleBlockIds, occurrences, scheduledInstant, type CycleBlock } from "./operating-cycle";
 import type { SupportPreference } from "./recovery";
-import { guidedCalendarKey } from "./guided-calendar-outcome";
+import { guidedCalendarKey, type GuidedCalendarSource } from "./guided-calendar-outcome";
 // Deterministic, provider-free transition policy. The schedule is not evidence
 // that the user is doing any activity. Only explicit actions record outcomes.
 export const transitionStatuses = ["pending", "preparing", "ready", "started", "completed", "partial", "skipped", "rest"] as const;
@@ -9,8 +9,8 @@ export const transitionActions = ["prepare", "ready", "start", "complete", "part
 export type TransitionAction = typeof transitionActions[number];
 export type SourceKind = "task" | "event" | "routine";
 export type TimedTask = { id: string; title: string; scheduledStart?: string | null; scheduledEnd?: string | null; isCompleted?: boolean | null; status?: string | null };
-export type TimedEvent = { external?: boolean; id: string; title: string; startTime: string; endTime: string; eventType?: string | null; linkedType?: string | null; linkedId?: string | null; isRecurring?: boolean | null; recurrenceRule?: string | null; recurrenceEndDate?: string | null; linkedRoute?: string | null; linkedMeta?: unknown };
-export type Occurrence = { key: string; kind: SourceKind; sourceId: string; title: string; start: string; end: string | null; recurring: boolean; external?: boolean; reminderTaskId?: string };
+export type TimedEvent = { external?: boolean; allDay?: boolean; id: string; title: string; startTime: string; endTime: string; eventType?: string | null; linkedType?: string | null; linkedId?: string | null; isRecurring?: boolean | null; recurrenceRule?: string | null; recurrenceEndDate?: string | null; linkedRoute?: string | null; linkedMeta?: unknown };
+export type Occurrence = { key: string; kind: SourceKind; sourceId: string; title: string; start: string; end: string | null; recurring: boolean; external?: boolean; reminderTaskId?: string; calendarSource?: GuidedCalendarSource };
 export type TransitionRecord = { key: string; status: TransitionStatus; note: string | null; revision: number };
 export type TransitionItem = Occurrence & { record: TransitionRecord; conflicts: number };
 export type TransitionPreferences = { enabled: boolean; timeZone: string | null; leadMinutes: number; notificationsEnabled: boolean };
@@ -24,18 +24,15 @@ export function validTimeZone(value: unknown): value is string {
   try { new Intl.DateTimeFormat("en-US", { timeZone: value }); return true; } catch { return false; }
 }
 export function instant(value?: string | null): string | null {
-  // An offset is required. Bare wall times and dates cannot safely schedule
-  // notifications across DST and server time zones.
-  if (!value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return null;
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+  const ms = scheduledInstant(value);
+  return ms === null ? null : new Date(ms).toISOString();
 }
 export function occurrenceKey(kind: SourceKind, id: string, start: string, end: string | null): string {
   return JSON.stringify([kind, id, start, end]);
 }
 export function makeOccurrence(kind: SourceKind, sourceId: string, title: string, startValue?: string | null, endValue?: string | null, recurring = false): Occurrence | null {
   const start = instant(startValue), end = instant(endValue);
-  if (!start || (endValue && !end) || (end && end <= start)) return null;
+  if (!start || (endValue != null && !end) || (end && end <= start)) return null;
   return { key: occurrenceKey(kind, sourceId, start, end), kind, sourceId, title, start, end, recurring };
 }
 export type OccurrenceWindow = { start: number; end: number; timezone: string; blocks?: CycleBlock[] };
@@ -49,23 +46,25 @@ export function collectOccurrences(tasks: TimedTask[], events: TimedEvent[], win
   const tasksById = new Map(tasks.map(t => [t.id, t]));
   for (const event of events) {
     if (event.linkedMeta && typeof event.linkedMeta === "object" && "journeyBookingReleased" in event.linkedMeta && event.linkedMeta.journeyBookingReleased === true) continue;
-    if (["all-day", "all_day", "allday"].includes((event.eventType || "").toLowerCase())) continue;
     const base = makeOccurrence("event", event.id, event.title, event.startTime, event.endTime, !!event.isRecurring);
     if (!base) { excluded++; continue; }
+    const task = event.linkedType === "task" && event.linkedId ? tasksById.get(event.linkedId) : undefined;
+    const mirror = task && isCycleTaskMirror(event) && isValidTimedCalendarMirror(event, window?.timezone ?? "UTC");
+    if (task && mirror) linked.add(task.id);
+    if (isCycleAllDayEvent(event)) continue;
     // Use the same recurrence and DST logic as Today and slot availability.
     const expanded = event.isRecurring && window ? occurrences(event, window.start, window.end, window.timezone) : null;
     if (expanded?.uncertain) excluded++;
     const candidates = expanded ? expanded.ranges.map(([a,b]) => makeOccurrence("event", event.id, event.title, new Date(a).toISOString(), new Date(b).toISOString(), true)!) : [base];
     for (const item of candidates) {
       if(event.external)item.external=true;
-      if (event.linkedType === "task" && event.linkedId) {
-        const task = tasksById.get(event.linkedId);
-        if (task?.isCompleted || task?.status === "completed" || task?.status === "done" || task?.status === "cancelled") continue;
-        if (task && instant(task.scheduledStart) === item.start) {
-          linked.add(task.id);
-          item.reminderTaskId = task.id;
-        }
+      if (task?.isCompleted || task?.status === "completed" || task?.status === "done" || task?.status === "cancelled") continue;
+      if (task && !event.external && ((!expanded?.uncertain && instant(task.scheduledStart) === item.start) || (mirror && !event.isRecurring))) {
+        linked.add(task.id);
+        item.reminderTaskId = task.id;
       }
+      const source = calendarOccurrenceSource(event, item.start, window?.timezone);
+      if (source) item.calendarSource = source;
       items.push(item);
     }
   }
@@ -77,13 +76,13 @@ export function collectOccurrences(tasks: TimedTask[], events: TimedEvent[], win
     items.push(item);
   }
   if (window?.blocks?.length) {
-    const projection = agendaFor({ tasks: [], events: [], blocks: window.blocks }, window.start, window.end, window.timezone);
+    const mirroredRoutines = mirroredScheduleBlockIds(events, window.timezone);
+    const blocks = window.blocks.filter(block => !mirroredRoutines.has(block.id));
+    const projection = agendaFor({ tasks: [], events: [], blocks }, window.start, window.end, window.timezone);
     excluded += projection.uncertain.length;
     for (const entry of projection.items) {
-      // Existing onboarding can save both an identical routine and event.
-      if (items.some(i => i.title === entry.title && i.start === entry.start && i.end === entry.end)) continue;
-      const id = entry.id.slice(0, entry.id.lastIndexOf(":"));
-      const item = makeOccurrence("routine", id, entry.title, entry.start, entry.end, true);
+      const id = entry.scheduleBlockId;
+      const item = id && makeOccurrence("routine", id, entry.title, entry.start, entry.end, true);
       if (item) items.push(item);
     }
   }

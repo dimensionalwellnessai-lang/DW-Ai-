@@ -3,7 +3,7 @@ import type {CycleAgendaItem} from "./operating-cycle";
 export const dayConditions=["late","early","poor_sleep","low_energy","overwhelmed","changed_priority","missed_activity","unexpected_appointment","financial_limit","missing_ingredients","limited_equipment","running_late","offline","interrupted","rest","spontaneous","solitude","social","distracted"] as const;
 export const dayCheckSchema=z.object({conditions:z.array(z.enum(dayConditions)).max(dayConditions.length),nextAction:z.string().trim().max(180).optional(),waterAfter:z.boolean().optional()}).strict();
 export type DayCheck=z.infer<typeof dayCheckSchema>;
-export type DayAdjustment={first:string;guidance:string[];nextCommitment:Pick<CycleAgendaItem,"title"|"start"|"kind"|"taskId"|"calendarEventId">|null;uncertain:boolean;unchanged:true};
+export type DayAdjustment={first:string;guidance:string[];nextCommitment:Pick<CycleAgendaItem,"id"|"title"|"start"|"kind"|"taskId"|"calendarEventId"|"calendarSource"|"external">|null;uncertain:boolean;unchanged:true};
 export function adjustDay(check:DayCheck,items:CycleAgendaItem[],now:number,uncertain=false):DayAdjustment{
   const c=new Set(check.conditions);
   const next=items.filter(i=>!i.completed&&!i.allDay&&Date.parse(i.end)>now).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start))[0];
@@ -18,8 +18,10 @@ export function adjustDay(check:DayCheck,items:CycleAgendaItem[],now:number,unce
   if(c.has("changed_priority")||c.has("spontaneous")||c.has("social"))guidance.push("Review what you want to keep, postpone, or decline. Unstructured time is valid.");
   if(uncertain)guidance.push("Some schedule evidence is missing or stale. Confirm commitments before treating time as free.");
   return {first,guidance,nextCommitment:next?{
-    title:next.title,start:next.start,kind:next.kind,
+    id:next.id,title:next.title,start:next.start,kind:next.kind,
     ...(next.calendarEventId ? {calendarEventId:next.calendarEventId} : {}),
+    ...(next.calendarSource ? {calendarSource:next.calendarSource} : {}),
+    ...(next.external ? {external:true} : {}),
     ...(!next.external && next.taskId ? {taskId:next.taskId} : {}),
   }:null,uncertain,unchanged:true};
 }

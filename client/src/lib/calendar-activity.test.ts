@@ -1,4 +1,4 @@
-import { calendarEventHref, calendarViewHref, readCalendarView } from "./calendar-view";
+import { calendarAgendaItemHref, calendarEventHref, calendarLocalDate, calendarViewHref, readCalendarView } from "./calendar-view";
 import { describe, expect, it } from "vitest";
 import { calendarActivityHref, calendarDate, calendarDayHref } from "./calendar-activity";
 
@@ -62,5 +62,22 @@ describe("Calendar workspace links", () => {
     const state = readCalendarView(href.split("?")[1]);
     expect(state).toMatchObject({ eventId: "activity&1", showingEvent: true, view: "events", returnView: "week" });
     expect(calendarViewHref(state.returnView, state.date)).toBe("/calendar?view=week&date=2026-12-30");
+  });
+
+  it("keeps the canonical recurring occurrence distinct from its series record", () => {
+    const start = "2026-12-31T05:00:00.000Z";
+    const href = calendarAgendaItemHref({ id: "series:occurrence", kind: "event", start, calendarSource: {
+      eventId: "series", occurrenceStart: start, timezone: "America/Los_Angeles",
+    } }, "week", day)!;
+    const state = readCalendarView(href.split("?")[1]);
+    expect(state).toMatchObject({ detailKind: "event", eventId: "series", returnView: "week", occurrenceStart: start, occurrenceZone: "America/Los_Angeles" });
+    expect(calendarLocalDate(new Date(start), state.occurrenceZone)).toBe("2026-12-30");
+  });
+
+  it("opens a routine occurrence without treating its ID as an editable calendar event", () => {
+    const start = "2026-12-30T19:00:00.000Z";
+    const href = calendarAgendaItemHref({ id: "routine:saved-start", kind: "routine", start }, "day", day)!;
+    expect(readCalendarView(href.split("?")[1])).toMatchObject({ detailKind: "routine", eventId: "routine:saved-start", occurrenceStart: start });
+    expect(readCalendarView("view=event&kind=external&zone=Imaginary/Island").occurrenceZone).toBeUndefined();
   });
 });

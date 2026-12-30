@@ -111,6 +111,21 @@ The compiled HTTP and browser regression walkthroughs passed. Phone-width checks
 
 This is a mobile-web review checkpoint. Standalone scheduled tasks appear in Today and Tasks. Calendar’s main timeline still draws from Calendar event records, leaving a gap when someone expects all their timed commitments in that view. Every reachable action, invalid or foreign record, offline state and return path still needs full acceptance. Keep the installed private iPhone baseline separate and hold private-beta signoff pending device and live-dependency acceptance.
 
+## Dec 30 scheduled activity and Calendar acceptance
+
+This checkpoint continues draft PR #327 from `ae86bbf5b54782f8dceb313b2d02818faa839265`. It applies to the existing interface while the owner reviews a separate visual direction. The unified timeline and guided activity contracts can carry forward to that design.
+
+| Workflow | Acceptance criterion | Implementation and remaining boundaries |
+| --- | --- | --- |
+| Known activity handoff | Open the exact owned activity, see its first step and primary control at phone width, keep resources and edits optional, and preserve an interrupted activity until an explicit replacement. | Calendar, scoped DW conversation, and existing plan/scheduled-workout entry points use the verified activity where available. A video link is a resource. Resume matches the source identity. Event outcomes write one current receipt per occurrence. Standalone tasks and weekly routines keep their guided session progress; task completion remains an explicit action in Tasks, and Weekly Review guided outcomes are tied to Calendar events. |
+| Calendar, Today, and Home | Show timed events, tasks and weekly routines in chronological order. Keep an explicitly linked mirror from creating two commitments. Preserve independent records sharing their title or time. | Agenda, Day, Week and Month use the owner’s dated projection. The Events view remains the searchable list of saved event records. Next-up and adjustment paths open the matching record. Imported entries have a read-only detail. Guest Calendar offers an exact sign-in return. |
+| Recurrence and review | Use the selected occurrence for the activity, the saved guided step and Weekly Review. Handle invalid or foreign identifiers without revealing another account’s data. | Newly authored series keep their time zone across devices. Existing series without stored zones retain viewer-zone expansion. The original saved series can be edited. Generated occurrences support guided work and review; editing or deleting an individual generated slot remains open. Historical outcomes remain available even after the series changes. |
+| Failure, privacy, and return | Exercise loaded, empty, loading, retry, offline, permission and one-step return flows through their real entry points. | The touch walkthroughs cover these states on the selected Calendar, DW, task, review and cross-app navigation workflows. Native permissions, assistive technology and live integrations require separate acceptance. Secondary-route actions still need a broader pass. |
+
+Reproduce the mobile regression with `scripts/verify-dwai-browser.mjs` and the timed fictional day with `scripts/verify-dwai-day.sh`, using the compiled app, temporary PostgreSQL and local Chromium. Server suites cover owner isolation, linked identity, exact generated recurrence and idempotent reporting. Private-beta signoff remains open.
+
+**Verified:** The timed day passed through a failed offline edit, low-energy adjustment, opening the exact workout from DW’s support options, simulated camera permission denial, resume after cold Home, one Review receipt and the following morning. The final client suite passed 672 tests. The focused server suites passed 60 tests, and 10 mounted HTTP tests passed on fresh PostgreSQL. A task with a saved start and no end appears at that time, can be guided and leaves time slots available for bookings. The short-viewport browser run captured the exact workout, task and routine previews and verified that names alone do not identify sessions.
+
 ## Owners and dependencies for remaining review
 
 - **Physical test devices:** iOS and Android for voice, microphone/camera permissions, native reminders, assistive technologies and interrupted sessions. Use consenting testers with fictional records.
