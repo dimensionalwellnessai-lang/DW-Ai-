@@ -4,12 +4,21 @@ import { registerRoutes } from "./routes";
 import { registerOperatingCycleRoutes } from "./routes/operating-cycle";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+import { createServer as createHttpsServer } from "https";
+import { readFileSync } from "fs";
 import { runMigrations } from "./migrate";
 import { registerBillingWebhook } from "./routes/billing";
 import { installRouteDuplicateAudit } from "./lib/route-audit";
 
 const app = express();
 app.set("trust proxy", 1);
+const privateTestCert = process.env.DWAI_TEST_TLS_CERT;
+const privateTestKey = process.env.DWAI_TEST_TLS_KEY;
+const bindHost = process.env.DWAI_BIND_HOST;
+if ((privateTestCert || privateTestKey) && (!privateTestCert || !privateTestKey || !bindHost)) {
+  throw new Error("Private test HTTPS requires a certificate, key, and explicit bind address.");
+}
+const privateTestTls = Boolean(privateTestCert && privateTestKey);
 
 // Security headers — applied before any route
 app.use(
@@ -46,7 +55,9 @@ app.use(
 // route, so duplicates become silent dead code (see Task #139 fallout).
 // Install BEFORE any route registration so every registration is audited.
 installRouteDuplicateAudit(app);
-const httpServer = createServer(app);
+const httpServer = privateTestCert && privateTestKey
+  ? createHttpsServer({ cert: readFileSync(privateTestCert), key: readFileSync(privateTestKey) }, app)
+  : createServer(app);
 
 declare module "http" {
   interface IncomingMessage {
@@ -109,6 +120,8 @@ app.use((req, res, next) => {
   }
 
   await registerRoutes(httpServer, app);
+  // This mode terminates TLS itself, so trust the socket for client addresses.
+  if (privateTestTls) app.disable("trust proxy");
   registerOperatingCycleRoutes(app);
 
   // Initialize web push + start the server-side reminder scheduler so
@@ -228,8 +241,8 @@ app.use((req, res, next) => {
   httpServer.listen(
     {
       port,
-      host: "0.0.0.0",
-      reusePort: true,
+      host: bindHost || "0.0.0.0",
+      reusePort: process.platform === "linux" && !privateTestTls,
     },
     () => {
       log(`serving on port ${port}`);

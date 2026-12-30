@@ -7,11 +7,12 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 const origin = new URL(process.env.DWAI_HTTP_ORIGIN ?? "http://127.0.0.1:55440");
 const db = new URL(process.env.DATABASE_URL ?? "postgres://invalid");
+const directHttps = origin.protocol === "https:";
 if (process.env.DWAI_DISPOSABLE_DB !== "YES" ||
     !["127.0.0.1", "localhost"].includes(origin.hostname) ||
     !["127.0.0.1", "localhost"].includes(db.hostname) ||
     db.username !== "dwai_test" || !/^\/dwai_[a-z0-9_]+$/.test(db.pathname) ||
-    origin.protocol !== "http:" || origin.pathname !== "/") {
+    (!directHttps && origin.protocol !== "http:") || origin.pathname !== "/") {
   throw new Error("Refusing non-disposable test environment.");
 }
 
@@ -24,7 +25,7 @@ function client() {
     const response = await fetch(url, {
       method, redirect: "manual", signal: AbortSignal.timeout(20_000),
       headers: {
-        "x-forwarded-proto": "https",
+        ...(directHttps ? {} : {"x-forwarded-proto": "https"}),
         ...(cookies.size ? {cookie: [...cookies].map(([k,v]) => `${k}=${v}`).join("; ")} : {}),
         ...(csrf ? {"x-csrf-token": csrf} : {}),
         ...(body === undefined ? {} : {"content-type": "application/json"}),
