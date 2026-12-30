@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useLocation, useSearch } from "wouter";
+import { Link, useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import {
   addDays, addMonths, addWeeks, eachDayOfInterval, endOfMonth, endOfWeek,
@@ -22,13 +22,15 @@ import {
   AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { calendarActivityHref, calendarDate } from "@/lib/calendar-activity";
-import { calendarDetails, calendarQueryKey, createCalendarEvent, rememberCalendarEvent } from "@/lib/calendar-records";
+import { calendarDetails, calendarQueryKey, createCalendarEvent, rememberCalendarEvent, reportedCalendarStatus, useCalendarOutcomes } from "@/lib/calendar-records";
+import { guidedCalendarStatusLabels, type GuidedCalendarStatus } from "@shared/guided-calendar-outcome";
 import { calendarEventHref, calendarViewHref, readCalendarView } from "@/lib/calendar-view";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { JourneyLink, useJourneyNavigation, useJourneyScroll } from "@/lib/journey-navigation";
 
-type ScheduledEvent = { event: CalendarEvent; start: Date | null; end: Date | null };
+type ScheduledEvent = { event: CalendarEvent; start: Date | null; end: Date | null; outcome?: GuidedCalendarStatus };
 
 const eventLabels: Record<string, string> = {
   workout: "Workout",
@@ -79,18 +81,20 @@ function EventList({ rows, groupFrom, onOpen }: {
             {group.map(row => (
               <li key={row.event.id} data-testid={"event-card-" + row.event.id}>
                 <button
+                  id={"calendar-event-link-" + row.event.id}
                   type="button"
                   aria-label={"Open event: " + row.event.title}
                   onClick={() => onOpen(row)}
                   className="flex w-full min-h-14 items-center gap-3 px-1 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
-                  <span className="w-[5.2rem] shrink-0 text-xs text-muted-foreground tabular-nums">
-                    {row.start && groupFrom && row.start < groupFrom ? "Continues" : eventTime(row)}
+                  <span className="w-[4.4rem] shrink-0 text-xs text-muted-foreground tabular-nums">
+                    {row.start && groupFrom && row.start < groupFrom ? "Continues"
+                      : row.start && !calendarDetails(row.event.linkedMeta).isAllDay ? format(row.start, "h:mm a") : eventTime(row)}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5 border-s border-primary/35 ps-3 text-sm">
                     <span className="break-words font-medium">{row.event.title}</span>
-                    {eventLabels[row.event.eventType ?? ""] && (
-                      <span className="text-xs text-muted-foreground">{eventLabels[row.event.eventType ?? ""]}</span>
+                    {(row.outcome || eventLabels[row.event.eventType ?? ""]) && (
+                      <span className="text-xs text-muted-foreground">{row.outcome ? guidedCalendarStatusLabels[row.outcome] : eventLabels[row.event.eventType ?? ""]}</span>
                     )}
                   </span>
                   <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -161,7 +165,7 @@ function EventTasks({ eventId }: { eventId: string }) {
     queryFn: async () => (await apiRequest("GET", url)).json(),
     retry: false,
   });
-  if (tasks.isPending) return <p role="status" className="text-sm text-muted-foreground">Loading event steps…</p>;
+  if (tasks.isPending) return <p role="status" className="text-sm text-muted-foreground">{tasks.fetchStatus === "paused" ? "Reconnect to check the event steps." : "Loading event steps…"}</p>;
   if (tasks.isError) return (
     <p role="status" className="text-sm">Couldn’t load event steps. <button type="button" className="underline" onClick={() => void tasks.refetch()}>Retry</button></p>
   );
@@ -178,8 +182,10 @@ function EventTasks({ eventId }: { eventId: string }) {
 
 export default function CalendarMonthPage() {
   usePageMeta("Calendar", "View and manage your scheduled events.");
-  const [, navigate] = useLocation();
+  const journey = useJourneyNavigation();
   const search = useSearch();
+  const queryParams = new URLSearchParams(search);
+  const earlierOpen = queryParams.get("earlier") === "1";
   const today = new Date();
   const state = readCalendarView(search, today);
   const { user } = useAuth();
@@ -188,28 +194,35 @@ export default function CalendarMonthPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState(false);
-  const [searchEvents, setSearchEvents] = useState("");
+  const searchEvents = queryParams.get("q") ?? "";
   const scroll = useRef<HTMLDivElement>(null);
   const eventHeading = useRef<HTMLHeadingElement>(null);
+  const lastOpened = useRef<string | null>(null);
 
   const events = useQuery<CalendarEvent[]>({ queryKey: calendarQueryKey, enabled: Boolean(user), retry: false });
+  const outcomes = useCalendarOutcomes(user?.id);
   const rows = useMemo<ScheduledEvent[]>(() => (events.data ?? [])
-    .map(event => ({ event, start: calendarDate(event.startTime), end: calendarDate(event.endTime) }))
-    .sort((a, b) => (a.start?.getTime() ?? Infinity) - (b.start?.getTime() ?? Infinity) || a.event.id.localeCompare(b.event.id)), [events.data]);
+    .map(event => ({ event, start: calendarDate(event.startTime), end: calendarDate(event.endTime), outcome: reportedCalendarStatus(event, outcomes.data) }))
+    .sort((a, b) => (a.start?.getTime() ?? Infinity) - (b.start?.getTime() ?? Infinity) || a.event.id.localeCompare(b.event.id)), [events.data, outcomes.data]);
   const selected = rows.find(row => row.event.id === state.eventId);
   const isSignedOut = !user || (events.error instanceof Error && events.error.message.startsWith("401"));
-  const dateKey = format(state.date, "yyyy-MM-dd");
   const returnPath = calendarViewHref(state.returnView, state.date);
   const calendarPath = state.showingEvent && state.eventId
     ? calendarEventHref(state.eventId, state.date, state.returnView)
     : calendarViewHref(state.view, state.date);
-  const go = (path: string) => navigate(path, { replace: true });
+  const calendarReady = isSignedOut || Boolean(events.data) || events.isError;
+  const scrollParams = new URLSearchParams(queryParams);
+  scrollParams.delete("earlier");
+  useJourneyScroll("calendar:" + (user?.id ?? "guest") + ":" + scrollParams.toString(), scroll, calendarReady);
 
-  useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [state.view, state.showingEvent, state.eventId, dateKey]);
   const selectedId = selected?.event.id;
   useEffect(() => {
     if (state.showingEvent && selectedId) eventHeading.current?.focus({ preventScroll: true });
-  }, [state.showingEvent, selectedId]);
+    if (!state.showingEvent && lastOpened.current && calendarReady) {
+      document.getElementById("calendar-event-link-" + lastOpened.current)?.focus({ preventScroll: true });
+      lastOpened.current = null;
+    }
+  }, [state.showingEvent, selectedId, calendarReady]);
 
   const dayStart = startOfDay(state.date);
   const firstDay = state.view === "week" ? startOfWeek(state.date) : dayStart;
@@ -219,6 +232,10 @@ export default function CalendarMonthPage() {
     : state.view === "agenda"
       ? rows.filter(row => row.start && (row.start >= dayStart || (row.end && row.end > dayStart)))
       : rows.filter(row => overlaps(row, firstDay, lastDay));
+  const agendaToday = state.view === "agenda" && isToday(state.date);
+  const earlier = agendaToday ? visible.filter(row => row.start && row.start < today && (row.end ?? row.start) <= today) : [];
+  const earlierIds = new Set(earlier.map(row => row.event.id));
+  const upcoming = agendaToday ? visible.filter(row => !earlierIds.has(row.event.id)) : visible;
   const periodLabel = state.view === "month"
     ? format(state.date, "MMMM yyyy")
     : state.view === "week"
@@ -229,11 +246,18 @@ export default function CalendarMonthPage() {
     const next = state.view === "month" ? addMonths(state.date, direction)
       : state.view === "week" ? addWeeks(state.date, direction)
       : addDays(state.date, direction);
-    go(calendarViewHref(state.view, next));
+    journey.replace(calendarViewHref(state.view, next));
   }
 
   function openEvent(row: ScheduledEvent) {
-    go(calendarEventHref(row.event.id, state.date, state.view));
+    lastOpened.current = row.event.id;
+    journey.open(calendarEventHref(row.event.id, state.date, state.view));
+  }
+
+  function changeSearch(value: string) {
+    const url = new URL(calendarViewHref("events", state.date), window.location.origin);
+    if (value) url.searchParams.set("q", value);
+    journey.replace(url.pathname + url.search);
   }
 
   const addEvent = () => setComposer({ date: selected?.start ?? state.date });
@@ -242,6 +266,9 @@ export default function CalendarMonthPage() {
   const owner = user?.id;
   const location = selected ? calendarDetails(selected.event.linkedMeta).location : null;
   const dimension = selected?.event.dimensionTags?.[0];
+  const fromPath = journey.origin?.split(/[?#]/, 1)[0];
+  const backLabel = fromPath === "/command-center" ? "Back to Home" : fromPath === "/day/start" ? "Back to Today"
+    : fromPath === "/my-life" ? "Back to My Life" : "Back to Calendar";
 
   async function deleteEvent() {
     if (!selected || deleting) return;
@@ -252,7 +279,7 @@ export default function CalendarMonthPage() {
       queryClient.setQueryData<CalendarEvent[]>(calendarQueryKey, current => current?.filter(event => event.id !== selected.event.id));
       void queryClient.invalidateQueries({ queryKey: calendarQueryKey });
       setDeleteOpen(false);
-      go(returnPath);
+      journey.back(returnPath);
     } catch {
       setDeleteError(true);
     } finally {
@@ -268,8 +295,9 @@ export default function CalendarMonthPage() {
         showBack={state.showingEvent}
         backPath={state.showingEvent ? returnPath : undefined}
         replaceBack
-        backLabel="Back to calendar"
-        rightContent={!isSignedOut && (
+        backLabel={backLabel}
+        showSearch={isSignedOut && !state.showingEvent}
+        rightContent={!isSignedOut && !state.showingEvent && (
           <div className="flex items-center gap-1">
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
@@ -279,7 +307,7 @@ export default function CalendarMonthPage() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem className="min-h-11" onSelect={() => setConnectionsOpen(true)}>Calendar connections</DropdownMenuItem>
-                <DropdownMenuItem className="min-h-11" onSelect={() => go("/calendar/manage?" + new URLSearchParams({ returnTo: calendarPath }))}>Calendar tools and imports</DropdownMenuItem>
+                <DropdownMenuItem className="min-h-11" onSelect={() => journey.open("/calendar/manage?" + new URLSearchParams({ returnTo: calendarPath }))}>Calendar tools and imports</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
             <Button variant="ghost" size="icon" className="size-11" onClick={addEvent} aria-label="Add event" data-testid="button-add-event">
@@ -288,8 +316,8 @@ export default function CalendarMonthPage() {
           </div>
         )}
       />
-      <CalendarViewNav active={state.view} panelId="calendar-panel" onChange={view => go(calendarViewHref(view, state.date))} />
-      <div ref={scroll} id="calendar-panel" role="tabpanel" aria-labelledby={"calendar-tab-" + state.view} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px] pb-5">
+      {!state.showingEvent && <CalendarViewNav active={state.view} panelId="calendar-panel" onChange={view => journey.replace(calendarViewHref(view, state.date))} />}
+      <div ref={scroll} id="calendar-panel" role={state.showingEvent ? "region" : "tabpanel"} aria-label={state.showingEvent ? "Event details" : undefined} aria-labelledby={state.showingEvent ? undefined : "calendar-tab-" + state.view} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px] pb-5">
         <div className="mx-auto w-full max-w-2xl">
           {isSignedOut ? (
             <CalendarMessage title="Sign in to see your calendar" description="Use your account to see saved events or add a new one.">
@@ -309,24 +337,37 @@ export default function CalendarMonthPage() {
               {state.showingEvent ? (
                 selected ? (
                   <article data-testid={"event-card-" + selected.event.id} className="space-y-4 py-5">
-                    <div className="space-y-1">
+                    <div className="space-y-2">
+                      {eventLabels[selected.event.eventType ?? ""] && <p className="text-sm text-primary">{eventLabels[selected.event.eventType ?? ""]}</p>}
                       <h2 ref={eventHeading} tabIndex={-1} className="break-words text-2xl font-medium focus:outline-none">{selected.event.title}</h2>
                       <p className="text-sm text-muted-foreground">{selected.start && format(selected.start, "EEEE, MMMM d") + " · "}{eventTime(selected)}</p>
+                      {selected.outcome && <p role="status" className="text-sm text-primary">{guidedCalendarStatusLabels[selected.outcome]}</p>}
                       {dimension && <p className="text-xs capitalize text-muted-foreground">{dimension}</p>}
                     </div>
-                    {location && <p className="text-sm">{location}</p>}
-                    {selected.event.description && <p className="whitespace-pre-wrap break-words text-sm">{selected.event.description}</p>}
+                    {location && <p className="text-sm text-muted-foreground">{location}</p>}
+                    <div className="flex flex-wrap items-center gap-2 border-b border-border/60 pb-4">
+                      {selected.outcome === "completed"
+                        ? <Button variant="outline" asChild className="min-h-11"><JourneyLink href="/my-life?view=review">Open Weekly Review</JourneyLink></Button>
+                        : <CalendarTogetherButton event={selected.event} />}
+                      <Button variant="outline" asChild className="min-h-11">
+                        <JourneyLink href={"/talk?" + new URLSearchParams({ calendarEvent: selected.event.id })}>Talk to DW about this event</JourneyLink>
+                      </Button>
+                      {calendarActivityHref(selected.event) && <Button variant="ghost" asChild className="min-h-11"><JourneyLink href={calendarActivityHref(selected.event)!}>Open related plan</JourneyLink></Button>}
+                    </div>
+                    {selected.event.description && <div className="space-y-2"><h3 className="text-sm font-medium">Notes</h3><p className="whitespace-pre-wrap break-words text-sm">{selected.event.description}</p></div>}
                     <EventTasks eventId={selected.event.id} />
                     <div className="flex flex-wrap items-center gap-2">
-                      <CalendarTogetherButton event={selected.event} />
-                      <Button variant="outline" className="min-h-11" onClick={() => setComposer({ date: selected.start ?? state.date, event: selected.event })}>Edit event</Button>
-                      <Button variant="ghost" asChild className="min-h-11">
-                        <Link href={"/talk?" + new URLSearchParams({ calendarEvent: selected.event.id })}>Talk to DW about this event</Link>
-                      </Button>
-                      {calendarActivityHref(selected.event) && <Button variant="ghost" asChild className="min-h-11"><Link href={calendarActivityHref(selected.event)!}>Open related plan</Link></Button>}
+                      <Button variant="ghost" className="min-h-11 px-0" onClick={() => setComposer({ date: selected.start ?? state.date, event: selected.event })}>Edit event</Button>
+                      <DropdownMenu modal={false}>
+                        <DropdownMenuTrigger asChild><Button variant="ghost" className="size-11" aria-label="Event actions"><Ellipsis className="size-5" aria-hidden="true" /></Button></DropdownMenuTrigger>
+                        <DropdownMenuContent><DropdownMenuItem className="min-h-11 text-destructive" onSelect={() => { setDeleteError(false); setDeleteOpen(true); }}>Delete event</DropdownMenuItem></DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
-                    <Button variant="ghost" className="min-h-11 px-0 text-destructive" onClick={() => { setDeleteError(false); setDeleteOpen(true); }}>Delete event</Button>
                   </article>
+                ) : events.isError ? (
+                  <CalendarMessage title="Couldn’t confirm this event" description="Check your connection and try again.">
+                    <Button className="min-h-11" variant="outline" onClick={() => void events.refetch()}>Retry</Button>
+                  </CalendarMessage>
                 ) : (
                   <CalendarMessage title="Event unavailable" description="Open an event from your calendar to see its details." />
                 )
@@ -337,28 +378,48 @@ export default function CalendarMonthPage() {
                       : state.view === "day" ? format(state.date, "EEEE, MMM d")
                         : format(state.date, "MMMM yyyy")}
                   </h2>
+                  {agendaToday && (
+                    <JourneyLink href="/day/start?adjust=1" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary">
+                      Adjust today <ChevronRight aria-hidden="true" className="size-4" />
+                    </JourneyLink>
+                  )}
                   {showPeriod && <div className="flex items-center justify-between gap-1 py-2">
                     <Button size="icon" variant="ghost" className="size-11" aria-label={"Previous " + state.view} onClick={() => movePeriod(-1)}><ChevronLeft className="size-4" aria-hidden="true" /></Button>
                     <span className="text-center text-sm font-medium" aria-live="polite">{periodLabel}</span>
                     <Button size="icon" variant="ghost" className="size-11" aria-label={"Next " + state.view} onClick={() => movePeriod(1)}><ChevronRight className="size-4" aria-hidden="true" /></Button>
-                    <Button variant="ghost" className="min-h-11 px-2 text-xs" onClick={() => go(calendarViewHref(state.view, today))}>Today</Button>
+                    <Button variant="ghost" className="min-h-11 px-2 text-xs" onClick={() => journey.replace(calendarViewHref(state.view, today))}>Today</Button>
                   </div>}
-                  {showGrid && <DateGrid date={state.date} rows={rows} week={state.view === "week"} onSelect={day => go(calendarViewHref(state.view === "week" ? "day" : "month", day))} />}
+                  {showGrid && <DateGrid date={state.date} rows={rows} week={state.view === "week"} onSelect={day => journey.replace(calendarViewHref(state.view === "week" ? "day" : "month", day))} />}
                   {state.view === "agenda" && !isToday(state.date) && <div className="flex items-center justify-between border-b border-border/60 py-1">
                     <span className="text-xs text-muted-foreground">From {format(state.date, "MMM d")}</span>
-                    <Button variant="ghost" className="min-h-11 text-xs" onClick={() => go(calendarViewHref("agenda", today))}>Today</Button>
+                    <Button variant="ghost" className="min-h-11 text-xs" onClick={() => journey.replace(calendarViewHref("agenda", today))}>Today</Button>
                   </div>}
-                  {state.view === "events" && rows.length > 0 && <Input className="my-3 min-h-11" type="search" aria-label="Search calendar events" placeholder="Search events" value={searchEvents} onChange={e => setSearchEvents(e.target.value)} />}
+                  {state.view === "events" && rows.length > 0 && <Input className="my-3 min-h-11" type="search" maxLength={120} aria-label="Search calendar events" placeholder="Search events" value={searchEvents} onChange={e => changeSearch(e.target.value)} />}
                   <div className="pt-3">
-                    {visible.length > 0 ? (
-                      <EventList rows={visible} groupFrom={state.view === "events" ? undefined : firstDay} onOpen={openEvent} />
+                    {upcoming.length > 0 ? (
+                      <EventList rows={upcoming} groupFrom={state.view === "events" ? undefined : firstDay} onOpen={openEvent} />
                     ) : events.isError ? null : (
                       <CalendarMessage
-                        title={state.view === "events" && searchEvents ? "No matching events" : "No events scheduled"}
+                        title={state.view === "events" && searchEvents ? "No matching events" : earlier.length ? "Nothing else scheduled" : "No events scheduled"}
                         description={state.view === "events" && searchEvents ? "Try a different search." : "Add an event when you’re ready."}
                       >
                         {!(state.view === "events" && searchEvents) && <Button variant="outline" className="min-h-11" onClick={addEvent}>Add an event</Button>}
                       </CalendarMessage>
+                    )}
+                    {earlier.length > 0 && (
+                      <details open={earlierOpen} className="mt-5 border-t border-border/60" onToggle={event => {
+                        const open = event.currentTarget.open;
+                        if (open === earlierOpen) return;
+                        const toggled = new URLSearchParams(queryParams);
+                        if (open) toggled.set("earlier", "1");
+                        else toggled.delete("earlier");
+                        journey.replace("/calendar" + (toggled.size ? "?" + toggled : ""));
+                      }}>
+                        <summary className="flex min-h-11 items-center gap-2 py-2 text-sm font-medium text-muted-foreground cursor-pointer">
+                          <ChevronRight className="size-4" aria-hidden="true" /> Earlier today ({earlier.length})
+                        </summary>
+                        <EventList rows={earlier} groupFrom={dayStart} onOpen={openEvent} />
+                      </details>
                     )}
                   </div>
                 </>
@@ -381,7 +442,9 @@ export default function CalendarMonthPage() {
               rememberCalendarEvent(saved);
             }
             setComposer(null);
-            go(calendarEventHref(saved.id, calendarDate(saved.startTime) ?? composer.date, state.returnView));
+            const href = calendarEventHref(saved.id, calendarDate(saved.startTime) ?? composer.date, state.returnView);
+            if (editing) journey.replace(href);
+            else journey.open(href);
           }}
         />
       )}

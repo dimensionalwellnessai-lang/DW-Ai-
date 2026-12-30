@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useRoute, useLocation } from "wouter";
+import { Link, useRoute, useLocation, useSearch } from "wouter";
+import { useJourneyNavigation } from "@/lib/journey-navigation";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -174,15 +175,26 @@ function PlanChatPanel({ planId }: { planId: string }) {
   );
 }
 
-function MilestonesPanel({ planId }: { planId: string }) {
+function MilestonesPanel({ planId, selectedId }: { planId: string; selectedId?: string | null }) {
   const { toast } = useToast();
   const [newTitle, setNewTitle] = useState("");
   const [newDue, setNewDue] = useState("");
   const [proposals, setProposals] = useState<{ title: string }[] | null>(null);
 
-  const { data: milestones = [] } = useQuery<ProjectMilestone[]>({
+  const { data: milestones, isPending, isError, fetchStatus, refetch } = useQuery<ProjectMilestone[]>({
     queryKey: ["/api/plans", planId, "milestones"],
   });
+  const selected = milestones?.some(milestone => milestone.id === selectedId);
+  const selectedRow = useRef<HTMLLIElement>(null);
+
+  useEffect(() => {
+    if (!selected) return;
+    const row = selectedRow.current;
+    // The responsive workspace renders both the mobile and desktop layouts.
+    if (!row?.getClientRects().length) return;
+    row.scrollIntoView({ block: "nearest" });
+    row.focus({ preventScroll: true });
+  }, [selected, selectedId]);
 
   const createMutation = useMutation({
     mutationFn: async (payload: { title: string; dueDate?: string | null }) => {
@@ -330,14 +342,23 @@ function MilestonesPanel({ planId }: { planId: string }) {
         </Button>
       </div>
 
-      {milestones.length === 0 ? (
+      {isPending && <p role="status" className="py-4 text-center text-sm text-muted-foreground">{fetchStatus === "paused" ? "Reconnect to load milestones." : "Loading milestones…"}</p>}
+      {isError && <div role="alert" className="flex items-center justify-between gap-2 text-sm">
+        <p>Milestones couldn’t refresh.</p>
+        <Button variant="outline" size="sm" onClick={() => void refetch()}>Retry</Button>
+      </div>}
+      {milestones && selectedId && !selected && <p role="status" className="pb-2 text-sm text-muted-foreground">That milestone is no longer in this plan.</p>}
+      {milestones?.length === 0 && (
         <p className="text-sm text-muted-foreground text-center py-4">No milestones yet.</p>
-      ) : (
+      )}
+      {!!milestones?.length && (
         <ul className="space-y-1.5">
           {milestones.map((m) => (
             <li
               key={m.id}
-              className="flex items-center gap-2 group"
+              ref={m.id === selectedId ? selectedRow : undefined}
+              tabIndex={m.id === selectedId ? -1 : undefined}
+              className={m.id === selectedId ? "group flex items-center gap-2 rounded-md bg-primary/10 outline outline-1 outline-primary/60" : "group flex items-center gap-2"}
               data-testid={`milestone-${m.id}`}
             >
               <Checkbox
@@ -704,6 +725,19 @@ export default function PlanDetailPage() {
   const [, params] = useRoute<{ planId: string }>("/plans/:planId");
   const [, navigate] = useLocation();
   const planId = params?.planId || "";
+  const search = useSearch();
+  const { replace } = useJourneyNavigation();
+  const query = new URLSearchParams(search);
+  const selectedMilestone = query.get("milestone");
+  const requestedTab = query.get("view");
+  const activeTab = selectedMilestone || requestedTab === "milestones" ? "milestones" : requestedTab === "artifacts" ? "artifacts" : "chat";
+  const planPath = "/plans/" + encodeURIComponent(planId);
+  const chooseTab = (tab: string) => {
+    query.delete("milestone");
+    if (tab === "chat") query.delete("view");
+    else query.set("view", tab);
+    replace(planPath + (query.size ? `?${query}` : ""));
+  };
   usePageMeta("Plan", "Plan workspace with DW conversation, milestones, and artifacts.");
   const { toast } = useToast();
   const { user } = useAuth();
@@ -754,7 +788,7 @@ export default function PlanDetailPage() {
   const unavailable = !planId || errorCode === "403" || errorCode === "404";
   if (needsAccount || unavailable || !plan) {
     const backPath = needsAccount ? "/my-life" : "/plans";
-    const login = "/login?" + new URLSearchParams({ returnTo: "/plans/" + encodeURIComponent(planId) });
+    const login = "/login?" + new URLSearchParams({ returnTo: planPath + (search ? `?${search}` : "") });
     const waiting = isPending && !needsAccount && !unavailable;
     return (
       <div>
@@ -794,7 +828,7 @@ export default function PlanDetailPage() {
       <div className="flex-1 overflow-hidden">
         {/* Mobile: tabbed */}
         <div className="lg:hidden h-full">
-          <Tabs defaultValue="chat" className="h-full flex flex-col">
+          <Tabs value={activeTab} onValueChange={chooseTab} className="h-full flex flex-col">
             <TabsList className="grid w-full grid-cols-3 mx-4 mt-3" style={{ width: "auto" }}>
               <TabsTrigger value="chat" data-testid="tab-chat">Chat</TabsTrigger>
               <TabsTrigger value="milestones" data-testid="tab-milestones">Milestones</TabsTrigger>
@@ -804,7 +838,7 @@ export default function PlanDetailPage() {
               <PlanChatPanel planId={planId} />
             </TabsContent>
             <TabsContent value="milestones" className="flex-1 overflow-auto p-4">
-              <MilestonesPanel planId={planId} />
+              <MilestonesPanel planId={planId} selectedId={selectedMilestone} />
             </TabsContent>
             <TabsContent value="artifacts" className="flex-1 overflow-auto p-4">
               <ArtifactsPanel planId={planId} />
@@ -822,7 +856,7 @@ export default function PlanDetailPage() {
               <ArtifactsPanel planId={planId} />
             </div>
             <div className="p-4 overflow-auto flex-1">
-              <MilestonesPanel planId={planId} />
+            <MilestonesPanel planId={planId} selectedId={selectedMilestone} />
             </div>
           </div>
         </div>

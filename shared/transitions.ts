@@ -1,5 +1,6 @@
 import { agendaFor, occurrences, type CycleBlock } from "./operating-cycle";
 import type { SupportPreference } from "./recovery";
+import { guidedCalendarKey } from "./guided-calendar-outcome";
 // Deterministic, provider-free transition policy. The schedule is not evidence
 // that the user is doing any activity. Only explicit actions record outcomes.
 export const transitionStatuses = ["pending", "preparing", "ready", "started", "completed", "partial", "skipped", "rest"] as const;
@@ -120,7 +121,7 @@ export function applyTransition(record: TransitionRecord, action: TransitionActi
   if (requested === "ready" && !["pending", "preparing"].includes(record.status)) return null;
   return { ...record, status: requested, revision: record.revision + 1 };
 }
-export function buildTransitionView(tasks: TimedTask[], events: TimedEvent[], records: TransitionRecord[], preferences: TransitionPreferences, now: Date, blocks?: CycleBlock[]): TransitionView {
+export function buildTransitionView(tasks: TimedTask[], events: TimedEvent[], records: TransitionRecord[], preferences: TransitionPreferences, now: Date, blocks?: CycleBlock[], completedGuided = new Set<string>()): TransitionView {
   const { items, excluded } = collectOccurrences(tasks, events, preferences.timeZone ? transitionWindow(now.getTime(), preferences.timeZone, blocks) : undefined);
   const at = now.toISOString();
   const states = new Map(records.map(r => [r.key, r]));
@@ -129,7 +130,7 @@ export function buildTransitionView(tasks: TimedTask[], events: TimedEvent[], re
     const conflicts = items.filter(other => other.key !== item.key && other.end && item.end && other.start < end && other.end > item.start).length;
     return { ...item, conflicts, record: states.get(item.key) || blankRecord(item.key) };
   });
-  const unresolved = decorated.filter(item => !isTerminal(item.record.status));
+  const unresolved = decorated.filter(item => !isTerminal(item.record.status) && !isGuidedComplete(item, completedGuided));
   const current = unresolved.find(item => item.start <= at && !!item.end && item.end > at) || null;
   // Never treat elapsed time as completion; a recent elapsed activity is
   // labeled as awaiting outcome, not assumed missed or performed.
@@ -137,6 +138,12 @@ export function buildTransitionView(tasks: TimedTask[], events: TimedEvent[], re
   const next = unresolved.find(item => item.start > at) || null;
   const lastReported = decorated.filter(item => isTerminal(item.record.status)).at(-1) || null;
   return { preferences, now: current, next, recent, lastReported, savedNotes: records.filter(record => !!record.note), excluded, asOf: at };
+}
+export function isGuidedComplete(item: Occurrence, completed: ReadonlySet<string>) {
+  return item.kind === "event" && !item.external && completed.has(guidedCalendarKey({
+    eventId: item.sourceId,
+    occurrenceStart: item.recurring ? item.start : null,
+  }));
 }
 export function localMinutes(when: Date, zone: string): number {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(when);

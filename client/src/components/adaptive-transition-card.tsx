@@ -1,4 +1,5 @@
-import { calendarEventHref } from "@/lib/calendar-view";
+import { calendarEventHref, calendarViewHref } from "@/lib/calendar-view";
+import { JourneyLink, useJourneyNavigation } from "@/lib/journey-navigation";
 import {useTransitionProjection} from "@/hooks/use-life-projections";
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -11,6 +12,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { transitionChatUrl, type TransitionView, type TransitionItem, type TransitionAction, type TransitionRecord } from "@shared/transitions";
 import { supportCues } from "@shared/recovery";
+import { homeTransition } from "@/features/home/home-rail-policy";
 
 function scheduledTime(item: TransitionItem, zone?: string | null) {
   return new Intl.DateTimeFormat(undefined, { timeZone: zone || undefined, weekday: "short", hour: "numeric", minute: "2-digit" }).format(new Date(item.start));
@@ -66,9 +68,10 @@ function TransitionControls({ item, zone, queryKey, onPlan,support }: { item: Tr
   );
 }
 
-export function AdaptiveTransitionCard() {
+export function AdaptiveTransitionCard({ compact = false }: { compact?: boolean }) {
   const {user} = useAuth();
   const [, navigate] = useLocation();
+  const { open } = useJourneyNavigation();
   const qc = useQueryClient();
   const queryKey = ["/api/transitions", user?.id || ""];
   const [expanded,setExpanded]=useState(false);
@@ -93,36 +96,45 @@ export function AdaptiveTransitionCard() {
   ) : null;
   const view = query.data;
   const imminent = view.next && Date.parse(view.next.start) - Date.parse(view.asOf) <= view.preferences.leadMinutes * 60000;
-  const focus = (selected ? view[selected] : null) || (imminent ? view.next : null) || view.now || view.next || view.recent;
-  const eventDate = focus?.kind === "event" && !focus.external && !focus.recurring
-    ? calendarDate(focus.start)
-    : null;
+  const lead = homeTransition(view, Date.parse(view.asOf));
+  const focus = (selected ? view[selected] : null) || (compact ? lead?.item : (imminent ? view.next : null) || view.now || view.next || view.recent);
+  const focusDate = focus ? calendarDate(focus.start) ?? undefined : undefined;
+  const eventHref = focus?.kind === "event" && !focus.external && !focus.recurring && focusDate
+    ? calendarEventHref(focus.sourceId, focusDate, "day") : null;
+  const focusHref = eventHref ?? (focus?.kind === "task" ? `/tasks?selected=${encodeURIComponent(focus.sourceId)}` : calendarViewHref(focus ? "day" : "agenda", focusDate));
+  const focusLabel = eventHref ? "Open calendar event" : focus?.kind === "task" ? "Open scheduled task" : focus ? "Open day schedule" : "Open Calendar";
+  const timing = selected || lead?.timing;
+  const actionLabel = timing === "recent" ? "Record what happened" : "Prepare or record outcome";
   return (
     <Card data-testid="adaptive-transition-card">
-      <CardContent className="space-y-3 pt-4">
+      <CardContent className="space-y-2 pt-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-semibold text-sm">Now &amp; next</h2>
-          <Link className="text-xs underline text-primary" href="/calendar?view=agenda">View schedule</Link>
+          <h2 className="font-semibold text-sm">{compact && timing === "recent" ? "Catch up" : "Now & next"}</h2>
+          {!compact && <Link className="text-xs underline text-primary" href="/calendar?view=agenda">View schedule</Link>}
         </div>
-        {(["now","next","recent"] as const).map(kind=> {
+        {compact && focus && (
+          <div className="space-y-0.5">
+            <p className="break-words font-medium">{focus.title}</p>
+            <p className="text-xs text-muted-foreground">{timing === "recent" ? "Outcome still open" : timing === "now" ? "Scheduled now" : "Upcoming"} · {scheduledTime(focus, view.preferences.timeZone)}</p>
+          </div>
+        )}
+        {(!compact || expanded) && (["now","next","recent"] as const).map(kind=> {
           const item = view[kind];
           return item ? <button key={kind} type="button" onClick={()=>{setSelected(kind);setExpanded(true);}} className="w-full flex items-center justify-between gap-3 rounded-lg p-2 text-left hover:bg-muted/40" aria-pressed={focus?.key===item.key}>
             <span><span className="block text-xs text-muted-foreground">{kind==="now" ? "Scheduled now (not observed)" : kind==="next" ? "Next" : "Recent — no outcome reported"}</span><span className="text-sm break-words">{item.title}</span></span>
             <span className="shrink-0 text-xs text-muted-foreground">{scheduledTime(item,view.preferences.timeZone)}</span>
           </button> : null;
         })}
-        {focus && eventDate && (
-          <Link className="inline-flex min-h-10 items-center text-sm text-primary underline" href={calendarEventHref(focus.sourceId, eventDate, "day")}>
-            Open calendar event
-          </Link>
-        )}
-        {!focus && <p className="text-sm text-muted-foreground">No unresolved timed task or calendar event. You can rest or review your existing plan.</p>}
-        <Button className="w-full" size="sm" variant="outline" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?"Hide transition details":focus?"Prepare or record outcome":"Transition preferences"}</Button>
+        {!focus && <p className="text-sm text-muted-foreground">{compact ? "No timed commitments need attention." : "No unresolved timed task or calendar event. You can rest or review your existing plan."}</p>}
+        <div className={compact ? "flex flex-wrap items-center gap-x-3" : "space-y-2"}>
+          {(compact || eventHref) && <JourneyLink className="inline-flex min-h-11 items-center text-sm font-medium text-primary" href={focusHref}>{focusLabel}</JourneyLink>}
+          <Button className={compact ? "min-h-11 px-1" : "w-full"} size="sm" variant={compact ? "ghost" : "outline"} aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded ? "Hide transition details" : focus ? actionLabel : "Transition preferences"}</Button>
+        </div>
         <div hidden={!expanded} className="space-y-3">
         {prefError && <p role="alert" className="text-xs text-destructive">{prefError}</p>}
         <Button size="sm" variant="ghost" disabled={prefs.isPending} onClick={()=>prefs.mutate(!view.preferences.enabled)}>{view.preferences.enabled ? "Turn off advance support" : "Turn on advance support"}</Button>
         <p className="text-xs text-muted-foreground">{view.preferences.enabled ? `Uses your existing ${view.preferences.leadMinutes}-minute reminder preference; ${view.preferences.notificationsEnabled ? "advance reminders are enabled in settings" : "enable pre-task notifications in Accountability settings for push delivery"}.` : "Turn on private, guided advance reminders without creating a separate schedule."}</p>
-        {focus && <TransitionControls key={user.id+focus.key} item={focus} zone={view.preferences.timeZone} queryKey={queryKey} support={view.support} onPlan={()=>navigate("/calendar")}/>}
+        {focus && <TransitionControls key={user.id+focus.key} item={focus} zone={view.preferences.timeZone} queryKey={queryKey} support={view.support} onPlan={()=>open(focusHref)}/>}
         {view.lastReported && <p className="text-xs text-muted-foreground" role="status">Latest reported scheduled outcome: {view.lastReported.title} — {view.lastReported.record.status}.</p>}
         {view.excluded > 0 && <p className="text-xs text-muted-foreground">Some records need an explicit time zone or valid start/end before they can support transitions.</p>}
         {view.savedNotes.length > 0 && <>
@@ -135,7 +147,7 @@ export function AdaptiveTransitionCard() {
             {noteError && <p className="text-xs text-destructive" role="alert">{noteError}</p>}
           </div>}
         </>}
-        <Button className="w-full" variant="outline" size="sm" onClick={()=>navigate(transitionChatUrl())}>Help me transition with DW</Button>
+        <Button className="w-full" variant="outline" size="sm" onClick={()=>open(transitionChatUrl())}>Help me transition with DW</Button>
         <Button className="w-full" variant="ghost" size="sm" onClick={()=>navigate("/accountability")}>Notification settings</Button>
         </div>
       </CardContent>

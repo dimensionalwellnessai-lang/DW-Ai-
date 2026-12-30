@@ -27,8 +27,9 @@ export function registerOperatingCycleRoutes(app: Express) {
   registerRecoveryRoutes(app);
   app.post("/api/operating-cycle/adjust-day",requireAuth,async(req,res)=>{
     const check=dayCheckSchema.safeParse(req.body);
-    if(!check.success)return res.status(400).json({error:"Describe the changes before reviewing your day."});
-    try{res.set("Cache-Control","private,no-store").json(await readDayAdjustment(req.session.userId!,check.data));}
+    const timezone = z.string().max(80).refine(isTimezone).optional().safeParse(req.query.timezone);
+    if(!check.success||!timezone.success)return res.status(400).json({error:"Check the changes and time zone before reviewing your day."});
+    try{res.set("Cache-Control","private,no-store").json(await readDayAdjustment(req.session.userId!,check.data,Date.now(),timezone.data));}
     catch{return res.status(503).json({error:"Could not confirm your current saved day. No changes made."});}
   });
   app.get("/api/operating-cycle/proactive", requireAuth, async (req, res) => {

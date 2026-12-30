@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DimensionOverviewPage from "./dimension-overview";
 import LifeSystemDocumentPage from "./life-system-document";
 import MyProgressPage from "./my-progress";
+import PlanDetailPage from "./plan-detail";
 import SwitchTrainingPage from "./switch-training";
 
 const fixtures = vi.hoisted(() => ({ owner: null as string | null, request: vi.fn() }));
@@ -111,4 +112,26 @@ describe("Progress recommendations", () => {
     expect(screen.getByRole("link", { name: "Try Mind instead" })).toHaveAttribute("href", "/switch/mind?from=progress");
     expect(screen.queryByRole("button", { name: "Save for Later" })).not.toBeInTheDocument();
   });
+});
+
+it("opens the Milestones tab for a specific saved milestone", async () => {
+  fixtures.owner = "fictional-owner";
+  const selected = { id: "saved-milestone", title: "Practice the opening", doneAt: null, dueDate: null };
+  fixtures.request.mockResolvedValue(Response.json({ id: "saved-plan", name: "Learn a routine" }));
+  const queryClient = new QueryClient({ defaultOptions: { queries: {
+    queryFn: async ({ queryKey }) => queryKey.at(-1) === "milestones" ? [selected] : [], retry: false,
+  } } });
+  window.history.replaceState({}, "", "/plans/saved-plan?view=milestones&milestone=saved-milestone");
+  const scrollIntoView = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  try {
+    render(<QueryClientProvider client={queryClient}><PlanDetailPage /></QueryClientProvider>);
+    const milestonesTab = await screen.findByRole("tab", { name: "Milestones" });
+    expect(milestonesTab).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => {
+      expect(screen.getAllByTestId("milestone-saved-milestone").some(row => row.tabIndex === -1)).toBe(true);
+    });
+  } finally {
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+  }
 });

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Moon } from "lucide-react";
-import { Link } from "wouter";
+import { JourneyLink } from "@/lib/journey-navigation";
 import type { WellnessPreferencesData } from "@/lib/wellness-preferences-helpers";
 
 export function CosmicHomeShortcut({ ownerId }: { ownerId?: string }) {
@@ -22,7 +22,7 @@ export function CosmicHomeShortcut({ ownerId }: { ownerId?: string }) {
   if (!ownerId || !preferences.isSuccess || preferences.data?.astrologyEnabled !== true) return null;
 
   return (
-    <Link
+    <JourneyLink
       href="/cosmic"
       className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm text-primary transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       aria-label="Cosmic Hub"
@@ -30,6 +30,6 @@ export function CosmicHomeShortcut({ ownerId }: { ownerId?: string }) {
     >
       <Moon className="h-4 w-4" aria-hidden="true" />
       Cosmic
-    </Link>
+    </JourneyLink>
   );
 }

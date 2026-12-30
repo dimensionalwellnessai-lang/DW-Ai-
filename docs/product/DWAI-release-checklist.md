@@ -89,6 +89,24 @@ The design reference was the approved Dec 29 [67-screen preview](https://chatgpt
 
 **Decision:** The installed candidate remains a no-go for private-beta signoff. The corrected source is a separate review checkpoint. No native installation, hosted build, deployment, production data change, merge or public release was part of this work.
 
+## Dec 30 daily experience review
+
+This checkpoint continues draft PR #327 from `161a983d4b9746ed0263cda4668ba0984b390434`. Review the order in which someone sees and acts on information, plus which context returns when they go back. Use the same DW-centered Home, five tabs, Master Life Plan and contextual conversation.
+
+| Journey | Acceptance criterion | Verified evidence and remaining work |
+| --- | --- | --- |
+| Wake, plan and adapt | Home shows the most relevant owned next action. Keep the orbit available, separate optional tools and return to the same place after a drill-in. Today uses local time and offers a manageable next step from saved commitments. | The compiled 390 px journey passed with real records and an explicit clock in Pacific time. Maya recorded a work task, reported a missed activity and low energy, and returned from the exact 6 PM suggestion with her answers intact. Additional adaptation across life areas and multiple missed days needs acceptance. |
+| Calendar and continuation | One Calendar across all views. Preserve filter, scroll and focus after opening an event. Keep earlier activities available behind a disclosure. Open the exact event in DW and allow the user to send the prepared message. | The phone-width journey saved through Calendar Plus, read back the same event ID, restored the filtered Events position in one step and opened an editable DW draft. Isolated HTTP passed duplicate-save protection and foreign event rejection. Later repeating instances still need occurrence provisioning. |
+| Guided outcome and the next day | Pause on the confirmed step, resume from Home, record one current outcome and stop showing an explicitly completed activity as pending. | The real account and database passed camera denial, text fallback, pause, resume and one current outcome in Weekly Review. Calendar and the day plan read the completed status, Home stopped suggesting it and the next day selected the new saved activity. Updating already-scheduled notifications from these outcomes and native delivery remain unverified. |
+| My Life and Explore | Surface a saved priority and its next milestone before totals. Show real discovery items before optional filters. Preserve the selected context and the way back. | The compiled preview opened both tabs, and focused tests checked the saved milestone and Explore discovery controls and reasons. Actual cross-area follow-through and live discovery sources remain open. |
+| Guest, quiet and failure | Name what is available for guests, preserve confirmed quiet choices, show offline writes as failed until saved, and keep a usable fallback when media is denied. | Compiled mobile and HTTP covered representative guest, owner and quiet flows. The day run confirmed an offline write did not appear as a saved event after reconnect. Camera denial was simulated. VoiceOver, TalkBack, live camera, voice, notifications and connector behavior still require authorized verification. |
+
+Run the replay with `DWAI_DISPOSABLE_DB=YES`, `DWAI_CYCLE_TEST_DB_URL` set to an empty loopback PostgreSQL database and `DWAI_CHROMIUM_PATH` set to a local browser, then run `bash scripts/verify-dwai-day.sh`. The runner advances only the disposable server and browser clocks. The private package runs the compiled app against a separate fictional database and starts with a guided workout; the walkthrough shows a separate scripted full-day fixture.
+
+The offline and permission checks were run in Chromium. The standalone transition and transformation checks passed. A knowledge-scheduler case timed out in the parallel server run and passed on a fresh isolated rerun with its original timeout.
+
+This is a mobile-web review checkpoint. Standalone scheduled tasks appear in Today and Tasks. Calendar’s main timeline still draws from Calendar event records, leaving a gap when someone expects all their timed commitments in that view. Every reachable action, invalid or foreign record, offline state and return path still needs full acceptance. Keep the installed private iPhone baseline separate and hold private-beta signoff pending device and live-dependency acceptance.
+
 ## Owners and dependencies for remaining review
 
 - **Physical test devices:** iOS and Android for voice, microphone/camera permissions, native reminders, assistive technologies and interrupted sessions. Use consenting testers with fictional records.

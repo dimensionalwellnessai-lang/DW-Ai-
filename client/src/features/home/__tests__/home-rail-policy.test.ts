@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {rankHomeRail,validRailPin} from "../home-rail-policy";
+import {homeTransition,rankHomeRail,validRailPin} from "../home-rail-policy";
 import {buildTransitionView} from "@shared/transitions";
 import {journeyView} from "@shared/transformation";
 import {begin,starter,change} from "@shared/together";
@@ -38,5 +38,22 @@ describe("home card ordering",()=>{
   it("does not infer a need to catch up from paused or completed transformation",()=>{
     expect(rankHomeRail({now,journey:journeyView("paused",5)})[0]).toBe("transition");
     expect(rankHomeRail({now,journey:journeyView("completed",90)})[0]).toBe("transition");
+  });
+  it("offers setup ahead of an empty schedule but keeps urgent commitments actionable", () => {
+    const empty = buildTransitionView([], [], [], preferences, new Date(now));
+    expect(rankHomeRail({ now, transitions: empty, setupAvailable: true })[0]).toBe("setup");
+    expect(rankHomeRail({ now, transitions: view(10), setupAvailable: true }).slice(0, 2)).toEqual(["transition", "setup"]);
+  });
+  it("offers a smaller day after a low-capacity check-in without losing a recent outcome", () => {
+    const recent = view(-50);
+    expect(homeTransition(recent, now)).toMatchObject({ timing: "recent", item: { sourceId: "e" } });
+    expect(rankHomeRail({ now, transitions: recent, reducedCapacity: true }).slice(0, 2)).toEqual(["capacity", "transition"]);
+  });
+  it("does not recover a finished outcome and prefers an actual active lesson to a distant commitment", () => {
+    const recent = view(-50).recent!;
+    const distant = view(120);
+    const transitions = { ...distant, recent: { ...recent, record: { ...recent.record, status: "rest" as const } } };
+    expect(homeTransition(transitions, now)).toMatchObject({ timing: "next", imminent: false });
+    expect(rankHomeRail({ now, transitions, journey: journeyView("active", 2) })[0]).toBe("journey");
   });
 });

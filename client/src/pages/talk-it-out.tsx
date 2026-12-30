@@ -47,6 +47,8 @@ import { readTalkDeviceSession, talkDeviceKey, writeTalkDeviceSession } from "@/
 import { calendarDate } from "@/lib/calendar-activity";
 import { calendarEventHref } from "@/lib/calendar-view";
 import type { CalendarEvent } from "@shared/schema";
+import { useJourneyNavigation, useJourneyScroll } from "@/lib/journey-navigation";
+import { takeHomeChatIntent } from "@/features/home/home-chat-intent";
 
 interface ChatMessage {
   role: "assistant" | "user" | "insight";
@@ -190,6 +192,7 @@ export function TalkItOutPage() {
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const search = useSearch();
+  const journey = useJourneyNavigation();
   const { user } = useAuth();
   const isLoggedIn = !!user;
   const ownerId = user?.id;
@@ -206,6 +209,15 @@ export function TalkItOutPage() {
       else sessionStorage.removeItem(draftKey);
     } catch { /* optional device storage */ }
   }, [draftKey, input]);
+  const homeIntentId = new URLSearchParams(search).get("homeIntent");
+  const [homeContext, setHomeContext] = useState<{ id: string; text: string } | null>(null);
+  useEffect(() => {
+    if (!homeIntentId) return;
+    const text = takeHomeChatIntent(ownerId, homeIntentId);
+    if (!text) return;
+    setHomeContext({ id: homeIntentId, text });
+    setInput((draft) => draft.trim() ? draft : text);
+  }, [homeIntentId, ownerId]);
   const calendarEventId = new URLSearchParams(search).get("calendarEvent");
   const validCalendarEventId = calendarEventId && /^[a-zA-Z0-9_-]{1,128}$/.test(calendarEventId)
     ? calendarEventId
@@ -216,7 +228,7 @@ export function TalkItOutPage() {
     retry: false,
     queryFn: async ({ signal }) => {
       const response = await fetch(`/api/calendar/${encodeURIComponent(validCalendarEventId!)}`, { signal, credentials: "include" });
-      if (!response.ok) throw new Error("Calendar activity unavailable");
+      if (!response.ok) throw new Error([401, 403, 404].includes(response.status) ? "Calendar activity unavailable" : "Calendar activity could not be verified");
       const event: CalendarEvent = await response.json();
       if (event.id !== validCalendarEventId || event.userId !== ownerId) throw new Error("Calendar activity unavailable");
       return { id: event.id, title: event.title, startTime: event.startTime };
@@ -224,6 +236,8 @@ export function TalkItOutPage() {
   });
   const activity = calendarContext.data;
   const activityDraft = activity ? `Help me prepare for the Calendar activity “${activity.title}”.` : null;
+  const homeDraft = homeContext?.id === homeIntentId ? homeContext.text : null;
+  const contextualEntry = Boolean(calendarEventId || homeDraft);
   const prefillingActivity = useRef<string | null>(null);
   useEffect(() => {
     if (!activity || !activityDraft || prefillingActivity.current === activity.id) return;
@@ -339,6 +353,7 @@ export function TalkItOutPage() {
   });
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const conversationScrollRef = useRef<HTMLDivElement>(null);
+  useJourneyScroll("dw:" + (ownerId ?? "guest") + ":" + sessionIdRef.current, conversationScrollRef, true, initialSession ? "end" : "start");
 
   const handleSavePlan = (index: number, content: string) => {
     try {
@@ -373,14 +388,24 @@ export function TalkItOutPage() {
   // Daily check-in state (feature-gated)
   const dailyCheckinEnabled = isFeatureEnabled("DAILY_CHECKIN");
   const { todayCheckin, isLoading: checkinLoading, submitCheckin, isSubmitting: checkinSubmitting, submissionFailed: checkinFailed, today } = useDailyCheckin();
-  const showCheckinBanner = dailyCheckinEnabled && !checkinLoading && !todayCheckin &&
+  const showCheckinBanner = !contextualEntry && dailyCheckinEnabled && !checkinLoading && !todayCheckin &&
     !checkinBannerDismissed && (!isLoggedIn || (support.verified && !support.quiet));
 
+  const previousMessageCount = useRef(messages.length);
+  const [showLatest, setShowLatest] = useState(false);
+  function scrollToLatest() {
+    const scroll = conversationScrollRef.current;
+    if (scroll) scroll.scrollTop = scroll.scrollHeight;
+    setShowLatest(false);
+  }
   useEffect(() => {
     const scroll = conversationScrollRef.current;
-    if (messages.length > 1 && scroll?.scrollTo) {
-      scroll.scrollTo({ top: scroll.scrollHeight, behavior: "smooth" });
-    }
+    const grew = messages.length > previousMessageCount.current;
+    previousMessageCount.current = messages.length;
+    if (!scroll || !grew) return;
+    const nearBottom = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 220;
+    if (nearBottom || messages.at(-1)?.role === "user") scrollToLatest();
+    else setShowLatest(true);
   }, [messages]);
 
   // Active conversation and imported context belong to the same person and session.
@@ -921,6 +946,7 @@ export function TalkItOutPage() {
     return acc;
   }, {});
   const isNewConversation = messages.length === 1 && messages[0].role === "assistant";
+  const showWelcome = isNewConversation && !contextualEntry;
   const roleLabel = DW_MODES.find((mode) => mode.id === chatMode)?.label ?? "Companion";
 
   function draftSupportRequest(mode: SupportMode) {
@@ -945,7 +971,10 @@ export function TalkItOutPage() {
       <PageHeader
         title="DW"
         placement="flow"
-        showBack={false}
+        showBack={journey.hasOrigin || Boolean(calendarEventId)}
+        backPath={activity ? calendarEventHref(activity.id, calendarDate(activity.startTime) ?? undefined) : "/command-center"}
+        replaceBack
+        backLabel={calendarEventId ? "Back to activity" : "Back to where you were"}
         rightContent={
           <div className="flex items-center gap-1">
             <button
@@ -1180,28 +1209,42 @@ export function TalkItOutPage() {
         </DialogContent>
       </Dialog>
 
-      <div ref={conversationScrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="dw-conversation-scroll">
+      {contextualEntry && (
+        <div className="shrink-0 border-b border-border/60">
+          <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 py-2">
+            {activity && activityDraft ? (
+              <section className="min-w-0 flex-1" aria-label="Calendar activity" data-testid="dw-calendar-context">
+                <p className="text-xs text-muted-foreground">Calendar activity</p>
+                <h2 className="truncate text-sm font-medium" title={activity.title}>{activity.title}</h2>
+              </section>
+            ) : homeDraft ? (
+              <p className="min-w-0 text-sm text-muted-foreground">Continue from Home</p>
+            ) : calendarEventId && (
+              <p role="status" className="min-w-0 text-sm text-muted-foreground">
+                {calendarContext.fetchStatus === "paused" ? "Reconnect to open your Calendar activity."
+                  : validCalendarEventId && ownerId && calendarContext.isFetching ? "Opening your Calendar activity…"
+                    : calendarContext.error?.message === "Calendar activity could not be verified"
+                      ? "Couldn’t check your Calendar activity."
+                      : "This Calendar activity is unavailable. You can still talk to DW."}
+              </p>
+            )}
+            {calendarContext.error?.message === "Calendar activity could not be verified" && !activity && (
+              <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={() => void calendarContext.refetch()}>Retry</Button>
+            )}
+            {(activityDraft ?? homeDraft) && !input.includes((activityDraft ?? homeDraft)!) && (
+              <Button type="button" variant="ghost" size="sm" className="min-h-11 shrink-0 text-xs text-primary" onClick={() => setInput((draft) => [draft.trim(), activityDraft ?? homeDraft].filter(Boolean).join("\n"))}>
+                Add to draft
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      <div ref={conversationScrollRef} onScroll={() => {
+        const scroll = conversationScrollRef.current;
+        if (showLatest && scroll && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 24) setShowLatest(false);
+      }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="dw-conversation-scroll">
         <div className="mx-auto max-w-2xl space-y-4 px-4 py-5">
-          {validCalendarEventId && ownerId && calendarContext.isFetching && !activity && (
-            <p role="status" className="text-sm text-muted-foreground">Opening your Calendar activity…</p>
-          )}
-          {calendarEventId && (!validCalendarEventId || !ownerId || calendarContext.isError) && (
-            <p role="status" className="text-sm text-muted-foreground">This Calendar activity is unavailable. You can still talk to DW.</p>
-          )}
-          {activity && activityDraft && (
-            <section className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2" aria-label="Calendar activity" data-testid="dw-calendar-context">
-              <h2 className="break-words text-sm font-medium">{activity.title}</h2>
-              <div className="flex flex-wrap items-center gap-3 text-xs text-primary">
-                <button type="button" className="min-h-10" onClick={() => setInput((draft) => draft.includes(activityDraft) ? draft : `${draft.trim()}\n${activityDraft}`.trim())}>
-                  Add activity to draft
-                </button>
-                <button type="button" className="min-h-10" onClick={() => navigate(calendarEventHref(activity.id, calendarDate(activity.startTime) ?? undefined), { replace: true })}>
-                  Back to activity
-                </button>
-              </div>
-            </section>
-          )}
-          {isNewConversation && (
+          {showWelcome && (
             <section className="flex flex-col items-center gap-2 pb-2 text-center" data-testid="chat-orb-header">
               <p className="text-[10px] font-medium uppercase tracking-widest text-primary">DW · Companion</p>
               <h2 className="font-display text-[1.65rem] font-medium leading-tight tracking-tight">Here with you.</h2>
@@ -1227,6 +1270,7 @@ export function TalkItOutPage() {
             </section>
           )}
           {messages.map((message, index) => {
+            if (contextualEntry && isNewConversation && index === 0) return null;
             /* ── Inline insight card ── */
             if (message.role === "insight") {
               return (
@@ -1404,6 +1448,7 @@ export function TalkItOutPage() {
 
       <div className="chat-input-area shrink-0">
         <div className="mx-auto max-w-2xl px-3 pb-3 pt-2 sm:px-4">
+          {showLatest && <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={scrollToLatest}>Jump to latest reply</Button>}
           <div className="mb-1 flex items-start justify-between gap-2 px-1">
             <details className="min-w-0 flex-1" data-testid="dw-conversation-tools">
               <summary className="min-h-9 cursor-pointer py-2 text-xs font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
@@ -1424,7 +1469,7 @@ export function TalkItOutPage() {
                   {voiceModeActive ? <Volume2 className="h-4 w-4" aria-hidden="true" /> : <VolumeX className="h-4 w-4" aria-hidden="true" />}
                   Spoken replies
                 </Button>
-                {!isNewConversation && (
+                {!showWelcome && (
                   <Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5" onClick={() => setVoiceConvOpen(true)} data-testid="button-open-voice-conversation">
                     <Headphones className="h-4 w-4" aria-hidden="true" /> Speak with DW
                   </Button>
@@ -1447,7 +1492,7 @@ export function TalkItOutPage() {
               </div>
               {chatModeReasonOpen && chatModeReason && <p className="pb-2 text-xs text-muted-foreground" data-testid="text-chat-mode-reason">{chatModeReason}</p>}
             </details>
-            {!isNewConversation && (
+            {!showWelcome && (
               <Button type="button" size="sm" variant="ghost" className="min-h-9 text-xs text-primary" onClick={() => setSupportOpen(true)}>Choose support</Button>
             )}
           </div>

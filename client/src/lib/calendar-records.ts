@@ -1,9 +1,30 @@
 import { saveCalendarEvent, type CalendarEvent as DeviceCalendarEvent } from "@/lib/guest-storage";
 import type { CalendarEvent, InsertCalendarEvent } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useQuery } from "@tanstack/react-query";
+import { guidedCalendarKey, guidedCalendarSource, type GuidedCalendarReport } from "@shared/guided-calendar-outcome";
 
 export const calendarQueryKey = ["/api/calendar"] as const;
 export type CalendarDraft = Omit<InsertCalendarEvent, "userId">;
+export const calendarOutcomesPath = "/api/life-os/together/calendar-outcomes";
+type CalendarOutcome = Pick<GuidedCalendarReport, "occurrenceKey" | "status">;
+
+export function useCalendarOutcomes(owner?: string) {
+  return useQuery<CalendarOutcome[]>({
+    queryKey: [calendarOutcomesPath, owner],
+    enabled: !!owner,
+    retry: false,
+    queryFn: async () => (await apiRequest("GET", calendarOutcomesPath)).json(),
+  });
+}
+
+export function reportedCalendarStatus(event: CalendarEvent, outcomes?: readonly CalendarOutcome[]) {
+  const source = guidedCalendarSource(event);
+  if (source) {
+    const key = guidedCalendarKey(source);
+    return outcomes?.find(outcome => outcome.occurrenceKey === key)?.status;
+  }
+}
 
 export async function createCalendarEvent(draft: CalendarDraft, requestId: string, expectedOwner?: string): Promise<CalendarEvent> {
   const response = await apiRequest("POST", "/api/calendar", { ...draft, requestId, expectedOwner });

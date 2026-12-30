@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ChevronRight, Search } from "lucide-react";
-import { Link } from "wouter";
+import { JourneyLink } from "@/lib/journey-navigation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -104,10 +104,10 @@ export function HomeSearch() {
               <ul className="mt-1 space-y-1">
                 {matchingPages.map(item => (
                   <li key={item.path}>
-                    <Link href={item.path} onClick={() => changeOpen(false)} className="flex min-h-11 items-center justify-between gap-2 rounded-lg px-2 text-sm hover:bg-muted">
+                    <JourneyLink href={item.path} onClick={() => changeOpen(false)} className="flex min-h-11 items-center justify-between gap-2 rounded-lg px-2 text-sm hover:bg-muted">
                       {item.name}
                       <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    </Link>
+                    </JourneyLink>
                   </li>
                 ))}
               </ul>
@@ -127,9 +127,9 @@ export function HomeSearch() {
               <ul className="mt-1 space-y-1">
                 {savedTasks.data.map(task => (
                   <li key={task.id}>
-                    <Link href={`/tasks?selected=${encodeURIComponent(task.id)}`} onClick={() => changeOpen(false)} className="flex min-h-11 items-center rounded-lg px-2 text-sm hover:bg-muted">
+                    <JourneyLink href={`/tasks?selected=${encodeURIComponent(task.id)}`} onClick={() => changeOpen(false)} className="flex min-h-11 items-center rounded-lg px-2 text-sm hover:bg-muted">
                       {task.title}
-                    </Link>
+                    </JourneyLink>
                   </li>
                 ))}
               </ul>

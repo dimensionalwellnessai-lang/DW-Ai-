@@ -66,19 +66,23 @@ const items: FeedEngineItem[] = [
 ];
 
 describe("rankFeedItems", () => {
-  it("adds why-for-you and paging metadata", () => {
-    const result = rankFeedItems(items, {
+  it("explains real saved-interest matches and omits unrelated context in general browsing", () => {
+    const subject = { ...items[0], title: "Simple fitness practice" };
+    const options = {
       context,
       query: "",
       filter: "all",
-      sort: "relevant",
+      sort: "relevant" as const,
       offset: 0,
       limit: 1,
-    });
+    };
+    const result = rankFeedItems([subject], options);
 
     expect(result.items).toHaveLength(1);
-    expect(result.items[0].whyForYou).toContain("Zone");
+    expect(result.items[0].whyForYou).toBe("Matches your saved interest in fitness");
     expect(typeof result.hasMore).toBe("boolean");
+    expect(rankFeedItems([subject], { ...options, personalized: false }).items[0].whyForYou).toBeUndefined();
+    expect(rankFeedItems(items, options).items[0].whyForYou).toBeUndefined();
   });
 
   it("filters searches by text match before personalization boosts", () => {

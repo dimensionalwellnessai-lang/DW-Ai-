@@ -1,5 +1,5 @@
 import type { JourneyLesson } from "../shared/transformation";
-import type { CompanionContext, ZoneId } from "./lib/companion-context";
+import type { CompanionContext } from "./lib/companion-context";
 
 export type FeedStreamBucket = "constructive" | "recreational" | "social";
 
@@ -23,24 +23,8 @@ export interface FeedEngineItem {
 export interface RankedFeedItem extends FeedEngineItem {
   relevance: number;
   streamBucket: FeedStreamBucket;
-  whyForYou: string;
+  whyForYou?: string;
 }
-
-const ZONE_KEYWORDS: Array<{ zone: ZoneId; keywords: string[] }> = [
-  { zone: "physical", keywords: ["physical", "body", "fitness", "nutrition", "workout", "food"] },
-  { zone: "mental", keywords: ["mental", "mind", "emotional", "clarity"] },
-  { zone: "spiritual", keywords: ["spiritual", "purpose", "meaning"] },
-  { zone: "financial", keywords: ["financial", "money", "budget"] },
-  { zone: "relationships", keywords: ["social", "relationship", "community"] },
-  { zone: "career", keywords: ["career", "work", "occupational"] },
-  { zone: "learning", keywords: ["learning", "intellectual", "study"] },
-  { zone: "environment", keywords: ["environment", "nature", "space"] },
-  { zone: "creativity", keywords: ["creative", "art"] },
-  { zone: "fun", keywords: ["fun", "meme", "pop"] },
-  { zone: "community", keywords: ["community", "group"] },
-  { zone: "rest", keywords: ["rest", "sleep", "recovery"] },
-  { zone: "identity", keywords: ["identity", "self"] },
-];
 
 function scoreText(value: string | null | undefined, query: string): number {
   const haystack = (value ?? "").toLowerCase();
@@ -49,14 +33,6 @@ function scoreText(value: string | null | undefined, query: string): number {
   if (haystack.startsWith(query)) return 20;
   if (haystack.includes(query)) return 10;
   return 0;
-}
-
-function inferZone(item: FeedEngineItem): ZoneId {
-  const hay = `${item.title} ${item.description} ${item.category ?? ""} ${item.type}`.toLowerCase();
-  for (const row of ZONE_KEYWORDS) {
-    if (row.keywords.some((k) => hay.includes(k))) return row.zone;
-  }
-  return "learning";
 }
 
 function inferBucket(item: FeedEngineItem): FeedStreamBucket {
@@ -69,27 +45,16 @@ function inferBucket(item: FeedEngineItem): FeedStreamBucket {
   return "recreational";
 }
 
-function buildWhyForYou(item: FeedEngineItem, context: CompanionContext): string {
-  const zone = inferZone(item);
-  const zoneState = context.zones[zone];
-  const zoneLine = `${zone[0].toUpperCase()}${zone.slice(1)} Zone is ${zoneState.trend}`;
-  const currentLine = context.cosmicWeather.activeCurrents[0]
-    ? `${context.cosmicWeather.activeCurrents[0]} is active`
-    : `${context.decisionCompass} decision compass timing`;
-
-  const interest = [
+function matchingInterest(text: string, context: CompanionContext): string | undefined {
+  return [
     ...context.interests.deepDives,
     ...context.interests.currentObsessions,
     ...context.interests.popCulture,
     ...context.interests.spiritualCuriosity,
   ].find((entry) => {
     const needle = entry.trim().toLowerCase();
-    if (!needle) return false;
-    const haystack = `${item.title} ${item.description} ${item.category ?? ""} ${item.type}`.toLowerCase();
-    return haystack.includes(needle);
+    return needle.length >= 3 && text.includes(needle);
   });
-
-  return interest ? `${zoneLine} • ${currentLine} • matches ${interest}` : `${zoneLine} • ${currentLine}`;
 }
 
 function withElectricalRules(score: number, item: FeedEngineItem, context: CompanionContext): number {
@@ -189,6 +154,7 @@ export function rankFeedItems(
   items: FeedEngineItem[],
   options: {
     context: CompanionContext;
+    personalized?: boolean;
     journeyFocus?: JourneyLesson;
     query: string;
     filter: string;
@@ -197,30 +163,30 @@ export function rankFeedItems(
     limit: number;
   },
 ): { items: RankedFeedItem[]; hasMore: boolean; nextCursor: number | null } {
+  const personalized = options.personalized !== false && options.sort === "relevant";
   const ranked = items
     .map((item) => {
       const textRelevance =
         scoreText(item.title, options.query) +
         scoreText(item.description, options.query) +
         scoreText(item.category, options.query);
-      const base =
-        textRelevance +
-        (item.favorited ? 3 : 0) +
-        (item.liked ? 1 : 0);
-
       const streamBucket = inferBucket(item);
       // Topic match, not a diagnosis or engagement-maximization score.
       // Recreational/social content remains in the existing balanced mix.
-      const topicWords = options.journeyFocus?.searchTerms.toLowerCase().split(/\s+/) ?? [];
+      const topicWords = personalized ? options.journeyFocus?.searchTerms.toLowerCase().split(/\s+/) ?? [] : [];
       const text = `${item.title} ${item.description} ${item.category ?? ""}`.toLowerCase();
       const matchesJourney = streamBucket === "constructive" && topicWords.some(word => word.length >= 4 && text.includes(word));
-      const relevance = withElectricalRules(base, item, options.context) + (matchesJourney ? 12 : 0);
+      const interest = personalized ? matchingInterest(text, options.context) : undefined;
+      const base = textRelevance + (matchesJourney ? 12 : 0) + (interest ? 10 : 0);
+      const relevance = personalized ? withElectricalRules(base + (item.favorited ? 3 : 0) + (item.liked ? 1 : 0), item, options.context) : base;
+      const whyForYou = matchesJourney ? `Related to your current journey theme: ${options.journeyFocus!.theme}` :
+        interest ? `Matches your saved interest in ${interest}` : undefined;
       return {
         ...item,
         relevance,
         textRelevance,
         streamBucket,
-        whyForYou: matchesJourney ? `Related to your current journey theme: ${options.journeyFocus!.theme}` : buildWhyForYou(item, options.context),
+        whyForYou,
       };
     })
     .filter((item) => {

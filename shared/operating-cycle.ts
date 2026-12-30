@@ -1,4 +1,4 @@
-import type { GuidedCalendarReport } from "./guided-calendar-outcome";
+import { guidedCalendarKey, type GuidedCalendarReport } from "./guided-calendar-outcome";
 /** DW's zero-provider operating cycle: project the existing life system into a
  * reviewable agenda and next-action proposals, without inventing user facts.
  * The server revalidates every scheduled action against current persisted data.
@@ -59,6 +59,7 @@ export type CycleAgendaItem = {
   external?: boolean;
   allDay?: boolean;
   taskId?: string;
+  calendarEventId?: string;
   completed?: boolean;
 };
 export type CycleInput = {
@@ -314,7 +315,7 @@ export function occurrences(
   return { ranges, uncertain: false };
 }
 export function agendaFor(
-  input: Pick<CycleInput, "events" | "tasks" | "blocks" | "externalCalendar">,
+  input: Pick<CycleInput, "events" | "tasks" | "blocks" | "externalCalendar" | "guidedCalendarReports">,
   start: number,
   end: number,
   zone: string
@@ -324,6 +325,7 @@ export function agendaFor(
   const source=input.externalCalendar;
   if(source&&(source.stale||start<Date.parse(source.coverageStart)||end>Date.parse(source.coverageEnd)))uncertain.push("External calendar snapshot needs refresh; free time is not verified.");
   const tasksById = new Map(input.tasks.map((t) => [t.id, t]));
+  const completedActivities = new Set(input.guidedCalendarReports?.filter(report => report.status === "completed").map(report => report.occurrenceKey));
   const linked = new Set<string>();
   for (const event of input.events) {
     const result = occurrences(event, start, end, zone);
@@ -334,11 +336,17 @@ export function agendaFor(
     // Preserve the calendar record, but don't show an unsupported completion control.
     for (const [a, b] of result.ranges) {
       if (task) linked.add(task.id);
+      const recorded = !event.external && completedActivities.has(guidedCalendarKey({
+        eventId: event.id,
+        occurrenceStart: event.isRecurring ? new Date(a).toISOString() : null,
+      }));
       items.push(
         toItem(`${event.id}:${a}`, event.title, a, b, "event", {
           description: event.description,
           ...(event.external?{external:true}:{}),...(event.allDay?{allDay:true}:{}),
-          ...(task ? { taskId: task.id, completed: isTaskDone(task) } : {}),
+          ...(!event.external && (!event.isRecurring || a === Date.parse(event.startTime)) ? { calendarEventId: event.id } : {}),
+          ...(task ? { taskId: task.id } : {}),
+          ...(recorded || task ? { completed: recorded || !!task && isTaskDone(task) } : {}),
         })
       );
     }

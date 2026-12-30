@@ -12,6 +12,7 @@ import { APP_VERSION } from "@/lib/routes";
 import { useTutorial } from "@/contexts/tutorial-context";
 import { useAuth } from "@/hooks/use-auth";
 import { HomeSearch } from "@/features/home/components/HomeSearch";
+import { useJourneyNavigation } from "@/lib/journey-navigation";
 import { 
   Sun, Sparkles, Heart, Dumbbell, Utensils, Wallet,
   Settings, Compass, Target, Calendar, LayoutGrid, ChevronDown,
@@ -58,6 +59,7 @@ export function PageHeader({
   replaceBack = false, placement = "fixed", rightContent, showSearch = !rightContent,
 }: PageHeaderProps) {
   const [, setLocation] = useLocation();
+  const journey = useJourneyNavigation();
   const [menuOpen, setMenuOpen] = useState(false);
   const { menuOpen: navMenuOpen, toggleMenu, closeMenu } = useNavigationStore();
   const useNewNavigation = isFeatureEnabled('NEW_NAVIGATION');
@@ -101,8 +103,8 @@ export function PageHeader({
   };
 
   const handleBack = () => {
-    if (backPath) {
-      setLocation(backPath, { replace: replaceBack });
+    if (journey.hasOrigin || backPath) {
+      journey.back(backPath ?? "/command-center", { replace: replaceBack });
     } else if (window.history.length > 1) {
       window.history.back();
     } else {

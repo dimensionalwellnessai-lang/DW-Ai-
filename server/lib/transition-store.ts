@@ -1,7 +1,8 @@
 import { serverCalendarInfo } from "./life-calendar-sync";
 import { readSupport } from "./recovery-cycle";
 import { pool, db } from "../db";
-import { adaptiveTransitionPreferences } from "@shared/schema";
+import { adaptiveTransitionPreferences, guidedCalendarReports } from "@shared/schema";
+import { and, eq } from "drizzle-orm";
 import { lockLifeSettings, synchronizeLifeTimezone } from "./life-timezone";
 import { readLifeOs } from "./life-os-store";
 import { externalEvents,type LifeOsProfile } from "@shared/life-os";
@@ -44,11 +45,18 @@ export async function readTransitionRecords(userId: string): Promise<TransitionR
   const result = await pool.query<RecordRow>("SELECT occurrence_key,status,note,revision FROM adaptive_transition_records WHERE user_id=$1", [userId]);
   return result.rows.map(fromRow);
 }
+export async function readCompletedGuidedCalendarKeys(userId: string): Promise<Set<string>> {
+  const completed = await db.select({ key: guidedCalendarReports.occurrenceKey }).from(guidedCalendarReports).where(and(
+    eq(guidedCalendarReports.userId, userId),
+    eq(guidedCalendarReports.status, "completed"),
+  ));
+  return new Set(completed.map(row => row.key));
+}
 export async function fetchTransitionView(userId: string, now = new Date()): Promise<TransitionView> {
-  const [tasks, events, records, preferences, blocks, personal,support] = await Promise.all([
-    storage.getTasks(userId), storage.getCalendarEvents(userId), readTransitionRecords(userId), readTransitionPreferences(userId), storage.getScheduleBlocks(userId), readLifeOs(userId),readSupport(userId),
+  const [tasks, events, records, preferences, blocks, personal,support,completed] = await Promise.all([
+    storage.getTasks(userId), storage.getCalendarEvents(userId), readTransitionRecords(userId), readTransitionPreferences(userId), storage.getScheduleBlocks(userId), readLifeOs(userId),readSupport(userId),readCompletedGuidedCalendarKeys(userId),
   ]);
-  return {...buildTransitionView(tasks,[...events,...(serverCalendarInfo(personal,now.getTime())?.stale?[]:externalEvents(personal,events,tasks,true))],records,preferences,now,blocks),...(support.revision?{support:{cue:support.cue,feedback:support.feedback}}:{})};
+  return {...buildTransitionView(tasks,[...events,...(serverCalendarInfo(personal,now.getTime())?.stale?[]:externalEvents(personal,events,tasks,true))],records,preferences,now,blocks,completed),...(support.revision?{support:{cue:support.cue,feedback:support.feedback}}:{})};
 }
 
 export class TransitionConflict extends Error {

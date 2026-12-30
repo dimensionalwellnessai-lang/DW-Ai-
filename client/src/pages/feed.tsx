@@ -1,9 +1,9 @@
-import { useDeferredValue, type ReactNode } from "react";
+import { useDeferredValue, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useSearch } from "wouter";
+import { Link, useSearch } from "wouter";
 import {
   Bookmark, ChevronRight, Compass, ExternalLink, Heart, Loader2, Moon, RefreshCw,
-  Search, ShieldOff, Sparkles, Star, Users,
+  Search, ShieldOff, SlidersHorizontal, Sparkles, Star, Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import { usePageMeta } from "@/hooks/use-page-meta";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest, parseApiError } from "@/lib/queryClient";
+import { JourneyLink, useJourneyNavigation, useJourneyScroll } from "@/lib/journey-navigation";
 import { cn } from "@/lib/utils";
 import type { SavedContent } from "@shared/schema";
 import { journeyChatUrl } from "@shared/transformation";
@@ -99,7 +100,7 @@ function OpenSource({ url, route }: { url: string; route?: unknown }) {
       <a href={external} target="_blank" rel="noopener noreferrer">Open source <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /></a>
     </Button>
   );
-  if (internal) return <Button size="sm" variant="outline" asChild><Link href={internal}>Open</Link></Button>;
+  if (internal) return <Button size="sm" variant="outline" asChild><JourneyLink href={internal}>Open</JourneyLink></Button>;
   return null;
 }
 
@@ -109,12 +110,13 @@ function Choices({ children, label }: { children: ReactNode; label: string }) {
 
 export default function FeedPage() {
   usePageMeta("Explore", "Discover, learn, enjoy and connect at your pace.");
-  const [, navigate] = useLocation();
+  const journey = useJourneyNavigation();
   const search = useSearch();
   const params = new URLSearchParams(search);
   const tab = views.find(view => view.id === params.get("tab"))?.id ?? "for-you";
   const filter = filters.find(choice => choice.id === params.get("filter"))?.id ?? "all";
   const query = params.get("q") ?? "";
+  const [toolsOpen, setToolsOpen] = useState(() => query.length > 0 || params.has("sort"));
   const deferredQuery = useDeferredValue(query.trim());
   const sort = params.get("sort") === "latest" || (!params.has("sort") && tab === "explore") ? "latest" : "relevant";
   const browsing = tab === "for-you" || tab === "explore";
@@ -133,7 +135,7 @@ export default function FeedPage() {
   }
 
   const signIn = "/login?" + new URLSearchParams({ returnTo: exploreHref({}) });
-  const queryString = new URLSearchParams({ search: deferredQuery, filter, sort, limit: "12" }).toString();
+  const queryString = new URLSearchParams({ search: deferredQuery, filter, sort, limit: "12", scope: tab === "explore" ? "browse" : "personalized" }).toString();
   const feed = useInfiniteQuery<FeedResponse>({
     queryKey: ["/api/feed", owner ?? "guest", queryString],
     initialPageParam: 0,
@@ -147,6 +149,9 @@ export default function FeedPage() {
     enabled: !!owner && (browsing || tab === "saved"),
     queryFn: async () => (await apiRequest("GET", "/api/saved-content")).json(),
   });
+  const waitingForFeed = browsing && feed.isPending && !feed.isPaused;
+  const waitingForSaved = tab === "saved" && !!owner && saved.isPending && !saved.isPaused;
+  useJourneyScroll(`${owner ?? "guest"}:${journey.address}`, undefined, hasKnownSession && !waitingForFeed && !waitingForSaved);
 
   const interaction = useMutation({
     networkMode: "always",
@@ -199,52 +204,54 @@ export default function FeedPage() {
         <nav aria-label="Explore views" className="flex gap-1 overflow-x-auto border-b border-border/70">
           {views.map(view => <Link
             key={view.id}
-            href={exploreHref({ tab: view.id === "for-you" ? null : view.id, sort: null })}
+            href={exploreHref({ tab: view.id === "for-you" ? null : view.id })}
             aria-current={tab === view.id ? "page" : undefined}
             className={cn("flex flex-1 min-h-11 shrink-0 items-center justify-center whitespace-nowrap border-b-2 px-2 text-sm", tab === view.id ? "border-primary font-medium text-primary" : "border-transparent text-muted-foreground")}
           >{view.label}</Link>)}
         </nav>
 
         {browsing && <>
-          <section className="space-y-3" aria-label="Browse discoveries">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="font-display text-xl font-semibold">The Current</h2>
-                <p className="text-sm text-muted-foreground">Follow your curiosity. Enjoy something just because.</p>
-              </div>
-              <Button type="button" size="icon" variant="ghost" className="size-11 shrink-0" aria-label="Refresh discoveries" disabled={!hasKnownSession || feed.isFetching} onClick={() => void feed.refetch()}>
-                <RefreshCw className={cn("h-4 w-4", feed.isRefetching && "animate-spin")} aria-hidden="true" />
-              </Button>
-            </div>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <Input type="search" value={query} maxLength={200} aria-label="Search discoveries" placeholder="Search discoveries"
-                onChange={event => navigate(exploreHref({ q: event.target.value || null }), { replace: true })} className="min-h-11 pl-9" />
-            </div>
+          <section className="space-y-2" aria-label="The Current discoveries">
             <Choices label="Content types">
               {filters.map(choice => <Button key={choice.id} size="sm" variant={filter === choice.id ? "secondary" : "ghost"}
                 aria-current={filter === choice.id ? "true" : undefined} className="min-h-11 shrink-0 rounded-full"
                 asChild><Link href={exploreHref({ filter: choice.id === "all" ? null : choice.id })}>{choice.label}</Link></Button>)}
             </Choices>
-            <label className="flex items-center gap-2 text-sm text-muted-foreground">
-              Sort
-              <select aria-label="Sort discoveries" value={sort} className="min-h-11 rounded-md border border-border bg-background px-2 text-foreground"
-                onChange={event => navigate(exploreHref({ sort: event.target.value }), { replace: true })}>
-                <option value="relevant">Relevant</option>
-                <option value="latest">Latest</option>
-              </select>
-            </label>
+            <details className="space-y-2" open={toolsOpen} onToggle={event => setToolsOpen(event.currentTarget.open)}>
+              <summary className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                <SlidersHorizontal className="size-4" aria-hidden="true" /> Search & sort
+              </summary>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input type="search" value={query} maxLength={200} aria-label="Search discoveries" placeholder="Search discoveries"
+                  onChange={event => journey.replace(exploreHref({ q: event.target.value || null }))} className="min-h-11 pl-9" />
+              </div>
+              <div className="flex justify-between gap-2">
+                <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                  Sort
+                  <select aria-label="Sort discoveries" value={sort} className="min-h-11 rounded-md border border-border bg-background px-2 text-foreground"
+                    onChange={event => journey.replace(exploreHref({ sort: event.target.value }))}>
+                    <option value="relevant">Relevant</option>
+                    <option value="latest">Latest</option>
+                  </select>
+                </label>
+                <Button type="button" size="sm" variant="ghost" className="min-h-11" aria-label="Refresh discoveries" disabled={!hasKnownSession || feed.isFetching} onClick={() => void feed.refetch()}>
+                  <RefreshCw className={cn("size-4", feed.isRefetching && "animate-spin")} aria-hidden="true" /> Refresh
+                </Button>
+              </div>
+            </details>
           </section>
 
           {filter === "cosmic_update" && (
-            <Link href="/cosmic" className="flex min-h-16 items-center gap-3 rounded-2xl border border-violet-400/30 bg-violet-500/10 p-4 text-sm">
+            <JourneyLink href="/cosmic" className="flex min-h-16 items-center gap-3 rounded-2xl border border-violet-400/30 bg-violet-500/10 p-4 text-sm">
               <Moon className="h-5 w-5 shrink-0 text-violet-600 dark:text-violet-300" aria-hidden="true" />
               <span className="flex-1"><strong className="block">Cosmic Hub</strong><span className="text-muted-foreground">Astrology, moon phases and numerology for optional reflection.</span></span>
               <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-            </Link>
+            </JourneyLink>
           )}
 
           {((!hasKnownSession && !sessionUnavailable) || feed.isLoading) && <p role="status" className="py-6 text-sm text-muted-foreground">Loading discoveries…</p>}
+          {feed.isPaused && !feed.data && <p role="status" className="text-sm text-muted-foreground">Reconnect to load discoveries.</p>}
           {!hasKnownSession && sessionUnavailable && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4 text-sm">
             <p>Explore could not check your session.</p>
             <Button variant="outline" size="sm" onClick={() => void refetchSession()}>Retry</Button>
@@ -270,10 +277,10 @@ export default function FeedPage() {
           {filter === "all" && !deferredQuery && (
             <HomeRail title="More to discover" testId="explore-discovery-carousel">
               {discoveryLinks.map(departure => (
-                <Link key={departure.title} href={departure.href} className="flex min-h-24 items-center gap-3 rounded-2xl border border-border/70 bg-muted/30 p-4">
+                <JourneyLink key={departure.title} href={departure.href} className="flex min-h-24 items-center gap-3 rounded-2xl border border-border/70 bg-muted/30 p-4">
                   <departure.icon className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
                   <span><strong className="block text-sm">{departure.title}</strong><span className="block text-sm text-muted-foreground">{departure.description}</span></span>
-                </Link>
+                </JourneyLink>
               ))}
             </HomeRail>
           )}
@@ -294,6 +301,7 @@ export default function FeedPage() {
             <Button variant="outline" asChild><Link href={signIn}>Sign in</Link></Button>
           </div> : <>
             {saved.isLoading && <p role="status" className="text-sm text-muted-foreground">Loading saved discoveries…</p>}
+            {saved.isPaused && !saved.data && <p role="status" className="text-sm text-muted-foreground">Reconnect to load saved discoveries.</p>}
             {saved.isError && <div role="alert" className="space-y-2 text-sm"><p>Saved discoveries could not load.</p><Button size="sm" variant="outline" onClick={() => void saved.refetch()}>Retry</Button></div>}
             {saved.isSuccess && !savedItems.length && <p className="text-sm text-muted-foreground">Save something in Explore and it will appear here.</p>}
             {savedItems.map(item => <article key={item.id} className="space-y-2 rounded-xl border border-border/70 p-4">
@@ -305,17 +313,17 @@ export default function FeedPage() {
               </div>
             </article>)}
           </>}
-          <Link className="inline-flex min-h-11 items-center gap-2 text-sm text-primary" href="/my-life?view=library">Open your Life OS Library <ChevronRight className="h-4 w-4" aria-hidden="true" /></Link>
+          <JourneyLink className="inline-flex min-h-11 items-center gap-2 text-sm text-primary" href="/my-life?view=library">Open your Life OS Library <ChevronRight className="h-4 w-4" aria-hidden="true" /></JourneyLink>
         </section>}
 
         {tab === "community" && <section aria-label="Community destinations" className="space-y-2">
           <h2 className="text-base font-semibold">Connect at your pace</h2>
           <ul className="divide-y divide-border/70 rounded-xl border">
             {communityLinks.map(item => <li key={item.href}>
-              <Link href={item.href} className="flex min-h-14 items-center gap-3 p-3 text-sm">
+              <JourneyLink href={item.href} className="flex min-h-14 items-center gap-3 p-3 text-sm">
                 <span className="flex-1"><strong className="block">{item.title}</strong><span className="block text-muted-foreground">{item.description}</span></span>
                 <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-              </Link>
+              </JourneyLink>
             </li>)}
           </ul>
         </section>}
@@ -363,7 +371,7 @@ function FeedCard({ item, featured, personalized, signedIn, saved, saveReady, pe
       </details>}
       <div className="flex flex-wrap items-center gap-2">
         <OpenSource url={item.url} route={item.route} />
-        <Button size="sm" variant="ghost" asChild><Link href={discussion}>Explore with DW</Link></Button>
+        <Button size="sm" variant="ghost" asChild><JourneyLink href={discussion}>Explore with DW</JourneyLink></Button>
       </div>
       {signedIn && <div className="flex flex-wrap gap-1 border-t border-border/60 pt-2">
         {actions.map(action => <Button

@@ -14,7 +14,6 @@ import { useAuth } from "@/hooks/use-auth";
 import { useInsights } from "@/hooks/use-insights";
 import { useDwIntelligence } from "@/hooks/use-dw-intelligence";
 import { useElevationEngine } from "@/hooks/use-elevation-engine";
-import { getCalendarEvents } from "@/lib/guest-storage";
 import { getQueryFn, STALE_TIME } from "@/lib/queryClient";
 import { isFeatureEnabled } from "@/config/featureFlags";
 import type { HomeSummary, NextCalendarEvent, ActiveGoal, ActiveHabit, LatestInsight, LatestJournalEntry, ActiveFollowUp, NutritionSnapshot, ScheduleBlockItem, CalendarEventItem, RoutineItem, ProactiveCardData } from "./types";
@@ -63,10 +62,10 @@ export function useHomeSummary(): HomeSummary {
   const isLoggedIn = Boolean(user);
   const dwInsightJournalEnabled = isFeatureEnabled("DW_INSIGHT_JOURNAL");
 
-  // Calendar events – auth users use the API; guests fall back to localStorage.
+  // Only the verified account’s schedule contributes to Home.
   const { data: dbEvents = [], isLoading: eventsLoading } = useQuery<Array<Record<string, unknown>>>({
     queryKey: ["/api/calendar"],
-    queryFn: getQueryFn({ on401: "returnNull" }),
+    queryFn: getQueryFn({ on401: "throw" }),
     enabled: isLoggedIn,
     retry: false,
   });
@@ -74,7 +73,7 @@ export function useHomeSummary(): HomeSummary {
   // Goals
   const { data: goals = [], isLoading: goalsLoading } = useQuery<Goal[]>({
     queryKey: ["/api/goals"],
-    queryFn: getQueryFn({ on401: "returnNull" }),
+    queryFn: getQueryFn({ on401: "throw" }),
     enabled: isLoggedIn,
     retry: false,
   });
@@ -84,7 +83,7 @@ export function useHomeSummary(): HomeSummary {
   // do NOT map a completedToday field to avoid always-false values in the UI.
   const { data: habits = [], isLoading: habitsLoading } = useQuery<Habit[]>({
     queryKey: ["/api/habits"],
-    queryFn: getQueryFn({ on401: "returnNull" }),
+    queryFn: getQueryFn({ on401: "throw" }),
     enabled: isLoggedIn,
     retry: false,
   });
@@ -97,7 +96,7 @@ export function useHomeSummary(): HomeSummary {
 
   const { data: mealLogs = [] } = useQuery<Array<Record<string, unknown>>>({
     queryKey: ["/api/meal-logs"],
-    queryFn: getQueryFn({ on401: "returnNull" }),
+    queryFn: getQueryFn({ on401: "throw" }),
     enabled: isLoggedIn,
     retry: false,
     staleTime: STALE_TIME.MEDIUM,
@@ -105,7 +104,7 @@ export function useHomeSummary(): HomeSummary {
 
   const { data: latestDwJournal } = useQuery<Record<string, unknown> | null>({
     queryKey: ["/api/dw/latestJournal"],
-    queryFn: getQueryFn({ on401: "returnNull" }),
+    queryFn: getQueryFn({ on401: "throw" }),
     enabled: isLoggedIn && dwInsightJournalEnabled,
     retry: false,
     staleTime: STALE_TIME.MEDIUM,
@@ -113,7 +112,7 @@ export function useHomeSummary(): HomeSummary {
 
   const { data: dwFollowups = [] } = useQuery<Array<Record<string, unknown>>>({
     queryKey: ["/api/dw/followups"],
-    queryFn: getQueryFn({ on401: "returnNull" }),
+    queryFn: getQueryFn({ on401: "throw" }),
     enabled: isLoggedIn && dwInsightJournalEnabled,
     retry: false,
     staleTime: STALE_TIME.MEDIUM,
@@ -121,7 +120,7 @@ export function useHomeSummary(): HomeSummary {
 
   const { data: moodData } = useQuery<MoodLog | null>({
     queryKey: ["/api/mood/today"],
-    queryFn: getQueryFn({ on401: "returnNull" }),
+    queryFn: getQueryFn({ on401: "throw" }),
     enabled: isLoggedIn,
     retry: false,
     staleTime: STALE_TIME.MEDIUM,
@@ -129,7 +128,7 @@ export function useHomeSummary(): HomeSummary {
 
   const { data: scheduleBlocks = [] } = useQuery<ScheduleBlock[]>({
     queryKey: ["/api/schedule"],
-    queryFn: getQueryFn({ on401: "returnNull" }),
+    queryFn: getQueryFn({ on401: "throw" }),
     enabled: isLoggedIn,
     retry: false,
     staleTime: STALE_TIME.MEDIUM,
@@ -137,7 +136,7 @@ export function useHomeSummary(): HomeSummary {
 
   const { data: routines = [] } = useQuery<Routine[]>({
     queryKey: ["/api/routines"],
-    queryFn: getQueryFn({ on401: "returnNull" }),
+    queryFn: getQueryFn({ on401: "throw" }),
     enabled: isLoggedIn,
     retry: false,
     staleTime: STALE_TIME.MEDIUM,
@@ -160,16 +159,7 @@ export function useHomeSummary(): HomeSummary {
 
   // ── Derived values ─────────────────────────────────────────────────────────
 
-  const allEvents: Array<Record<string, unknown>> = useMemo(() => {
-    if (isLoggedIn) return dbEvents;
-    // Guest: use localStorage calendar events
-    try {
-      // Cast to the generic record shape used by findNextEvent
-      return getCalendarEvents().map(event => ({ ...event }));
-    } catch {
-      return [];
-    }
-  }, [isLoggedIn, dbEvents]);
+  const allEvents = dbEvents;
 
   const nextEvent = useMemo(() => findNextEvent(allEvents), [allEvents]);
 
@@ -331,7 +321,6 @@ export function useHomeSummary(): HomeSummary {
     const rotationBucket = Math.floor(now.getTime() / (30 * 60 * 1000));
     const pickFrom = <T,>(pool: readonly T[], offset: number): T =>
       pool[((rotationBucket + offset) % pool.length + pool.length) % pool.length];
-    const encodeTopic = (t: string) => `/talk?topic=${encodeURIComponent(t)}`;
 
     if (hour >= 5 && hour < 12 && !moodData) {
       cards.push({
@@ -433,7 +422,7 @@ export function useHomeSummary(): HomeSummary {
         title: item.title,
         message: item.message,
         actionLabel: "Start the chat",
-        actionPath: encodeTopic(item.topic),
+        actionPrompt: item.topic,
       });
     }
 
@@ -454,7 +443,7 @@ export function useHomeSummary(): HomeSummary {
           message: tmpl.message.replace("{topic}", shortTopic),
           why: "Picking up a recent thread.",
           actionLabel: "Continue",
-          actionPath: encodeTopic(tmpl.topic.replace("{topic}", priorTopic)),
+          actionPrompt: tmpl.topic.replace("{topic}", priorTopic),
         });
       }
     }
@@ -467,7 +456,7 @@ export function useHomeSummary(): HomeSummary {
         title: item.title,
         message: item.message,
         actionLabel: "Read with DW",
-        actionPath: encodeTopic(item.topic),
+        actionPrompt: item.topic,
       });
     }
 
@@ -487,7 +476,7 @@ export function useHomeSummary(): HomeSummary {
           message: tmpl.message,
           why: "Pulled from your goals and habits.",
           actionLabel: "Explore",
-          actionPath: encodeTopic(tmpl.topic.replace("{topic}", chosen)),
+          actionPrompt: tmpl.topic.replace("{topic}", chosen),
         });
       }
     }
@@ -500,7 +489,7 @@ export function useHomeSummary(): HomeSummary {
         title: item.title,
         message: item.message,
         actionLabel: "Reflect with DW",
-        actionPath: encodeTopic(item.topic),
+        actionPrompt: item.topic,
       });
     }
 
@@ -512,7 +501,7 @@ export function useHomeSummary(): HomeSummary {
         title: item.title,
         message: item.message,
         actionLabel: "Plan it",
-        actionPath: encodeTopic(item.topic),
+        actionPrompt: item.topic,
       });
     }
 
@@ -525,7 +514,7 @@ export function useHomeSummary(): HomeSummary {
         title: item.title,
         message: item.message,
         actionLabel: "Get the recipe",
-        actionPath: encodeTopic(item.topic),
+        actionPrompt: item.topic,
       });
     }
 

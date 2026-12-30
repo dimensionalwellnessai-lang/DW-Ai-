@@ -93,4 +93,16 @@ describe("Explore continuity", () => {
     expect(await screen.findByText(discovery.title)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open source" })).toHaveAttribute("href", discovery.url);
   });
+
+  it("retains filters and search in a DW drill-in and uses general browsing scope for Explore", async () => {
+    mocks.request.mockResolvedValue(Response.json({ items: [discovery], hasMore: false, nextCursor: null }));
+    showExplore("/feed?tab=explore&filter=article&q=buildings&sort=latest");
+    expect(screen.getByRole("searchbox", { name: "Search discoveries" })).toHaveValue("buildings");
+    expect(screen.getByRole("combobox", { name: "Sort discoveries" })).toHaveValue("latest");
+    const discussion = await screen.findByRole("link", { name: "Explore with DW" });
+    expect(mocks.request.mock.calls[0]?.[1]).toContain("scope=browse");
+    fireEvent.click(discussion);
+    expect(window.location.pathname).toBe("/talk");
+    expect(window.history.state.dwJourney.from).toBe("/feed?tab=explore&filter=article&q=buildings&sort=latest");
+  });
 });

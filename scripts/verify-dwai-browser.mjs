@@ -337,7 +337,8 @@ try{
  await hq(p);
  const card=p.getByTestId("adaptive-transition-card");
  await visible(card);
- await visible(card.getByRole("button",{name:/Synthetic transition exercise/}));
+ await visible(card.getByText("Synthetic transition exercise",{exact:true}).filter({visible:true}));
+ await card.getByRole("button",{name:"Prepare or record outcome",exact:true}).click();
  await card.getByRole("button",{name:/Synthetic transition exercise/}).click();
  await card.getByLabel("Private continuation note").fill("Synthetic checkpoint — resume one step.");
  await card.getByRole("button",{name:"Save note",exact:true}).click();
@@ -373,7 +374,7 @@ try{
  const openEvent=()=>eventCard.getByRole("button",{name:"Open event: "+calendarTitle,exact:true}).tap();
  await calendarRoute(p,"event",event.id);
  await visible(eventCard.getByRole("heading",{name:calendarTitle,exact:true}));
- await p.getByRole("button",{name:"Back to calendar",exact:true}).tap();
+ await p.getByRole("button",{name:"Back to Calendar",exact:true}).tap();
  await calendarRoute(p,"agenda");
  await visible(eventCard);
  await calendarScreenshot(p,"DWAI_Calendar_Agenda");
@@ -385,7 +386,7 @@ try{
  }
  await openEvent();
  await calendarRoute(p,"event",event.id);
- await p.getByRole("button",{name:"Back to calendar",exact:true}).tap();
+ await p.getByRole("button",{name:"Back to Calendar",exact:true}).tap();
  await calendarRoute(p,"events");
  await calendarView(p,"agenda").tap();
  await calendarRoute(p,"agenda");

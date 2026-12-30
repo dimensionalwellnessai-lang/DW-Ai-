@@ -82,6 +82,7 @@ export interface ProactiveCardData {
   why?: string;
   actionLabel?: string;
   actionPath?: string;
+  actionPrompt?: string;
   priority?: "high" | "medium" | "low";
 }
 

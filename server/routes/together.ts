@@ -59,6 +59,22 @@ export function registerTogether(app: Express) {
       res.status(503).json({ error: "Guided activities export unavailable." });
     }
   });
+  app.get(path + "/calendar-outcomes", requireAuth, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const owner = req.session.userId!;
+    try {
+      const outcomes = await db.select({
+        occurrenceKey: guidedCalendarReports.occurrenceKey,
+        status: guidedCalendarReports.status,
+      }).from(guidedCalendarReports).innerJoin(calendarEvents, and(
+        eq(calendarEvents.id, guidedCalendarReports.eventId),
+        eq(calendarEvents.userId, owner),
+      )).where(eq(guidedCalendarReports.userId, owner));
+      res.json(outcomes);
+    } catch {
+      res.status(503).json({ error: "Calendar outcomes unavailable." });
+    }
+  });
   app.get(path+"/conversation-readiness",requireAuth,(_req,res)=>res.json({providerEnabled:process.env.DWAI_GUIDED_CONVERSATION_AI==="1"&&process.env.DWAI_CHAT_LOCAL_ONLY!=="1",local:true,cameraUnderstanding:false}));
   app.post(path+"/conversation",requireAuth,async(req,res)=>{
     res.set("Cache-Control","private,no-store");

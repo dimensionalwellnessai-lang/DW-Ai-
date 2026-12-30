@@ -138,7 +138,7 @@ try{
   await page.reload();
   await page.getByRole("button",{name:"Reopen Prepare meeting notes",exact:true}).waitFor();
   await page.getByTestId("nav-dashboard").click();
-  const homeDetails = page.getByText("Daily plan, check-in and discovery", { exact:true });
+  const homeDetails = page.getByTestId("home-daily-details").locator("summary");
   assert.equal(await page.getByTestId("section-feeling-chips").isVisible(), false);
   await homeDetails.click();
   assert.ok(await page.getByTestId("section-feeling-chips").isVisible());
@@ -209,10 +209,15 @@ try{
   assert.equal(await page.getByText("Page Not Found",{exact:true}).count(),0);
   await page.goto(origin+"/command-center");
   const pin=page.getByLabel("Preferred first home card");
+  async function openHomeCardPreferences(){
+    if(!(await pin.isVisible())) await page.getByTestId("home-card-preferences").locator("summary").click();
+    await pin.waitFor();
+  }
+  await openHomeCardPreferences();
   await pin.selectOption("work");
   assert.equal(await page.locator('[data-testid^="home-rail-card-"]').first().getAttribute("data-testid"),"home-rail-card-work");
   await page.reload();
-  await pin.waitFor();
+  await openHomeCardPreferences();
   assert.equal(await pin.inputValue(),"work");
   await pin.selectOption("");
   api["/api/life-os/together"]={revision:2,session:begin(starter("clean"))};
@@ -223,6 +228,7 @@ try{
   await page.getByRole("button",{name:"Resume with DW",exact:true}).click();
   await page.getByRole("dialog").waitFor();
   await page.keyboard.press("Escape");
+  await openHomeCardPreferences();
   await pin.selectOption("work");
   // Quiet is a fixture preference, not a write to a real account.
   support.interaction.quiet={enabled:true,until:null,keepScheduleReminders:false,keepCustomReminders:false};
@@ -249,7 +255,7 @@ try{
   api["/api/life-os/together"]={revision:0,session:null};
   api["/api/operating-cycle"]=buildOperatingCycle({...cycleInput,profile:null,projects:[],milestones:[],habitLogs:[],habits:[],goals:[]},Date.now(),"America/Los_Angeles");
   await Promise.all([page.waitForResponse(isWellnessResponse),page.reload()]);
-  await pin.waitFor();
+  await openHomeCardPreferences();
   assert.equal(await pin.inputValue(),"","Pin preference is owner scoped");
   assert.equal(await page.getByTestId("home-rail-card-resume").count(),0);
   assert.equal(await cosmicShortcut.count(),0,"An account without preferences has no Cosmic shortcut");

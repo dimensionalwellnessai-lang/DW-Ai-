@@ -1,4 +1,4 @@
-import { useLocation, Link } from "wouter";
+import { JourneyLink, useJourneyNavigation } from "@/lib/journey-navigation";
 import type { ReactNode } from "react";
 import { DWOrb } from "@/components/dw-orb";
 import { cn } from "@/lib/utils";
@@ -12,7 +12,7 @@ interface CommandCenterOrbitProps {
 
 /** Responsive, keyboard-accessible life navigation around DW. */
 export function CommandCenterOrbit({ size = 344, className, shortcuts }: CommandCenterOrbitProps) {
-  const [, navigate] = useLocation();
+  const { open: navigate } = useJourneyNavigation();
   return (
     <section className={cn("flex flex-col items-center", className)} aria-label="Your life orbit" data-testid="command-center-orbit">
       <div className="relative w-full aspect-square" style={{ maxWidth: size, background: "radial-gradient(circle, hsl(var(--primary) / .13), transparent 68%)" }}>
@@ -26,7 +26,7 @@ export function CommandCenterOrbit({ size = 344, className, shortcuts }: Command
           const angle = (i * 2 * Math.PI) / MODULES.length - Math.PI / 2;
           const Icon = mod.icon;
           return (
-            <Link
+            <JourneyLink
               key={mod.id}
               href={mod.href}
               className="absolute flex flex-col items-center justify-center gap-1 w-[78px] min-h-12 -translate-x-1/2 -translate-y-1/2 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary hover:bg-muted/40"
@@ -37,14 +37,14 @@ export function CommandCenterOrbit({ size = 344, className, shortcuts }: Command
                 <Icon className={cn("h-4 w-4", mod.color)} aria-hidden="true" />
               </span>
               <span className="text-[10px] font-medium leading-none text-foreground whitespace-nowrap">{mod.label}</span>
-            </Link>
+            </JourneyLink>
           );
         })}
       </div>
       <nav className="flex w-full max-w-sm flex-wrap items-center justify-center gap-x-2" aria-label="Shortcuts from the orbit">
-        <Link href="/my-life" className="flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-primary focus-visible:ring-2 focus-visible:ring-primary" data-testid="orbit-master-plan">
+        <JourneyLink href="/my-life" className="flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-primary focus-visible:ring-2 focus-visible:ring-primary" data-testid="orbit-master-plan">
           Master Life Plan
-        </Link>
+        </JourneyLink>
         {shortcuts}
       </nav>
     </section>

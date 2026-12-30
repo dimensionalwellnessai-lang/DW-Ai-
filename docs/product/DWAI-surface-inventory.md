@@ -5,7 +5,7 @@ Generated reproducibly by `node scripts/audit-dwai-inventory.mjs`. This is a sou
 - 124 declared JSX route entries (124 unique paths); 20 explicit redirect entries.
 - 71 route registry entries (71 unique paths).
 - 107 page modules (excluding test files).
-- 1002 API declaration candidates, including dynamic path expressions and potential legacy modules; 316 repeated literal method/path groups.
+- 1003 API declaration candidates, including dynamic path expressions and potential legacy modules; 316 repeated literal method/path groups.
 - 183 directly declared PostgreSQL tables in shared/schema.ts.
 
 ## Client route map
@@ -907,13 +907,13 @@ Router-only: /chat, /body-scan, /today, /account/delete, /welcome-back, /communi
 | PATCH | /api/coach-mode | server/routes/experience-state.ts:41 | Main/direct-import candidate |
 | GET | /api/transformation | server/routes/experience-state.ts:63 | Main/direct-import candidate |
 | GET | /api/feed | server/routes/experience-state.ts:72 | Main/direct-import candidate |
-| GET | /api/feed/interactions | server/routes/experience-state.ts:242 | Main/direct-import candidate |
-| POST | /api/feed/interactions | server/routes/experience-state.ts:255 | Main/direct-import candidate |
-| PATCH | /api/reminders/:id/response-state | server/routes/experience-state.ts:290 | Main/direct-import candidate |
-| GET | /api/tours/:tourId/progress | server/routes/experience-state.ts:346 | Main/direct-import candidate |
-| PUT | /api/tours/:tourId/progress | server/routes/experience-state.ts:356 | Main/direct-import candidate |
-| GET | /api/whats-new/state | server/routes/experience-state.ts:380 | Main/direct-import candidate |
-| POST | /api/whats-new/state | server/routes/experience-state.ts:395 | Main/direct-import candidate |
+| GET | /api/feed/interactions | server/routes/experience-state.ts:245 | Main/direct-import candidate |
+| POST | /api/feed/interactions | server/routes/experience-state.ts:258 | Main/direct-import candidate |
+| PATCH | /api/reminders/:id/response-state | server/routes/experience-state.ts:293 | Main/direct-import candidate |
+| GET | /api/tours/:tourId/progress | server/routes/experience-state.ts:349 | Main/direct-import candidate |
+| PUT | /api/tours/:tourId/progress | server/routes/experience-state.ts:359 | Main/direct-import candidate |
+| GET | /api/whats-new/state | server/routes/experience-state.ts:383 | Main/direct-import candidate |
+| POST | /api/whats-new/state | server/routes/experience-state.ts:398 | Main/direct-import candidate |
 | POST | /api/feedback | server/routes/feedback.ts:13 | No direct main import found |
 | POST | /api/support/report | server/routes/feedback.ts:67 | No direct main import found |
 | GET | /api/finance/accounts | server/routes/finances.ts:80 | Main/direct-import candidate |
@@ -1086,11 +1086,11 @@ Router-only: /chat, /body-scan, /today, /account/delete, /welcome-back, /communi
 | GET | /api/onboarding/next-prompt | server/routes/onboarding.ts:1019 | Main/direct-import candidate |
 | POST | /api/onboarding/dismiss-prompt | server/routes/onboarding.ts:1056 | Main/direct-import candidate |
 | POST | /api/operating-cycle/adjust-day | server/routes/operating-cycle.ts:28 | No direct main import found |
-| GET | /api/operating-cycle/proactive | server/routes/operating-cycle.ts:34 | No direct main import found |
-| PUT | /api/operating-cycle/proactive | server/routes/operating-cycle.ts:39 | No direct main import found |
-| GET | /api/operating-cycle | server/routes/operating-cycle.ts:49 | No direct main import found |
-| GET | /api/operating-cycle/agenda | server/routes/operating-cycle.ts:64 | No direct main import found |
-| POST | /api/operating-cycle/actions | server/routes/operating-cycle.ts:77 | No direct main import found |
+| GET | /api/operating-cycle/proactive | server/routes/operating-cycle.ts:35 | No direct main import found |
+| PUT | /api/operating-cycle/proactive | server/routes/operating-cycle.ts:40 | No direct main import found |
+| GET | /api/operating-cycle | server/routes/operating-cycle.ts:50 | No direct main import found |
+| GET | /api/operating-cycle/agenda | server/routes/operating-cycle.ts:65 | No direct main import found |
+| POST | /api/operating-cycle/actions | server/routes/operating-cycle.ts:78 | No direct main import found |
 | POST | /api/auth/forgot-password | server/routes/password-reset.ts:14 | No direct main import found |
 | POST | /api/auth/reset-password | server/routes/password-reset.ts:48 | No direct main import found |
 | GET | /api/auth/verify-reset-token | server/routes/password-reset.ts:83 | No direct main import found |
@@ -1264,10 +1264,11 @@ Router-only: /chat, /body-scan, /today, /account/delete, /welcome-back, /communi
 | POST | /api/today/refresh | server/routes/today.ts:247 | Main/direct-import candidate |
 | GET | path | server/routes/together.ts:29 | No direct main import found |
 | GET | path + "/export" | server/routes/together.ts:41 | No direct main import found |
-| GET | path+"/conversation-readiness" | server/routes/together.ts:62 | No direct main import found |
-| POST | path+"/conversation" | server/routes/together.ts:63 | No direct main import found |
-| POST | path + "/calendar-outcome" | server/routes/together.ts:87 | No direct main import found |
-| PUT | path | server/routes/together.ts:135 | No direct main import found |
+| GET | path + "/calendar-outcomes" | server/routes/together.ts:62 | No direct main import found |
+| GET | path+"/conversation-readiness" | server/routes/together.ts:78 | No direct main import found |
+| POST | path+"/conversation" | server/routes/together.ts:79 | No direct main import found |
+| POST | path + "/calendar-outcome" | server/routes/together.ts:103 | No direct main import found |
+| PUT | path | server/routes/together.ts:151 | No direct main import found |
 | GET | /api/transitions | server/routes/transitions.ts:16 | Main/direct-import candidate |
 | PUT | /api/transitions/preferences | server/routes/transitions.ts:21 | Main/direct-import candidate |
 | POST | /api/transitions/action | server/routes/transitions.ts:28 | Main/direct-import candidate |

@@ -74,21 +74,23 @@ export function registerExperienceStateRoutes(app: Express): void {
       search: z.string().optional(),
       filter: z.string().optional(),
       sort: z.enum(["relevant", "latest"]).optional(),
+      scope: z.enum(["personalized", "browse"]).optional(),
       cursor: z.coerce.number().int().min(0).optional(),
       limit: z.coerce.number().int().min(1).max(50).optional(),
     });
 
     try {
-      const { search = "", filter = "all", sort = "relevant", cursor = 0, limit = 12 } = querySchema.parse(req.query);
+      const { search = "", filter = "all", sort = "relevant", cursor = 0, limit = 12, scope } = querySchema.parse(req.query);
       const userId = req.session.userId;
+      const personalized = !!userId && scope !== "browse";
       const [wellness, interactions, savedContent, companionContext, journey] = await Promise.all([
         storage.getWellnessContent(),
         userId
           ? storage.getFeedInteractions(userId, ["like", "favorite", "save", "hide", "not_interested"])
           : Promise.resolve([]),
         userId ? storage.getSavedContent(userId) : Promise.resolve([]),
-        userId ? buildCompanionContext(userId) : Promise.resolve(null),
-        userId ? fetchJourneyView(userId).catch(() => null) : Promise.resolve(null),
+        personalized ? buildCompanionContext(userId) : Promise.resolve(null),
+        personalized ? fetchJourneyView(userId).catch(() => null) : Promise.resolve(null),
       ]);
 
       const latestActions = new Map<string, Set<string>>();
@@ -182,7 +184,7 @@ export function registerExperienceStateRoutes(app: Express): void {
             hidden: actions.has("hide") || actions.has("not_interested"),
           };
         })
-        .filter((item) => !item.hidden)
+        .filter((item) => !item.hidden && (!scope || filter !== "all" || item.type !== "cosmic_update"))
         .map(({ hidden, ...item }) => item);
 
       const fallbackContext = {
@@ -221,6 +223,7 @@ export function registerExperienceStateRoutes(app: Express): void {
 
       const ranked = rankFeedItems(baseItems, {
         context: companionContext ?? fallbackContext,
+        personalized,
         journeyFocus: journey?.status === "active" ? journey.lesson ?? undefined : undefined,
         query,
         filter,

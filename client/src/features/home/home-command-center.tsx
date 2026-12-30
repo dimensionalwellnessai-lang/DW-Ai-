@@ -1,6 +1,5 @@
 import { useAuth } from "@/hooks/use-auth";
 import { ownerStorageKey } from "@/lib/onboarding";
-import { TogetherButton } from "@/components/together";
 import { CommandCenterOrbit } from "@/components/home/command-center-orbit";
 import { AdaptiveHomeRail } from "./components/AdaptiveHomeRail";
 import { CosmicHomeShortcut } from "./components/CosmicHomeShortcut";
@@ -13,9 +12,8 @@ import { usePageMeta } from "@/hooks/use-page-meta";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Input } from "@/components/ui/input";
-import { Link, useLocation } from "wouter";
+import { JourneyLink, useJourneyNavigation, useJourneyScroll } from "@/lib/journey-navigation";
 import { DWOrb } from "@/components/dw-orb";
-import { Skeleton } from "@/components/ui/skeleton";
 import { HamburgerMenu } from "@/components/hamburger-menu";
 import { ProactiveCard } from "@/components/proactive-card";
 import type { ProactiveCardProps } from "@/components/proactive-card";
@@ -53,6 +51,7 @@ import { Button } from "@/components/ui/button";
 import { DashboardCommandBlocks } from "./components/DashboardCommandBlocks";
 import { OperatingCycleCard } from "./components/OperatingCycleCard";
 import { buildDashboardAdaptiveState } from "./dashboard-adaptation";
+import { homeChatIntentHref } from "./home-chat-intent";
 import { EVENTS, trackEvent } from "@/lib/analytics";
 import type { OnboardingIntent, OnboardingReasonId, PriorityAssignment } from "@shared/onboardingPrioritization";
 
@@ -170,11 +169,29 @@ function truncateDirection(value: string | null | undefined): string | null {
   return trimmed.length > 120 ? `${trimmed.slice(0, 117)}…` : trimmed;
 }
 
-function HomeDetails({ quiet, children }: { quiet: boolean; children: ReactNode }) {
+const openedHomeSections = new Map<string, Set<string>>();
+
+function HomeDetails({ owner, testId, mode, label, children }: {
+  owner?: string;
+  testId: string;
+  mode?: string;
+  label: string;
+  children: ReactNode;
+}) {
+  const sectionOwner = owner ?? "guest";
+  const section = mode ? `${testId}:${mode}` : testId;
+  const [expanded, setExpanded] = useState(() => openedHomeSections.get(sectionOwner)?.has(section) ?? false);
   return (
-    <details key={quiet ? "quiet" : "regular"} className="rounded-2xl border border-border/70">
+    <details open={expanded} onToggle={event => {
+      const isOpen = event.currentTarget.open;
+      setExpanded(isOpen);
+      const sections = openedHomeSections.get(sectionOwner) ?? new Set<string>();
+      if (isOpen) sections.add(section);
+      else sections.delete(section);
+      openedHomeSections.set(sectionOwner, sections);
+    }} className="rounded-2xl border border-border/70" data-testid={testId}>
       <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        Daily plan, check-in and discovery
+        {label}
       </summary>
       <div className="space-y-4 px-3 pb-3">{children}</div>
     </details>
@@ -189,7 +206,11 @@ export default function HomeCommandCenter() {
   const summary = useHomeSummary();
   const homeSupport = useSupportExperience(user?.id);
   const suppressPrompts = !!user && (!homeSupport.verified || homeSupport.quiet);
-  const [, navigate] = useLocation();
+  const { open: navigate } = useJourneyNavigation();
+  const homeScroll = useRef<HTMLDivElement>(null);
+  useJourneyScroll(`home:${user?.id ?? "guest"}`, homeScroll, !user || !homeSupport.isPending);
+  const checkedInWithLowCapacity = (summary.energyLevel ?? 10) <= 4 || (summary.moodLevel ?? 10) <= 4;
+  const holdDiscovery = suppressPrompts || checkedInWithLowCapacity;
   const [menuOpen, setMenuOpen] = useState(false);
   const [dismissedCards, setDismissedCards] = useState<Set<string>>(new Set());
   const [editingName, setEditingName] = useState(false);
@@ -240,7 +261,9 @@ export default function HomeCommandCenter() {
   }, [invalidateHomeQueries]);
 
   const triggersQ = useQuery<TriggerEventListResponse>({
-    queryKey: ["/api/trigger-events"],
+    queryKey: ["/api/trigger-events", user?.id],
+    queryFn: async () => (await apiRequest("GET", "/api/trigger-events")).json(),
+    enabled: Boolean(user),
   });
   const weekStats = triggersQ.data?.week;
 
@@ -263,13 +286,13 @@ export default function HomeCommandCenter() {
     } | null;
   }>({
     queryKey: ["/api/onboarding/profile"],
-    enabled: !isE2ETestMode(),
+    enabled: Boolean(user) && !isE2ETestMode(),
     retry: false,
     staleTime: 5 * 60 * 1000,
   });
   const lifestylePreferencesQ = useQuery<Record<string, string>>({
     queryKey: ["/api/profile/lifestyle-preferences"],
-    enabled: !isE2ETestMode(),
+    enabled: Boolean(user) && !isE2ETestMode(),
     retry: false,
     staleTime: 5 * 60 * 1000,
   });
@@ -337,7 +360,7 @@ export default function HomeCommandCenter() {
   const [dismissedPromptId, setDismissedPromptId] = useState<string | null>(null);
   const progressivePromptQ = useQuery<{ prompt: ProgressivePrompt | null }>({
     queryKey: ["/api/onboarding/next-prompt"],
-    enabled: done && !isE2ETestMode(),
+    enabled: Boolean(user) && done && !isE2ETestMode(),
     staleTime: 5 * 60 * 1000,
   });
   const fetchedPrompt = progressivePromptQ.data?.prompt ?? null;
@@ -623,7 +646,7 @@ export default function HomeCommandCenter() {
             <Button
               size="sm"
               className="h-7 text-xs px-3"
-              onClick={() => navigate(`/talk?prefill=${encodeURIComponent(nextPrompt.prompt)}`)}
+              onClick={() => navigate(homeChatIntentHref(user?.id, nextPrompt.prompt))}
               data-testid="btn-answer-progressive-prompt"
             >
               Answer
@@ -652,7 +675,9 @@ export default function HomeCommandCenter() {
           message={proactiveCard.message}
           why={proactiveCard.why}
           actionLabel={proactiveCard.actionLabel}
-          onAction={proactiveCard.actionPath ? () => navigate(proactiveCard.actionPath!) : undefined}
+          onAction={proactiveCard.actionPrompt
+            ? () => navigate(homeChatIntentHref(user?.id, proactiveCard.actionPrompt!))
+            : proactiveCard.actionPath ? () => navigate(proactiveCard.actionPath!) : undefined}
           onDismiss={() => dismissCard(proactiveCard.type)}
           priority={proactiveCard.priority}
         />
@@ -692,10 +717,10 @@ export default function HomeCommandCenter() {
     return <InsightSnapshotCard summary={summary} />;
   };
 
-  const showSetupPriority = !suppressPrompts && (showOnboardingCard || showFinishSetupCard);
+  const showSetupPriority = showOnboardingCard || showFinishSetupCard;
   const priorityCard = renderPriorityCard();
   const discoveryRail = (
-    <HomeRail title="Discover something" testId="home-explore-carousel">
+    <HomeRail title="Discover something" testId="home-explore-carousel" ownerId={user?.id}>
       <ExploreCard />
       <EntertainmentCard />
       <CreatorsCard />
@@ -725,7 +750,7 @@ export default function HomeCommandCenter() {
               {new Date().toLocaleDateString(undefined, { weekday: "short", month: "long", day: "numeric" })}
             </time>
           )}
-          {editingName ? (
+          {user && editingName ? (
             <div className="flex items-center justify-center gap-1.5">
               <Input
                 ref={nameInputRef}
@@ -763,14 +788,14 @@ export default function HomeCommandCenter() {
               <h1 className="font-display text-[1.65rem] font-medium leading-tight tracking-tight text-foreground" data-testid="text-greeting">
                 {getGreeting()}{firstName ? `, ${firstName}` : ""}
               </h1>
-              <button
+              {user && <button
                 onClick={startEditingName}
                 className="flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-muted-foreground transition-colors"
                 aria-label="Edit preferred name"
                 data-testid="btn-edit-name"
               >
                 <Pencil className="h-3 w-3" />
-              </button>
+              </button>}
             </div>
           )}
           {!summary.isLoading && <p className="mt-1 text-[13px] leading-tight text-muted-foreground" data-testid="text-affirmation">
@@ -783,31 +808,22 @@ export default function HomeCommandCenter() {
           )}
         </div>
       </header>
-      {summary.isLoading ? (
-        <div role="status" className="flex min-h-0 flex-1 items-center justify-center px-4">
-          <span className="sr-only">Loading your Home plan</span>
-          <Skeleton className="h-24 w-full max-w-lg rounded-3xl" />
-        </div>
-      ) : (
-      <div className="min-h-0 flex-1 overflow-y-auto" data-testid="home-scroll-region">
+      <div ref={homeScroll} className="min-h-0 flex-1 overflow-y-auto" data-testid="home-scroll-region">
         <div className="mx-auto w-full max-w-lg space-y-5 px-4 pb-8">
           <CommandCenterOrbit shortcuts={
             <>
               <CosmicHomeShortcut ownerId={user?.id} />
-              <Link href="/my-plan?view=support" className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm text-primary focus-visible:ring-2 focus-visible:ring-primary" aria-label="Support and quiet mode">
+              {user && <JourneyLink href="/my-plan?view=support" className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm text-primary focus-visible:ring-2 focus-visible:ring-primary" aria-label="Support and quiet mode">
                 <Moon className="h-4 w-4" aria-hidden="true" />
                 {homeSupport.verified && homeSupport.quiet ? "Quiet is on" : "Quiet mode"}
-              </Link>
+              </JourneyLink>}
             </>
           } />
-          <AdaptiveHomeRail reducedCapacity={dashboardState.mode === "reset"} />
-          {showSetupPriority && <section data-testid="section-priority-card">{priorityCard}</section>}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <TogetherButton />
-            <Link href="/my-life?view=areas" className="flex min-h-11 items-center rounded-lg px-2 text-xs text-muted-foreground focus-visible:ring-2 focus-visible:ring-primary">All life areas</Link>
-          </div>
+          <AdaptiveHomeRail reducedCapacity={checkedInWithLowCapacity} setupCard={showSetupPriority ? <section data-testid="section-priority-card">{priorityCard}</section> : undefined} />
+          {!user && <JourneyLink href="/login" className="inline-flex min-h-11 items-center text-sm text-primary">Sign in to save your plan and activity</JourneyLink>}
+          {!holdDiscovery && discoveryRail}
           {/* Manual access stays available during quiet periods without unsolicited prompts. */}
-          <HomeDetails quiet={suppressPrompts}>
+          {user && <HomeDetails key={holdDiscovery ? "manual" : "regular"} mode={holdDiscovery ? "manual" : "regular"} owner={user.id} testId="home-daily-details" label="Review today & check in">
           <DashboardCommandBlocks
             state={dashboardState}
             onNavigate={handleDashboardNavigate}
@@ -816,7 +832,7 @@ export default function HomeCommandCenter() {
 
           <OperatingCycleCard />
 
-          {!showSetupPriority && <section data-testid="section-priority-card">{priorityCard}</section>}
+          {!showSetupPriority && !suppressPrompts && <section data-testid="section-priority-card">{priorityCard}</section>}
 
           <section className="w-full" data-testid="section-feeling-chips">
             <p className="text-xs text-muted-foreground/70 text-center mb-2">How are you feeling right now?</p>
@@ -872,21 +888,13 @@ export default function HomeCommandCenter() {
           {/* Agentic Companion — proactive layer (SPEC_14) */}
           {!suppressPrompts && isFeatureEnabled("dwProactiveNotices") && <DwNoticed />}
 
-          {suppressPrompts && discoveryRail}
-          </HomeDetails>
-          {!suppressPrompts && discoveryRail}
+          {holdDiscovery && discoveryRail}
+          </HomeDetails>}
           {user && (
-            <details className="rounded-2xl border border-border/70" data-testid="home-shortcuts-disclosure">
-              <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                Home shortcuts
-              </summary>
-              <div className="px-3 pb-3"><LifeShortcuts /></div>
-            </details>
+            <HomeDetails owner={user.id} testId="home-shortcuts-disclosure" label="Home shortcuts"><LifeShortcuts /></HomeDetails>
           )}
         </div>
       </div>
-
-      )}
       <HamburgerMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
       <TriggerProtocolSheet open={triggerOpen} onOpenChange={setTriggerOpen} />
       <JournalPromptSheet

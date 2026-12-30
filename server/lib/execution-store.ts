@@ -141,10 +141,10 @@ export async function executionExport(userId:string){
   const [items,history,p]=await Promise.all([db.select().from(jobs).where(eq(jobs.userId,userId)).orderBy(asc(jobs.createdAt)),db.select({assignmentId:events.assignmentId,type:events.type,at:events.at,detail:events.detail}).from(events).where(eq(events.userId,userId)).orderBy(asc(events.at)),readExecutionPreferences(userId)]);
   return {preferences:p,assignments:items.map(publicJob),history};
 }
-export async function executionTimezone(userId:string,conn:Tx|typeof db=db){
+export async function executionTimezone(userId:string,conn:Tx|typeof db=db,fallback="UTC"){
   const [r]=await conn.select({timezone:operatingCyclePreferences.timezone}).from(operatingCyclePreferences).where(eq(operatingCyclePreferences.userId,userId));
   if(r?.timezone&&isTimezone(r.timezone))return r.timezone;
-  return (await readLifeOs(userId,conn))?.bundle.timezone??"UTC";
+  return (await readLifeOs(userId,conn))?.bundle.timezone??fallback;
 }
 export const leaseDuration=90000;
 const eligible:ExecutionStatus[]=["queued","running","waiting_external","cancel_requested"];

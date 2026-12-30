@@ -3,9 +3,9 @@ import {agendaFor,dayBounds} from "@shared/operating-cycle";
 import {db} from "../db";
 import {readCycle} from "./operating-cycle-read";
 import {executionTimezone} from "./execution-store";
-export async function readDayAdjustment(userId:string,check:DayCheck,now=Date.now()){
+export async function readDayAdjustment(userId:string,check:DayCheck,now=Date.now(),clientTimezone?:string){
   return db.transaction(async tx=>{
-    const zone=await executionTimezone(userId,tx);
+    const zone=await executionTimezone(userId,tx,clientTimezone);
     const agenda=agendaFor(await readCycle(tx,userId,now),...dayBounds(now,zone),zone);
     return {...adjustDay(check,agenda.items,now,agenda.uncertain.length>0),timezone:zone};
   },{isolationLevel:"repeatable read",accessMode:"read only"});
