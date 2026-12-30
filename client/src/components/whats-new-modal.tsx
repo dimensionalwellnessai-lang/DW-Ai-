@@ -1,73 +1,24 @@
-import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useLocation } from "wouter";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useState } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { APP_VERSION } from "@/routes/registry";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
 
-const GUEST_KEY = `dw:whats-new:${APP_VERSION}`;
-
 export function WhatsNewModal() {
-  const [location] = useLocation();
-  const { user, isLoading: isAuthLoading } = useAuth();
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
-
-  const hiddenForPath = useMemo(
-    () => ["/login", "/voice-onboarding", "/welcome-back", "/reset-password"].some((path) => location.startsWith(path)),
-    [location],
-  );
-
-  const stateQuery = useQuery<{ seen: boolean }>({
-    queryKey: ["/api/whats-new/state", APP_VERSION],
-    queryFn: async () => {
-      const response = await apiRequest("GET", `/api/whats-new/state?version=${encodeURIComponent(APP_VERSION)}`);
-      return response.json();
-    },
-    enabled: !!user && !hiddenForPath,
-    retry: false,
-  });
-
-  const markSeenMutation = useMutation({
-    mutationFn: async () => {
-      if (user) {
-        await apiRequest("POST", "/api/whats-new/state", { version: APP_VERSION });
-        return;
-      }
-      localStorage.setItem(GUEST_KEY, "seen");
-    },
-  });
-
-  useEffect(() => {
-    if (hiddenForPath) {
-      setOpen(false);
-      return;
-    }
-
-    if (isAuthLoading) return;
-
-    if (user) {
-      if (stateQuery.isLoading || !stateQuery.data) return;
-      setOpen(!stateQuery.data.seen);
-      return;
-    }
-
-    setOpen(localStorage.getItem(GUEST_KEY) !== "seen");
-  }, [hiddenForPath, isAuthLoading, stateQuery.data, stateQuery.isLoading, user]);
-
-  const close = async () => {
-    setOpen(false);
-    try {
-      await markSeenMutation.mutateAsync();
-    } catch {
-      // Non-fatal: the modal should still close.
-    }
-  };
+  function changeOpen(next: boolean) {
+    setOpen(next);
+    if (open && !next && user) void apiRequest("POST", "/api/whats-new/state", { version: APP_VERSION }).catch(() => {});
+  }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) void close(); }}>
+    <Dialog open={open} onOpenChange={changeOpen}>
+      <DialogTrigger asChild>
+        <Button variant="ghost" className="min-h-11 justify-start px-0">What&apos;s new in DWAI</Button>
+      </DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <div className="flex items-center gap-2">
@@ -96,7 +47,7 @@ export function WhatsNewModal() {
         </div>
 
         <DialogFooter>
-          <Button className="w-full" onClick={() => void close()}>Got it</Button>
+          <Button className="min-h-11 w-full" onClick={() => changeOpen(false)}>Got it</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

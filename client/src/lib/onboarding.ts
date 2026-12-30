@@ -68,10 +68,18 @@ export function getOnboardingRouteVersion(
   return "v1";
 }
 
-export function getOnboardingRoute(version: OnboardingRouteVersion): string {
+export function getOnboardingRoute(version: OnboardingRouteVersion, returnTo?: string): string {
   // Keep the canonical onboarding surface unchanged for back-compat.
   // v2 entry is represented via query param until content diverges.
-  return version === "v2" ? "/voice-onboarding?v=2" : "/voice-onboarding";
+  const search = new URLSearchParams();
+  if (version === "v2") search.set("v", "2");
+  if (returnTo) search.set("returnTo", returnTo);
+  const query = search.toString();
+  return query ? `/voice-onboarding?${query}` : "/voice-onboarding";
+}
+
+export function isCalendarEntryPath(path: string): boolean {
+  return path === "/calendar" || path === "/calendar/manage";
 }
 
 // ---------------------------------------------------------------------------
@@ -124,4 +132,16 @@ export function getAuthReturnPath(search: string): string | null {
   } catch {
     return null;
   }
+}
+
+export function isOnboardingReturnPath(path: string): boolean {
+  return isCalendarEntryPath(path) ||
+    ["/my-life", "/feed", "/talk", "/life-system/document"].includes(path) ||
+    /^\/plans\/[^/]+$/.test(path);
+}
+
+/** Preserve explicit paths into the primary experience across account setup. */
+export function getOnboardingReturnPath(search: string): string | null {
+  const returnTo = getAuthReturnPath(search);
+  return returnTo && isOnboardingReturnPath(returnTo.split(/[?#]/, 1)[0]) ? returnTo : null;
 }

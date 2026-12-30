@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { calendarDate } from "@/lib/calendar-activity";
 import { calendarDetails, type CalendarDraft } from "@/lib/calendar-records";
 
 const eventTypes = [
@@ -20,16 +21,18 @@ export function CalendarEventComposer({ date, event, onClose, onSave }: {
   onClose: () => void;
   onSave: (draft: CalendarDraft, requestId: string) => Promise<void>;
 }) {
-  const start = event ? new Date(event.startTime) : date;
-  const end = event ? new Date(event.endTime) : date;
+  const savedStart = event && calendarDate(event.startTime);
+  const savedEnd = event && calendarDate(event.endTime);
+  const start = savedStart || date;
+  const end = savedEnd || start;
   const details = calendarDetails(event?.linkedMeta);
   const [title, setTitle] = useState(event?.title ?? "");
   const [description, setDescription] = useState(event?.description ?? "");
   const [eventType, setEventType] = useState(event?.eventType ?? "event");
   const [day, setDay] = useState(format(start, "yyyy-MM-dd"));
   const [endDay, setEndDay] = useState(format(end, "yyyy-MM-dd"));
-  const [startTime, setStartTime] = useState(event ? format(start, "HH:mm") : "09:00");
-  const [endTime, setEndTime] = useState(event ? format(end, "HH:mm") : "10:00");
+  const [startTime, setStartTime] = useState(savedStart ? format(savedStart, "HH:mm") : "09:00");
+  const [endTime, setEndTime] = useState(savedEnd ? format(savedEnd, "HH:mm") : "10:00");
   const [allDay, setAllDay] = useState(details.isAllDay);
   const [location, setLocation] = useState(details.location ?? "");
   const [meetingLink, setMeetingLink] = useState(details.meetingLink ?? "");

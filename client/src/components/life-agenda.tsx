@@ -1,4 +1,3 @@
-import { CalendarViewNav } from "@/components/calendar-view-nav";
 import {DayAdjustmentPanel} from "./day-adjustment";
 import { TogetherButton } from "@/components/together";
 import { agendaPlan } from "@shared/together";
@@ -23,7 +22,6 @@ function OwnerAgenda({userId}:{userId:string}){
   const clock=(s:string)=>new Date(s).toLocaleTimeString([],{hour:"numeric",minute:"2-digit",timeZone:timezone});
   return <section className="rounded-xl border bg-card p-4 space-y-3" aria-label="Unified saved schedule">
     <h2 className="font-semibold">Your schedule</h2>
-    <CalendarViewNav active="agenda"/>
     <DayAdjustmentPanel/>
     <p className="text-xs text-muted-foreground">Saved DWAI tasks, recurring routines and approved external calendar records, in one view. {timezone}</p>
     <div className="flex items-center flex-wrap gap-2"><Button variant="outline" size="sm" onClick={()=>move(-1)} disabled={!date}>Previous</Button><input aria-label="Schedule date" className="border rounded p-2 text-sm bg-background" type="date" value={date} onChange={e=>setDate(e.target.value)}/><Button variant="outline" size="sm" onClick={()=>move(1)} disabled={!date}>Next</Button><Button size="sm" variant="ghost" onClick={()=>setDate(localDate(Date.now(),timezone))}>Today</Button></div>
@@ -41,6 +39,6 @@ function OwnerAgenda({userId}:{userId:string}){
         {item.description&&<details><summary className="text-xs cursor-pointer">Instructions / notes</summary><p className="text-sm whitespace-pre-wrap break-words">{item.description}</p></details>}
       </article>)}
     </>}
-    <div className="flex gap-3 flex-wrap">{isRouteEnabled("/calendar")&&<Link href="/calendar" className="text-xs underline text-primary">Manage in-app calendar</Link>}<Link href="/command-center" className="text-xs underline text-primary">Back to Today</Link></div>
+    <div className="flex gap-3 flex-wrap">{isRouteEnabled("/calendar")&&<Link href="/calendar" className="text-xs underline text-primary">Open Calendar</Link>}<Link href="/command-center" className="text-xs underline text-primary">Back to Today</Link></div>
   </section>;
 }

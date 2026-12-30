@@ -257,7 +257,7 @@
   },
   {
     "path": "/calendar/month",
-    "surface": "Redirect → /calendar"
+    "surface": "Redirect → legacyCalendarMonthHref(search)"
   },
   {
     "path": "/calendar",

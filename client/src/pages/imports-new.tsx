@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/use-auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { ImportedConversation } from "@shared/schema";
 import { continueWithImport } from "./imports";
@@ -34,6 +35,7 @@ type ExportPreviewResponse = {
 export default function ImportsNewPage() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
+  const { user } = useAuth();
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const [preview, setPreview] = useState<ExportPreviewResponse | null>(null);
@@ -63,10 +65,12 @@ export default function ImportsNewPage() {
   });
 
   const continueAndGo = async (id: string) => {
+    const ownerId = user?.id;
+    if (!ownerId) return;
     try {
       const res = await apiRequest("POST", `/api/imports/${id}/continue`, {});
       const data = (await res.json()) as Parameters<typeof continueWithImport>[0];
-      continueWithImport(data, navigate, toast);
+      continueWithImport(data, navigate, toast, ownerId);
     } catch (err) {
       console.error(err);
       toast({ title: "Couldn't open chat", description: "Open it from the imports list.", variant: "destructive" });

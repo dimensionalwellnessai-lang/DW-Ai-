@@ -1,4 +1,5 @@
 import { useLocation, Link } from "wouter";
+import type { ReactNode } from "react";
 import { DWOrb } from "@/components/dw-orb";
 import { cn } from "@/lib/utils";
 import { ORBIT_MODULES as MODULES } from "@/config/navigation";
@@ -6,10 +7,11 @@ import { ORBIT_MODULES as MODULES } from "@/config/navigation";
 interface CommandCenterOrbitProps {
   size?: number;
   className?: string;
+  shortcuts?: ReactNode;
 }
 
 /** Responsive, keyboard-accessible life navigation around DW. */
-export function CommandCenterOrbit({ size = 344, className }: CommandCenterOrbitProps) {
+export function CommandCenterOrbit({ size = 344, className, shortcuts }: CommandCenterOrbitProps) {
   const [, navigate] = useLocation();
   return (
     <section className={cn("flex flex-col items-center", className)} aria-label="Your life orbit" data-testid="command-center-orbit">
@@ -39,10 +41,12 @@ export function CommandCenterOrbit({ size = 344, className }: CommandCenterOrbit
           );
         })}
       </div>
-      <Link href="/my-life" className="text-sm font-medium text-primary py-2 px-4 rounded-lg focus-visible:ring-2 focus-visible:ring-primary" data-testid="orbit-master-plan">
-        Master Life Plan
-      </Link>
-      <Link href="/my-life?view=areas" className="text-xs text-muted-foreground min-h-8 flex items-center px-3">All life areas</Link>
+      <nav className="flex w-full max-w-sm flex-wrap items-center justify-center gap-x-2" aria-label="Shortcuts from the orbit">
+        <Link href="/my-life" className="flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-primary focus-visible:ring-2 focus-visible:ring-primary" data-testid="orbit-master-plan">
+          Master Life Plan
+        </Link>
+        {shortcuts}
+      </nav>
     </section>
   );
 }

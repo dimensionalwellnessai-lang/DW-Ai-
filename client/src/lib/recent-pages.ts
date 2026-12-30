@@ -4,6 +4,7 @@
 
 const STORAGE_KEY = 'dw_recent_pages';
 const MAX_RECENT_PAGES = 5;
+const keyForOwner = (ownerId?: string) => ownerId ? `${STORAGE_KEY}:account:${ownerId}` : `${STORAGE_KEY}:guest`;
 
 export interface RecentPage {
   id: string;
@@ -16,11 +17,12 @@ export interface RecentPage {
 /**
  * Get recent pages from localStorage
  */
-export function getRecentPages(): RecentPage[] {
+export function getRecentPages(ownerId?: string): RecentPage[] {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = localStorage.getItem(keyForOwner(ownerId));
     if (!stored) return [];
-    return JSON.parse(stored);
+    const parsed = JSON.parse(stored);
+    return Array.isArray(parsed) ? parsed : [];
   } catch (error) {
     console.error('Error reading recent pages:', error);
     return [];
@@ -30,9 +32,9 @@ export function getRecentPages(): RecentPage[] {
 /**
  * Add a page to recent pages
  */
-export function addRecentPage(page: Omit<RecentPage, 'timestamp'>): void {
+export function addRecentPage(page: Omit<RecentPage, 'timestamp'>, ownerId?: string): void {
   try {
-    const recent = getRecentPages();
+    const recent = getRecentPages(ownerId);
     
     // Remove if already exists (to update position)
     const filtered = recent.filter(p => p.path !== page.path);
@@ -43,7 +45,7 @@ export function addRecentPage(page: Omit<RecentPage, 'timestamp'>): void {
       ...filtered
     ].slice(0, MAX_RECENT_PAGES);
     
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    localStorage.setItem(keyForOwner(ownerId), JSON.stringify(updated));
   } catch (error) {
     console.error('Error saving recent page:', error);
   }
@@ -52,9 +54,9 @@ export function addRecentPage(page: Omit<RecentPage, 'timestamp'>): void {
 /**
  * Clear recent pages
  */
-export function clearRecentPages(): void {
+export function clearRecentPages(ownerId?: string): void {
   try {
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(keyForOwner(ownerId));
   } catch (error) {
     console.error('Error clearing recent pages:', error);
   }
@@ -64,7 +66,7 @@ export function clearRecentPages(): void {
  * Hook to track page visits automatically
  * Use this in page components to automatically track visits
  */
-export function usePageTracking(pageInfo: Omit<RecentPage, 'timestamp'>) {
+export function usePageTracking(pageInfo: Omit<RecentPage, 'timestamp'>, ownerId?: string) {
   const shouldTrack = ![
     '/',
     '/login',
@@ -76,11 +78,11 @@ export function usePageTracking(pageInfo: Omit<RecentPage, 'timestamp'>) {
     if (typeof window === 'undefined' || !shouldTrack) return;
     
     const timer = setTimeout(() => {
-      addRecentPage(pageInfo);
+      addRecentPage(pageInfo, ownerId);
     }, 2000);
     
     return () => clearTimeout(timer);
-  }, [pageInfo.path, shouldTrack]); // Include shouldTrack in dependencies
+  }, [pageInfo.path, shouldTrack, ownerId]);
 }
 
 // Import React for useEffect

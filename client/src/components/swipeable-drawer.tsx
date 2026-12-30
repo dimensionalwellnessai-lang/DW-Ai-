@@ -12,7 +12,7 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
     container.querySelectorAll<HTMLElement>(
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
     )
-  );
+  ).filter(element => element.getClientRects().length > 0 && element.getAttribute("aria-hidden") !== "true");
 }
 
 interface SwipeableDrawerProps {
@@ -42,13 +42,18 @@ export function SwipeableDrawer({
   const isTracking = useRef(false);
 
   useEffect(() => {
-    if (open) {
-      setTranslateX(0);
-      directionLocked.current = null;
-      isTracking.current = false;
-      // Move focus into the drawer when it opens
-      setTimeout(() => drawerRef.current?.focus(), 50);
-    }
+    if (!open) return;
+    const previousFocus = document.activeElement;
+    setTranslateX(0);
+    directionLocked.current = null;
+    isTracking.current = false;
+    const moveFocus = window.requestAnimationFrame(() => {
+      drawerRef.current?.querySelector<HTMLElement>('[data-testid="button-close-drawer"]')?.focus();
+    });
+    return () => {
+      window.cancelAnimationFrame(moveFocus);
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+    };
   }, [open]);
 
   // Escape key and focus trap
@@ -67,12 +72,12 @@ export function SwipeableDrawer({
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (e.shiftKey) {
-        if (document.activeElement === first) {
+        if (document.activeElement === first || !drawerRef.current.contains(document.activeElement)) {
           e.preventDefault();
           last.focus();
         }
       } else {
-        if (document.activeElement === last) {
+        if (document.activeElement === last || !drawerRef.current.contains(document.activeElement)) {
           e.preventDefault();
           first.focus();
         }
@@ -150,8 +155,8 @@ export function SwipeableDrawer({
     <div 
       className={`fixed left-0 right-0 bg-background/60 backdrop-blur-sm ${elevated ? "z-[10001]" : "z-[60]"}`}
       style={{
-        top: "env(safe-area-inset-top, 0px)",
-        bottom: "var(--bottom-nav-total-height)"
+        top: "var(--header-top)",
+        bottom: "var(--active-bottom-nav-height, var(--sab))"
       }}
       onClick={onClose}
       data-testid="swipeable-drawer-overlay"
@@ -164,7 +169,7 @@ export function SwipeableDrawer({
         aria-label={title || "Menu"}
         tabIndex={-1}
         className={`absolute left-0 top-0 bottom-0 ${width} bg-background text-foreground glass-strong dark:border-r-white/10 border-r px-4 flex flex-col ${
-          directionLocked.current === "horizontal" ? "" : "transition-transform duration-200"
+          directionLocked.current === "horizontal" ? "" : "transition-transform duration-200 motion-reduce:transition-none"
         }`}
         style={{ 
           paddingTop: "12px",
@@ -179,9 +184,10 @@ export function SwipeableDrawer({
       >
         <div className="flex items-center justify-between mb-4 flex-shrink-0">
           <span className="font-display font-semibold text-foreground">{title}</span>
-          <Button 
-            variant="ghost" 
-            size="icon" 
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-11"
             onClick={onClose}
             data-testid="button-close-drawer"
             aria-label="Close menu"

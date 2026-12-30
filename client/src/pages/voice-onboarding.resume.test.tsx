@@ -34,6 +34,7 @@ vi.mock("@/lib/queryClient", () => ({
 
 vi.mock("wouter", () => ({
   useLocation: () => ["/voice-onboarding", hoisted.setLocation],
+  useSearch: () => window.location.search,
 }));
 
 vi.mock("@/hooks/use-auth", () => ({
@@ -142,7 +143,7 @@ describe("voice-onboarding resume=1 completion", () => {
 
     fireEvent.click(doneBtn);
 
-    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/", { replace: false }));
 
     // The point of the test: finishing clears the skip flag and sets completed.
     expect(localStorage.getItem(LS_SKIPPED)).toBeNull();
@@ -178,7 +179,7 @@ describe("voice-onboarding resume=1 completion", () => {
     await waitFor(() => expect(screen.getByTestId("voice-onboarding-thread")).toBeTruthy());
 
     fireEvent.click(screen.getByTestId("button-finish-onboarding"));
-    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/", { replace: false }));
 
     expect(localStorage.getItem(LS_SKIPPED)).toBeNull();
     expect(localStorage.getItem(LS_COMPLETED)).toBe("true");

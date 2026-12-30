@@ -217,13 +217,13 @@ const links = (...pairs: [string, string][]): LifeDestination[] =>
 
 /** Links into existing capabilities, keeping the original entities authoritative. */
 export const LIFE_AREA_LINKS: Record<string, LifeDestination[]> = {
-  time: links(["Calendar", "/calendar"], ["Today's agenda", "/my-plan?view=agenda"], ["Routines", "/my-plan?view=routines"], ["Tasks", "/tasks"], ["Weekly review", "/weekly-review"]),
+  time: links(["Calendar agenda", "/calendar?view=agenda"], ["Life plan schedule", "/my-plan?view=agenda"], ["Routines", "/my-plan?view=routines"], ["Tasks", "/tasks"], ["Weekly review", "/weekly-review"]),
   mind: links(["Mood", "/mood-tracker"], ["Insights", "/insights"], ["Spiritual practice", "/spiritual"], ["Recovery", "/recovery"], ["Support preferences", "/my-plan?view=support"]),
   purpose: links(["Goals", "/goals"], ["Projects", "/projects"], ["Plans", "/plans"], ["Learning", "/my-plan?view=learning"], ["DW assignments", "/my-plan?view=assignments"]),
   body: links(["Workouts", "/workout"], ["Movement plan", "/my-plan?view=movement"], ["Health data", "/health-data"], ["Meal prep", "/meal-prep"], ["Shopping list", "/shopping-list"], ["Wearables", "/wearable-manager"]),
   habits: links(["Habits", "/habits"], ["Routines", "/routines"], ["Systems", "/systems"], ["Challenges", "/challenges"], ["Accountability", "/accountability"]),
   becoming: links(["Becoming Me", "/my-plan?view=learning"]),
   story: links(["Journal", "/journal"], ["Progress", "/profile/progress"], ["Saved knowledge", "/my-plan?view=knowledge"], ["Library", "/library"]),
-  identity: links(["Life map", "/life-blueprint"], ["Life system document", "/life-system/document"], ["Cosmic Hub", "/cosmic"], ["Guidance", "/guidance"]),
+  identity: links(["Life map", "/life-blueprint"], ["Life system document", "/life-system/document?from=identity"], ["Cosmic Hub", "/cosmic"], ["Guidance", "/guidance"]),
   world: links(["Finances", "/finances"], ["Relationships", "/relationships"], ["Community", "/community"], ["Explore", "/feed"], ["Tools", "/tools"]),
 };

@@ -2,9 +2,9 @@ import { useAuth } from "@/hooks/use-auth";
 import { CalendarEventComposer } from "@/components/calendar-event-composer";
 import { createCalendarEvent, calendarDetails, calendarImportKey, localCalendarDraft } from "@/lib/calendar-records";
 import { calendarActivityHref } from "@/lib/calendar-activity";
-import { CalendarViewNav } from "@/components/calendar-view-nav";
 import { useState } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
+import { getAuthReturnPath, isCalendarEntryPath } from "@/lib/onboarding";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -109,6 +109,10 @@ export function CalendarPlansPage() {
   const [detailSheetOpen, setDetailSheetOpen] = useState(false);
   const [localEvents, setLocalEvents] = useState<LocalCalendarEvent[]>(getCalendarEvents());
   const [, setLocation] = useLocation();
+  const search = useSearch();
+  const returnTo = getAuthReturnPath(search);
+  const calendarReturn = returnTo && isCalendarEntryPath(returnTo.split(/[?#]/, 1)[0]) ? returnTo : null;
+  const backPath = calendarReturn?.split(/[?#]/, 1)[0] === "/calendar" ? calendarReturn : "/calendar";
   const { toast } = useToast();
   const { user, hasKnownSession } = useAuth();
   const [importingGuest, setImportingGuest] = useState(false);
@@ -294,8 +298,12 @@ export function CalendarPlansPage() {
 
   return (
     <div className="flex flex-col h-full bg-background overflow-hidden">
-      <PageHeader 
-        title="Calendar" 
+      <PageHeader
+        placement="flow"
+        title="Calendar tools"
+        backPath={backPath}
+        backLabel="Back to calendar"
+        replaceBack
         rightContent={
           <div className="flex items-center gap-1.5">
             <Button 
@@ -323,8 +331,8 @@ export function CalendarPlansPage() {
         }
       />
 
-      <div className="px-4 py-2"><CalendarViewNav active="manage"/></div>
-      <main className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0 w-full">
+      {!user && <p className="px-4 py-2 text-sm text-muted-foreground">These are events stored on this device. Sign in to move them to your account.</p>}
+      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0 w-full">
         {user && guestCandidates.length > 0 && <Button variant="outline" onClick={() => setGuestImportOpen(true)}>Review device event import</Button>}
         {guestReceipt && <p role="status" className="text-sm text-muted-foreground">{guestReceipt}</p>}
 
@@ -478,7 +486,7 @@ export function CalendarPlansPage() {
             </CardContent>
           </Card>
         </div>
-      </main>
+      </div>
       {user && addEventOpen ? <CalendarEventComposer
         date={selectedDate}
         onClose={() => setAddEventOpen(false)}

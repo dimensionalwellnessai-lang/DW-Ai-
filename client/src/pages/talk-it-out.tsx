@@ -7,7 +7,7 @@ import { usePageMeta } from "@/hooks/use-page-meta";
 import { useLocation, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { CrisisSupportDialog } from "@/components/crisis-support-dialog";
 import { ChatFeedbackBar } from "@/components/chat-feedback-bar";
@@ -26,11 +26,13 @@ import { getDailyPrompt } from "@/lib/prompt-kit";
 import { getSwitchStatuses } from "@/lib/switch-storage";
 import { getCurrentEnergyContext } from "@/lib/energy-context";
 import { PageHeader } from "@/components/page-header";
-import { Send, Loader2, Sparkles, ClipboardCheck, X, History, Plus, MessageSquare, BookmarkPlus, Check, RefreshCw, Mic, MicOff, Volume2, VolumeX, Headphones, ScanLine } from "lucide-react";
+import { Send, Loader2, Sparkles, ClipboardCheck, X, History, Plus, MessageSquare, BookmarkPlus, Check, RefreshCw, Volume2, VolumeX, Headphones, ScanLine } from "lucide-react";
 import { DWOrb } from "@/components/dw-orb";
 import { VoiceModeButton } from "@/components/voice-mode-button";
 import { DWVoiceConversation } from "@/components/dw-voice-conversation";
 import { DW_MODES, type DWMode } from "@shared/dw-persona";
+import { supportModeLabels, supportModes, type SupportMode } from "@shared/support-modes";
+import { useSupportExperience } from "@/hooks/use-support-experience";
 import { MessageActions } from "@/components/message-actions";
 import { TriggerProtocolSheet } from "@/components/triggers/trigger-protocol-sheet";
 import { Heart } from "lucide-react";
@@ -41,6 +43,10 @@ import { useAuth } from "@/hooks/use-auth";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Input } from "@/components/ui/input";
+import { readTalkDeviceSession, talkDeviceKey, writeTalkDeviceSession } from "@/lib/talk-device-storage";
+import { calendarDate } from "@/lib/calendar-activity";
+import { calendarEventHref } from "@/lib/calendar-view";
+import type { CalendarEvent } from "@shared/schema";
 
 interface ChatMessage {
   role: "assistant" | "user" | "insight";
@@ -57,9 +63,6 @@ type ChatSuggestion =
   | { kind: "trigger_protocol"; reason?: string }
   | { kind: "spiritual_prompt"; reason?: string; mode?: "meditate" | "pray" };
 
-const TALK_MESSAGES_KEY = "dw_talk_messages";
-const TALK_HISTORY_KEY = "dw_talk_history";
-const TALK_SYSTEM_OVERRIDE_KEY = "dw_talk_system_override";
 const MAX_HISTORY = 30;
 
 interface SavedSession {
@@ -70,6 +73,7 @@ interface SavedSession {
   categories: string[];
   messageCount: number;
   messages: ChatMessage[];
+  systemContext?: string;
 }
 
 function generateSessionId(): string {
@@ -90,9 +94,9 @@ function formatSessionTime(ts: number): string {
   return new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
-function loadHistory(): SavedSession[] {
+function loadHistory(ownerId?: string): SavedSession[] {
   try {
-    const raw = localStorage.getItem(TALK_HISTORY_KEY);
+    const raw = localStorage.getItem(talkDeviceKey("history", ownerId));
     if (!raw) return [];
     return JSON.parse(raw) as SavedSession[];
   } catch {
@@ -100,11 +104,11 @@ function loadHistory(): SavedSession[] {
   }
 }
 
-function saveSessionToHistory(session: SavedSession): void {
+function saveSessionToHistory(session: SavedSession, ownerId?: string): void {
   try {
-    const history = loadHistory().filter((s) => s.id !== session.id);
+    const history = loadHistory(ownerId).filter((s) => s.id !== session.id);
     history.unshift(session);
-    localStorage.setItem(TALK_HISTORY_KEY, JSON.stringify(history.slice(0, MAX_HISTORY)));
+    localStorage.setItem(talkDeviceKey("history", ownerId), JSON.stringify(history.slice(0, MAX_HISTORY)));
   } catch {
     // storage unavailable
   }
@@ -162,28 +166,6 @@ function getIntentWelcomeMessage(): ChatMessage | null {
   }
 }
 
-function loadStoredMessages(): ChatMessage[] | null {
-  try {
-    const raw = localStorage.getItem(TALK_MESSAGES_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as ChatMessage[];
-    if (!Array.isArray(parsed) || parsed.length === 0) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function persistMessages(msgs: ChatMessage[]): void {
-  try {
-    if (msgs.length > 1) {
-      localStorage.setItem(TALK_MESSAGES_KEY, JSON.stringify(msgs));
-    }
-  } catch {
-    // storage unavailable – fail silently
-  }
-}
-
 const TALK_SYSTEM_PROMPT = `You are a deeply supportive AI companion in "Talk It Out" mode. Your role is to:
 
 - Listen with genuine care and presence
@@ -210,9 +192,45 @@ export function TalkItOutPage() {
   const search = useSearch();
   const { user } = useAuth();
   const isLoggedIn = !!user;
+  const ownerId = user?.id;
+  const support = useSupportExperience(ownerId);
   const queryClient = useQueryClient();
   const { captureInsight, insights } = useInsights();
-  const [input, setInput] = useState("");
+  const draftKey = talkDeviceKey("draft", ownerId);
+  const [input, setInput] = useState(() => {
+    try { return sessionStorage.getItem(draftKey) ?? ""; } catch { return ""; }
+  });
+  useEffect(() => {
+    try {
+      if (input.trim()) sessionStorage.setItem(draftKey, input);
+      else sessionStorage.removeItem(draftKey);
+    } catch { /* optional device storage */ }
+  }, [draftKey, input]);
+  const calendarEventId = new URLSearchParams(search).get("calendarEvent");
+  const validCalendarEventId = calendarEventId && /^[a-zA-Z0-9_-]{1,128}$/.test(calendarEventId)
+    ? calendarEventId
+    : null;
+  const calendarContext = useQuery<Pick<CalendarEvent, "id" | "title" | "startTime">>({
+    queryKey: ["dw-calendar-context", ownerId, validCalendarEventId],
+    enabled: Boolean(ownerId && validCalendarEventId),
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await fetch(`/api/calendar/${encodeURIComponent(validCalendarEventId!)}`, { signal, credentials: "include" });
+      if (!response.ok) throw new Error("Calendar activity unavailable");
+      const event: CalendarEvent = await response.json();
+      if (event.id !== validCalendarEventId || event.userId !== ownerId) throw new Error("Calendar activity unavailable");
+      return { id: event.id, title: event.title, startTime: event.startTime };
+    },
+  });
+  const activity = calendarContext.data;
+  const activityDraft = activity ? `Help me prepare for the Calendar activity “${activity.title}”.` : null;
+  const prefillingActivity = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activity || !activityDraft || prefillingActivity.current === activity.id) return;
+    prefillingActivity.current = activity.id;
+    setInput((draft) => draft.trim() ? draft : activityDraft);
+  }, [activity, activityDraft]);
+  const [supportOpen, setSupportOpen] = useState(false);
   const [bodyScanOpen, setBodyScanOpen] = useState(false);
   useEffect(() => {
     const params = new URLSearchParams(search);
@@ -227,8 +245,9 @@ export function TalkItOutPage() {
   const [chatModeReasonOpen, setChatModeReasonOpen] = useState<boolean>(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [history, setHistory] = useState<SavedSession[]>(() => loadHistory());
-  const sessionIdRef = useRef<string>(generateSessionId());
+  const [history, setHistory] = useState<SavedSession[]>(() => loadHistory(ownerId));
+  const [initialSession] = useState(() => readTalkDeviceSession<ChatMessage>(ownerId));
+  const sessionIdRef = useRef(initialSession?.id ?? generateSessionId());
   // Save as Learning Thread (Spec 13 PR C)
   const [saveThreadOpen, setSaveThreadOpen] = useState(false);
   const [threadTitleDraft, setThreadTitleDraft] = useState("");
@@ -240,62 +259,36 @@ export function TalkItOutPage() {
     retry: false,
   });
 
-  const [systemOverrideOverride, setSystemOverrideOverride] = useState<string | null>(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("jumpToMessageIndex") !== null) {
-        return localStorage.getItem(TALK_SYSTEM_OVERRIDE_KEY);
-      }
-    } catch {
-      // ignore
-    }
-    return null;
-  });
+  const [systemOverrideOverride, setSystemOverrideOverride] = useState(initialSession?.systemContext ?? null);
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("jumpToMessageIndex") !== null) {
-        const stored = loadStoredMessages();
-        if (stored) return stored;
-      }
-    } catch {
-      // URL parsing unavailable – fall through to default
-    }
-    const intentMsg = getIntentWelcomeMessage();
-    if (intentMsg) return [intentMsg];
-    return [getContextualWelcomeMessage(user?.id)];
+    if (initialSession) return initialSession.messages;
+    const intentMessage = getIntentWelcomeMessage();
+    return [intentMessage ?? getContextualWelcomeMessage(ownerId)];
   });
   const [isTyping, setIsTyping] = useState(false);
   const [lastFailedMessage, setLastFailedMessage] = useState<string | null>(null);
   const [voiceModeActive, setVoiceModeActive] = useState(() => {
-    try { return localStorage.getItem("dw:auto_speak") !== "off"; } catch { return true; }
+    try { return localStorage.getItem(talkDeviceKey("spoken-replies", ownerId)) === "on"; } catch { return false; }
   });
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isListening, setIsListening] = useState(false);
-  const [autoListenTrigger, setAutoListenTrigger] = useState(0);
   const [voiceConvOpen, setVoiceConvOpen] = useState(false);
   const voiceConvOpenRef = useRef(false);
   voiceConvOpenRef.current = voiceConvOpen;
   const ttsRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const replyNavigation = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const conversationMounted = useRef(false);
   const voiceModeActiveRef = useRef(voiceModeActive);
   voiceModeActiveRef.current = voiceModeActive;
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      window.speechSynthesis.getVoices();
-    }
-  }, []);
-
-  // Auto-speak DW's opening message when the chat page first loads
-  const hasSpokenGreetingRef = useRef(false);
-  useEffect(() => {
-    if (hasSpokenGreetingRef.current) return;
-    if (!voiceModeActive) return;
-    if (messages.length === 1 && messages[0].role === "assistant") {
-      hasSpokenGreetingRef.current = true;
-      setTimeout(() => speakDWResponse(messages[0].content), 800);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    conversationMounted.current = true;
+    window.speechSynthesis?.getVoices();
+    return () => {
+      conversationMounted.current = false;
+      if (ttsRef.current) window.speechSynthesis?.cancel();
+      if (replyNavigation.current !== null) clearTimeout(replyNavigation.current);
+    };
   }, []);
 
   const speakDWResponse = useCallback((text: string) => {
@@ -316,20 +309,17 @@ export function TalkItOutPage() {
     if (preferred) utter.voice = preferred;
     ttsRef.current = utter;
     utter.onstart = () => setIsSpeaking(true);
-    utter.onend = () => {
+    utter.onend = utter.onerror = () => {
+      if (ttsRef.current !== utter) return;
+      ttsRef.current = null;
       setIsSpeaking(false);
-      if (voiceModeActiveRef.current) {
-        setTimeout(() => setAutoListenTrigger((n) => n + 1), 300);
-      }
     };
-    utter.onerror = () => setIsSpeaking(false);
     window.speechSynthesis.speak(utter);
   }, []);
 
   const stopSpeaking = useCallback(() => {
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-    }
+    if (ttsRef.current) window.speechSynthesis?.cancel();
+    ttsRef.current = null;
     setIsSpeaking(false);
   }, []);
   const [crisisDialogOpen, setCrisisDialogOpen] = useState(false);
@@ -345,13 +335,14 @@ export function TalkItOutPage() {
   const [triggerSheetSeed, setTriggerSheetSeed] = useState<{ feeling: string; assumption: string }>({ feeling: "", assumption: "" });
   const [viewingPlan, setViewingPlan] = useState<{ id: string; content: string; savedAt: number } | null>(null);
   const [savedPlansList, setSavedPlansList] = useState<Array<{ id: string; preview: string; content: string; savedAt: number }>>(() => {
-    try { return JSON.parse(localStorage.getItem("dw_saved_plans") || "[]"); } catch { return []; }
+    try { return JSON.parse(localStorage.getItem(talkDeviceKey("plans", ownerId)) || "[]"); } catch { return []; }
   });
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const conversationScrollRef = useRef<HTMLDivElement>(null);
 
   const handleSavePlan = (index: number, content: string) => {
     try {
-      const existing = JSON.parse(localStorage.getItem("dw_saved_plans") || "[]");
+      const existing = JSON.parse(localStorage.getItem(talkDeviceKey("plans", ownerId)) || "[]");
       const plan = {
         id: `plan-${Date.now()}`,
         savedAt: Date.now(),
@@ -359,7 +350,7 @@ export function TalkItOutPage() {
         content,
       };
       const updated = [plan, ...existing].slice(0, 50);
-      localStorage.setItem("dw_saved_plans", JSON.stringify(updated));
+      localStorage.setItem(talkDeviceKey("plans", ownerId), JSON.stringify(updated));
       setSavedPlanIds((prev) => new Set([...Array.from(prev), index]));
       setSavedPlansList(updated);
       toast({ title: "Plan saved", description: "Tap My Plans to view it anytime." });
@@ -371,7 +362,7 @@ export function TalkItOutPage() {
   const handleDeletePlan = (id: string) => {
     const updated = savedPlansList.filter((p) => p.id !== id);
     setSavedPlansList(updated);
-    localStorage.setItem("dw_saved_plans", JSON.stringify(updated));
+    localStorage.setItem(talkDeviceKey("plans", ownerId), JSON.stringify(updated));
     if (viewingPlan?.id === id) setViewingPlan(null);
   };
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -382,16 +373,27 @@ export function TalkItOutPage() {
   // Daily check-in state (feature-gated)
   const dailyCheckinEnabled = isFeatureEnabled("DAILY_CHECKIN");
   const { todayCheckin, isLoading: checkinLoading, submitCheckin, isSubmitting: checkinSubmitting, submissionFailed: checkinFailed, today } = useDailyCheckin();
-  const showCheckinBanner = dailyCheckinEnabled && !checkinLoading && !todayCheckin && !checkinBannerDismissed;
+  const showCheckinBanner = dailyCheckinEnabled && !checkinLoading && !todayCheckin &&
+    !checkinBannerDismissed && (!isLoggedIn || (support.verified && !support.quiet));
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const scroll = conversationScrollRef.current;
+    if (messages.length > 1 && scroll?.scrollTo) {
+      scroll.scrollTo({ top: scroll.scrollHeight, behavior: "smooth" });
+    }
   }, [messages]);
 
-  // Persist conversation to localStorage so jump-to-moment can restore it on navigation
+  // Active conversation and imported context belong to the same person and session.
   useEffect(() => {
-    persistMessages(messages);
-  }, [messages]);
+    if (messages.length < 2 && !systemOverrideOverride) return;
+    try {
+      writeTalkDeviceSession(ownerId, {
+        id: sessionIdRef.current,
+        messages,
+        systemContext: systemOverrideOverride ?? undefined,
+      });
+    } catch { /* optional device storage */ }
+  }, [messages, ownerId, systemOverrideOverride]);
 
   // Flush any staged insight payload after React has committed the messages update.
   // This guarantees capturedIndex and capturedText reflect the finalized state.
@@ -421,10 +423,10 @@ export function TalkItOutPage() {
   }, [messages, captureInsight]);
 
   // AI title generation: after 4+ messages, ask the AI to name the conversation topic
-  const titleGenAttempted = useRef(false);
+  const titleGenAttempted = useRef(Boolean(initialSession));
   const titleMutation = useMutation({
-    mutationFn: async (msgs: ChatMessage[]) => {
-      const history = msgs.filter((m) => m.role !== "insight").slice(0, 8);
+    mutationFn: async ({ messages }: { messages: ChatMessage[]; sessionId: string }) => {
+      const history = messages.filter((m) => m.role !== "insight").slice(0, 8);
       const res = await apiRequest("POST", "/api/chat/smart", {
         message:
           "In 4 words or fewer, what is the core topic of this conversation? Reply ONLY with the title, no punctuation.",
@@ -435,16 +437,16 @@ export function TalkItOutPage() {
       });
       return res.json();
     },
-    onSuccess: (data) => {
+    onSuccess: (data, { sessionId }) => {
       const title = (data?.response as string | undefined)?.trim();
       if (!title) return;
       // Update the saved session with the AI-generated title
-      const history = loadHistory();
-      const idx = history.findIndex((s) => s.id === sessionIdRef.current);
+      const history = loadHistory(ownerId);
+      const idx = history.findIndex((s) => s.id === sessionId);
       if (idx !== -1) {
         history[idx].topicTitle = title;
         try {
-          localStorage.setItem(TALK_HISTORY_KEY, JSON.stringify(history));
+          localStorage.setItem(talkDeviceKey("history", ownerId), JSON.stringify(history));
         } catch {
           // storage unavailable
         }
@@ -490,15 +492,15 @@ export function TalkItOutPage() {
   const handleSaveAsThread = () => {
     setThreadLinkKey("");
     // Pre-fill the title with the session topic if AI generated one
-    const sessionInHistory = loadHistory().find((s) => s.id === sessionIdRef.current);
+    const sessionInHistory = loadHistory(ownerId).find((s) => s.id === sessionIdRef.current);
     const suggested = sessionInHistory?.topicTitle ?? "";
     setThreadTitleDraft(suggested);
     setSaveThreadOpen(true);
   };
 
-  // Auto-save session to history whenever conversation grows past 3 messages
+  // Save the active thread under the same identifier when a user has started it.
   useEffect(() => {
-    if (messages.length < 3) return;
+    if (messages.length < 2 && !systemOverrideOverride) return;
     // Collect categories from insight messages in this session
     const cats = Array.from(
       new Set(messages.filter((m) => m.role === "insight" && m.insightCategory).map((m) => m.insightCategory!))
@@ -507,43 +509,50 @@ export function TalkItOutPage() {
       id: sessionIdRef.current,
       savedAt: Date.now(),
       preview: buildSessionPreview(messages),
+      topicTitle: loadHistory(ownerId).find((item) => item.id === sessionIdRef.current)?.topicTitle,
       categories: cats,
       messageCount: messages.filter((m) => m.role !== "insight").length,
       messages,
+      systemContext: systemOverrideOverride ?? undefined,
     };
-    saveSessionToHistory(session);
-    setHistory(loadHistory());
+    saveSessionToHistory(session, ownerId);
+    setHistory(loadHistory(ownerId));
     // Attempt AI title generation once per session after 4 real messages
     const realCount = messages.filter((m) => m.role !== "insight").length;
     if (!titleGenAttempted.current && realCount >= 4) {
       titleGenAttempted.current = true;
-      titleMutation.mutate(messages);
+      titleMutation.mutate({ messages, sessionId: sessionIdRef.current });
     }
-  }, [messages]);
+  }, [messages, ownerId, systemOverrideOverride]);
 
   const handleNewConversation = useCallback(() => {
-    setMessages([getContextualWelcomeMessage(user?.id)]);
+    stopSpeaking();
+    setMessages([getContextualWelcomeMessage(ownerId)]);
     setInput("");
+    setLastFailedMessage(null);
     sessionIdRef.current = generateSessionId();
     titleGenAttempted.current = false;
     setHistoryOpen(false);
     setSystemOverrideOverride(null);
     try {
-      localStorage.removeItem(TALK_SYSTEM_OVERRIDE_KEY);
+      localStorage.removeItem(talkDeviceKey("session", ownerId));
     } catch {
       // ignore
     }
-  }, []);
+  }, [ownerId, stopSpeaking]);
 
   const handleRestoreSession = useCallback((session: SavedSession) => {
+    stopSpeaking();
     setMessages(session.messages);
+    setLastFailedMessage(null);
+    setSystemOverrideOverride(session.systemContext ?? null);
     sessionIdRef.current = session.id;
     titleGenAttempted.current = true; // don't re-generate title for restored sessions
     setHistoryOpen(false);
     setTimeout(() => {
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }, 100);
-  }, []);
+  }, [stopSpeaking]);
 
   // Derive current-conversation insights from insight messages
   const sessionInsights = messages.filter((m) => m.role === "insight");
@@ -732,6 +741,7 @@ export function TalkItOutPage() {
         void queryClient.invalidateQueries({ queryKey: ["/api/transformation"] });
         void queryClient.invalidateQueries({ queryKey: ["/api/feed"] });
       }
+      if (!conversationMounted.current) return;
       // Stage the insight payload inside the setMessages updater so we capture
       // prev.length (the accurate future index) and the post-processed text.
       // The actual save is deferred to a useEffect that fires after React commits
@@ -782,27 +792,30 @@ export function TalkItOutPage() {
       }
       // Handle DW navigation — take user to the relevant feature
       if (data.navigation?.path) {
-        setTimeout(() => navigate(data.navigation.path), 1200);
+        if (replyNavigation.current !== null) clearTimeout(replyNavigation.current);
+        const sessionId = sessionIdRef.current;
+        replyNavigation.current = setTimeout(() => {
+          if (conversationMounted.current && sessionIdRef.current === sessionId) navigate(data.navigation.path);
+        }, 1200);
       }
       setIsTyping(false);
       if (voiceModeActiveRef.current && data.response && !voiceConvOpenRef.current) {
         speakDWResponse(data.response);
       }
     },
-    onError: (error: any, variables) => {
-      setLastFailedMessage(variables as string);
+    onError: (error, variables) => {
+      if (!conversationMounted.current) return;
+      setLastFailedMessage(variables);
       const errDetail = parseApiError(error);
-      const isServerErr = errDetail.includes("500") || errDetail.includes("503") || errDetail.toLowerCase().includes("unavailable");
-      const isGuestLimit = errDetail.toLowerCase().includes("guest chat limit");
+      const status = error instanceof Error ? /^([45]\d\d): /.exec(error.message)?.[1] : undefined;
+      const isGuestLimit = status === "429" && errDetail.toLowerCase().includes("guest chat limit");
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
           content: isGuestLimit
-            ? errDetail
-            : isServerErr
-            ? "I'm here — just had a brief moment of interrupted thinking. Send that again and I'll pick right up."
-            : "I had a small hiccup on my end. Give it another try — I'm not going anywhere.",
+            ? "You’ve reached today’s guest chat limit. Sign in for more conversations with DW."
+            : `DW couldn’t complete this reply. ${navigator.onLine ? "Try again." : "Reconnect, then try again."}${status ? ` (DW-CHAT-${status})` : ""}`,
           isError: true,
         },
       ]);
@@ -884,24 +897,8 @@ export function TalkItOutPage() {
     saveChatFeedback(messageId, type, "talk-it-out", comment);
   };
 
-  const handleSendMessage = (message: string) => {
-    if (!message.trim() || isTyping) return;
-    
-    const crisisAnalysis = analyzeCrisisRisk(message);
-    if (crisisAnalysis.isPotentialCrisis) {
-      setPendingCrisisMessage(message);
-      setCrisisDialogOpen(true);
-      return;
-    }
-    
-    if (openRequestedBodyScan(message) || (isLoggedIn && interceptTogether(message))) return;
-    setMessages((prev) => [...prev, { role: "user", content: message }]);
-    setIsTyping(true);
-    chatMutation.mutate(message);
-  };
-
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSend();
     }
@@ -923,6 +920,14 @@ export function TalkItOutPage() {
     acc[label].push(session);
     return acc;
   }, {});
+  const isNewConversation = messages.length === 1 && messages[0].role === "assistant";
+  const roleLabel = DW_MODES.find((mode) => mode.id === chatMode)?.label ?? "Companion";
+
+  function draftSupportRequest(mode: SupportMode) {
+    const label = supportModeLabels[mode];
+    setInput((draft) => draft.startsWith(label) ? draft : `${label}. ${draft}`);
+    setSupportOpen(false);
+  }
 
   const DIMENSION_COLORS: Record<string, string> = {
     emotional: "bg-rose-500/15 text-rose-600 dark:text-rose-400",
@@ -936,26 +941,21 @@ export function TalkItOutPage() {
   };
 
   return (
-    <div className="flex flex-col h-full dw-premium-bg">
+    <div className="flex h-full min-h-0 flex-1 flex-col dw-premium-bg">
       <PageHeader
-        title={
-          <span className="font-display text-xl font-medium tracking-tight">
-            <span className="text-primary font-bold">D</span>imensional{" "}
-            <span className="text-primary font-bold">W</span>ellness
-          </span>
-        }
-        backPath="/"
+        title="DW"
+        placement="flow"
+        showBack={false}
         rightContent={
           <div className="flex items-center gap-1">
-            <TogetherButton label="With DW"/>
             <button
               type="button"
               onClick={() => setPlansOpen(true)}
-              className="p-2 rounded-full hover:bg-muted transition-colors relative"
+              className="relative flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
               aria-label="View saved plans"
               data-testid="button-my-plans"
             >
-              <BookmarkPlus className="h-4 w-4 text-muted-foreground" />
+              <BookmarkPlus className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
               {savedPlansList.length > 0 && (
                 <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-primary" />
               )}
@@ -963,11 +963,11 @@ export function TalkItOutPage() {
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
-              className="p-2 rounded-full hover:bg-muted transition-colors"
+              className="flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
               aria-label="View conversation history"
               data-testid="button-history"
             >
-              <History className="h-4 w-4 text-muted-foreground" />
+              <History className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
             </button>
           </div>
         }
@@ -985,6 +985,7 @@ export function TalkItOutPage() {
           size="sm"
           className="mb-3 w-full"
           onClick={handleNewConversation}
+          disabled={isTyping}
           data-testid="button-new-conversation"
         >
           <Plus className="h-4 w-4 mr-2" />
@@ -1059,6 +1060,7 @@ export function TalkItOutPage() {
                       <button
                         key={session.id}
                         onClick={() => handleRestoreSession(session)}
+                        disabled={isTyping}
                         className={`w-full text-left p-2.5 rounded-lg hover:bg-muted transition-colors ${
                           session.id === sessionIdRef.current ? "bg-muted" : ""
                         }`}
@@ -1178,23 +1180,52 @@ export function TalkItOutPage() {
         </DialogContent>
       </Dialog>
 
-      <div className="flex-1 overflow-auto">
-        <div className="max-w-3xl mx-auto py-6 px-4 space-y-8">
-          <div className="flex flex-col items-center gap-3 pb-2" data-testid="chat-orb-header">
-            <div className="relative">
-              <div
-                className="absolute inset-0 rounded-full blur-2xl opacity-30"
-                style={{ background: 'radial-gradient(circle, hsl(var(--primary)) 0%, transparent 70%)', transform: 'scale(2.2)' }}
-              />
-              <DWOrb
-                size={60}
-                state={isSpeaking ? "speaking" : isListening ? "listening" : isTyping ? "active" : "chat"}
-              />
-            </div>
-            <p className="text-xs font-medium tracking-wide text-muted-foreground">
-              {isSpeaking ? "DW is speaking..." : isListening ? "Listening..." : isTyping ? "DW is thinking..." : "You're talking with DW"}
-            </p>
-          </div>
+      <div ref={conversationScrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="dw-conversation-scroll">
+        <div className="mx-auto max-w-2xl space-y-4 px-4 py-5">
+          {validCalendarEventId && ownerId && calendarContext.isFetching && !activity && (
+            <p role="status" className="text-sm text-muted-foreground">Opening your Calendar activity…</p>
+          )}
+          {calendarEventId && (!validCalendarEventId || !ownerId || calendarContext.isError) && (
+            <p role="status" className="text-sm text-muted-foreground">This Calendar activity is unavailable. You can still talk to DW.</p>
+          )}
+          {activity && activityDraft && (
+            <section className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2" aria-label="Calendar activity" data-testid="dw-calendar-context">
+              <h2 className="break-words text-sm font-medium">{activity.title}</h2>
+              <div className="flex flex-wrap items-center gap-3 text-xs text-primary">
+                <button type="button" className="min-h-10" onClick={() => setInput((draft) => draft.includes(activityDraft) ? draft : `${draft.trim()}\n${activityDraft}`.trim())}>
+                  Add activity to draft
+                </button>
+                <button type="button" className="min-h-10" onClick={() => navigate(calendarEventHref(activity.id, calendarDate(activity.startTime) ?? undefined), { replace: true })}>
+                  Back to activity
+                </button>
+              </div>
+            </section>
+          )}
+          {isNewConversation && (
+            <section className="flex flex-col items-center gap-2 pb-2 text-center" data-testid="chat-orb-header">
+              <p className="text-[10px] font-medium uppercase tracking-widest text-primary">DW · Companion</p>
+              <h2 className="font-display text-[1.65rem] font-medium leading-tight tracking-tight">Here with you.</h2>
+              {support.verified && support.quiet && (
+                <p className="text-sm text-muted-foreground">Quiet mode is on. You decide when to talk.</p>
+              )}
+              <div className="relative my-1 flex h-48 w-48 items-center justify-center" aria-hidden="true">
+                <span className="absolute inset-0 rounded-full border border-primary/10" />
+                <span className="absolute inset-3 rounded-full border border-primary/15" />
+                <span className="absolute inset-6 rounded-full border border-primary/20" />
+                <DWOrb size={132} state={isSpeaking ? "speaking" : isListening ? "listening" : "chat"} />
+              </div>
+              <p className="font-display text-base">What would feel helpful right now?</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button type="button" variant="outline" className="min-h-11" onClick={() => setVoiceConvOpen(true)} data-testid="button-open-voice-conversation">
+                  <Headphones className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                  Speak with DW
+                </Button>
+                <Button type="button" variant="outline" className="min-h-11" onClick={() => setSupportOpen(true)}>
+                  Choose support
+                </Button>
+              </div>
+            </section>
+          )}
           {messages.map((message, index) => {
             /* ── Inline insight card ── */
             if (message.role === "insight") {
@@ -1237,9 +1268,9 @@ export function TalkItOutPage() {
                 data-testid={`message-talk-${index}`}
               >
                 {message.role === "user" ? (
-                  <div className="space-y-1 pl-3 border-l-2 border-primary/25 py-1">
-                    <p className="text-[10px] uppercase tracking-widest font-semibold text-muted-foreground/70">You</p>
-                    <p className="font-body text-base leading-relaxed text-foreground/90 whitespace-pre-line break-words">{message.content}</p>
+                  <div className="ml-8 space-y-1 rounded-2xl rounded-tr-sm border border-primary/25 bg-primary/10 px-3 py-2.5">
+                    <p className="text-[11px] font-medium text-muted-foreground">You</p>
+                    <p className="whitespace-pre-wrap break-words font-body text-sm leading-relaxed text-foreground">{message.content}</p>
                     <MessageActions
                       messageIndex={index}
                       messageContent={message.content}
@@ -1248,22 +1279,19 @@ export function TalkItOutPage() {
                     />
                   </div>
                 ) : (
-                  <div className="space-y-3">
-                    <div className="flex items-center gap-2 mb-2">
-                      <DWOrb size={24} state="chat" />
-                      <p className="text-xs font-semibold tracking-wide text-primary/80 uppercase" style={{ letterSpacing: '0.08em' }}>DW</p>
-                    </div>
-                    <div className="dw-chat-response prose prose-sm dark:prose-invert max-w-none">
+                  <div className="space-y-2 rounded-2xl rounded-tl-sm border border-primary/15 bg-card/75 px-3 py-2.5">
+                    <p className="text-[11px] font-semibold text-primary">DW</p>
+                    <div className="dw-chat-response prose prose-sm dark:prose-invert min-w-0 max-w-none break-words">
                       <ReactMarkdown
                         remarkPlugins={[remarkGfm]}
                         components={{
                           h1: ({ children }) => <h1 className="text-lg font-bold mt-4 mb-2 text-foreground">{children}</h1>,
                           h2: ({ children }) => <h2 className="text-base font-semibold mt-4 mb-1.5 text-foreground border-b border-border/50 pb-1">{children}</h2>,
                           h3: ({ children }) => <h3 className="text-sm font-semibold mt-3 mb-1 text-foreground">{children}</h3>,
-                          p: ({ children }) => <p className="font-body text-base leading-relaxed text-foreground mb-2">{children}</p>,
+                          p: ({ children }) => <p className="mb-2 font-body text-sm leading-relaxed text-foreground last:mb-0">{children}</p>,
                           ul: ({ children }) => <ul className="space-y-1 my-2 ml-1">{children}</ul>,
                           ol: ({ children }) => <ol className="space-y-1 my-2 ml-4 list-decimal">{children}</ol>,
-                          li: ({ children }) => <li className="text-base leading-relaxed text-foreground flex gap-2 items-start"><span className="text-primary mt-1.5 shrink-0">•</span><span>{children}</span></li>,
+                          li: ({ children }) => <li className="flex items-start gap-2 text-sm leading-relaxed text-foreground"><span className="mt-1.5 shrink-0 text-primary">•</span><span>{children}</span></li>,
                           strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
                           em: ({ children }) => <em className="italic text-foreground/80">{children}</em>,
                           hr: () => <hr className="my-4 border-border/40" />,
@@ -1343,7 +1371,7 @@ export function TalkItOutPage() {
                         </Button>
                       </div>
                     ) : null}
-                    <div className="flex items-center gap-2 pt-2 border-t border-border/50">
+                    {!isNewConversation && <div className="flex flex-wrap items-center gap-2 border-t border-border/50 pt-2">
                       <MessageActions
                         messageIndex={index}
                         messageContent={message.content}
@@ -1356,7 +1384,7 @@ export function TalkItOutPage() {
                           onFeedback={handleFeedback}
                         />
                       )}
-                    </div>
+                    </div>}
                   </div>
                 )}
               </article>
@@ -1366,7 +1394,7 @@ export function TalkItOutPage() {
             <article className="animate-fade-in-up">
               <div className="flex items-center gap-3 py-3">
                 <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                <span className="text-sm font-body text-muted-foreground">Listening...</span>
+                <span role="status" className="font-body text-sm text-muted-foreground">DW is responding…</span>
               </div>
             </article>
           )}
@@ -1374,149 +1402,110 @@ export function TalkItOutPage() {
         </div>
       </div>
 
-      <div className="chat-input-area">
-        <div className="max-w-2xl mx-auto p-4">
-          {/* Daily check-in banner (shown only when check-in is missing) */}
-          {showCheckinBanner && (
-            <div className="flex items-center justify-between gap-2 mb-3 px-3 py-2 rounded-xl bg-green-500/8 border border-green-500/20 text-sm">
-              <div className="flex items-center gap-2">
-                <ClipboardCheck className="h-4 w-4 text-green-600 shrink-0" />
-                <span className="text-foreground/80">Quick check-in for today?</span>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-7 text-xs border-green-500/30 text-green-700 hover:bg-green-500/10"
-                  onClick={() => setCheckinModalOpen(true)}
-                >
-                  Start
+      <div className="chat-input-area shrink-0">
+        <div className="mx-auto max-w-2xl px-3 pb-3 pt-2 sm:px-4">
+          <div className="mb-1 flex items-start justify-between gap-2 px-1">
+            <details className="min-w-0 flex-1" data-testid="dw-conversation-tools">
+              <summary className="min-h-9 cursor-pointer py-2 text-xs font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                Conversation tools
+              </summary>
+              <div className="flex flex-wrap items-center gap-1 pb-2">
+                <TogetherButton label="Do it with DW" />
+                <Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5" onClick={() => setBodyScanOpen(true)} data-testid="button-chat-body-scan">
+                  <ScanLine className="h-4 w-4" aria-hidden="true" /> Body Scan
                 </Button>
-                <button
-                  type="button"
-                  onClick={() => setCheckinBannerDismissed(true)}
-                  aria-label="Dismiss check-in prompt"
-                  className="p-1 rounded hover:bg-muted transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <X className="h-3.5 w-3.5 text-muted-foreground" />
-                </button>
+                <Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5" aria-pressed={voiceModeActive}
+                  onClick={() => {
+                    const next = !voiceModeActive;
+                    setVoiceModeActive(next);
+                    try { localStorage.setItem(talkDeviceKey("spoken-replies", ownerId), next ? "on" : "off"); } catch {}
+                    if (!next) stopSpeaking();
+                  }} data-testid="button-voice-mode-toggle">
+                  {voiceModeActive ? <Volume2 className="h-4 w-4" aria-hidden="true" /> : <VolumeX className="h-4 w-4" aria-hidden="true" />}
+                  Spoken replies
+                </Button>
+                {!isNewConversation && (
+                  <Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5" onClick={() => setVoiceConvOpen(true)} data-testid="button-open-voice-conversation">
+                    <Headphones className="h-4 w-4" aria-hidden="true" /> Speak with DW
+                  </Button>
+                )}
+                {dailyCheckinEnabled && (
+                  <Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5" onClick={() => setCheckinModalOpen(true)}>
+                    <ClipboardCheck className="h-4 w-4" aria-hidden="true" /> Check in
+                  </Button>
+                )}
+                {isLoggedIn && messages.filter((message) => message.role !== "insight").length >= 4 && (
+                  <Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5" onClick={handleSaveAsThread} data-testid="button-save-as-thread">
+                    <BookmarkPlus className="h-4 w-4" aria-hidden="true" /> Save thread
+                  </Button>
+                )}
+                {chatModeReason && (
+                  <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => setChatModeReasonOpen((open) => !open)} aria-expanded={chatModeReasonOpen} data-testid="button-chat-mode-label">
+                    DW · {roleLabel}
+                  </Button>
+                )}
               </div>
+              {chatModeReasonOpen && chatModeReason && <p className="pb-2 text-xs text-muted-foreground" data-testid="text-chat-mode-reason">{chatModeReason}</p>}
+            </details>
+            {!isNewConversation && (
+              <Button type="button" size="sm" variant="ghost" className="min-h-9 text-xs text-primary" onClick={() => setSupportOpen(true)}>Choose support</Button>
+            )}
+          </div>
+          {showCheckinBanner && (
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-primary/5 px-2 text-xs text-muted-foreground">
+              <button type="button" className="min-h-10 text-primary" onClick={() => setCheckinModalOpen(true)}>Quick check-in</button>
+              <button type="button" className="flex min-h-10 min-w-10 items-center justify-center" onClick={() => setCheckinBannerDismissed(true)} aria-label="Dismiss check-in prompt"><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
           )}
-          <div className="flex items-center justify-between px-1 pb-1 gap-2">
-            <div className="flex items-center gap-2 min-w-0 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setChatModeReasonOpen((v) => !v)}
-                data-testid="button-chat-mode-label"
-                className="text-[11px] px-2 py-0.5 rounded-full bg-primary/10 text-primary hover:bg-primary/20 transition-colors shrink-0"
-                aria-label="Active DW mode — tap to see why"
-                title="DW picks its role automatically from the conversation"
-              >
-                DW · {DW_MODES.find((m) => m.id === chatMode)?.label ?? "Companion"}
-              </button>
-              {chatModeReasonOpen && chatModeReason && (
-                <span
-                  className="text-[11px] text-muted-foreground italic truncate"
-                  data-testid="text-chat-mode-reason"
-                >
-                  {chatModeReason}
-                </span>
-              )}
-              {voiceModeActive && (
-                <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span className={`w-2 h-2 rounded-full ${isSpeaking ? "bg-primary animate-pulse" : isListening ? "bg-red-500 animate-pulse" : "bg-muted-foreground/40"}`} />
-                  {isSpeaking ? "Speaking — tap mic to interrupt" : isListening ? "Recording" : "Voice on"}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {isLoggedIn && messages.filter((m) => m.role === "user" || m.role === "assistant").length >= 4 && (
-                <button
-                  type="button"
-                  onClick={handleSaveAsThread}
-                  className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium hover:text-foreground transition-colors shrink-0"
-                  data-testid="button-save-as-thread"
-                  title="Save this conversation as a Learning Thread"
-                >
-                  <BookmarkPlus className="w-3.5 h-3.5" />
-                  Save thread
-                </button>
-              )}
-              <button
-                onClick={() => setVoiceConvOpen(true)}
-                className="flex items-center gap-1.5 text-xs text-primary font-medium hover:opacity-80 transition-opacity shrink-0"
-                data-testid="button-open-voice-conversation"
-              >
-                <Headphones className="w-3.5 h-3.5" />
-                Speak with DW
-              </button>
-            </div>
-          </div>
-          <Button type="button" size="sm" variant="ghost" className="mb-1 min-h-10 gap-2"
-            onClick={() => setBodyScanOpen(true)} data-testid="button-chat-body-scan">
-            <ScanLine className="h-4 w-4" aria-hidden="true" /> Body Scan
-          </Button>
-          <div className="relative flex gap-2 items-end">
+          {(isSpeaking || isListening) && <p role="status" className="mb-1 px-1 text-xs text-muted-foreground">{isSpeaking ? "DW is speaking" : "Recording your message"}</p>}
+          <div className="flex min-w-0 items-end gap-1.5 rounded-[1.35rem] border border-border bg-card/80 p-1.5 focus-within:border-primary/45">
             <Textarea
               ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask DW anything, or learn together…"
-              className="min-h-[48px] max-h-[200px] resize-none rounded-2xl bg-card border font-body text-base"
+              placeholder="Talk to DW…"
+              aria-label="Message DW"
+              className="min-h-11 max-h-36 min-w-0 flex-1 resize-none rounded-xl border-0 bg-transparent font-body text-base shadow-none focus-visible:ring-1 focus-visible:ring-primary"
               rows={1}
               data-testid="input-talk-message"
             />
+            <VoiceModeButton
+              onTranscript={(text) => { stopSpeaking(); handleVoiceSend(text); }}
+              onError={(error) => toast({ title: "Voice input", description: error, variant: "destructive" })}
+              onStateChange={(state) => setIsListening(state === "recording")}
+              disabled={isTyping}
+              size="icon"
+              className="h-11 w-11 shrink-0 rounded-full"
+            />
             <Button
+              type="button"
               onClick={handleSend}
               disabled={!input.trim() || isTyping}
               size="icon"
-              className="rounded-full h-12 w-12 shrink-0"
+              className="h-11 w-11 shrink-0 rounded-full"
               data-testid="button-send-talk"
               aria-label={isTyping ? "Waiting for response" : "Send message"}
             >
               {isTyping ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Send className="h-5 w-5" aria-hidden="true" />}
             </Button>
-            <Button
-              type="button"
-              size="icon"
-              variant={voiceModeActive ? "default" : "ghost"}
-              onClick={() => {
-                const next = !voiceModeActive;
-                setVoiceModeActive(next);
-                try { localStorage.setItem("dw:auto_speak", next ? "on" : "off"); } catch {}
-                if (!next) stopSpeaking();
-              }}
-              className="rounded-full h-12 w-12 shrink-0"
-              data-testid="button-voice-mode-toggle"
-              aria-label={voiceModeActive ? "Mute DW voice" : "Unmute DW voice"}
-              title={voiceModeActive ? "DW voice on — tap to mute" : "DW voice off — tap to unmute"}
-            >
-              {voiceModeActive ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
-            </Button>
-            <VoiceModeButton
-              onTranscript={(text) => {
-                stopSpeaking();
-                setInput(text);
-                setTimeout(() => handleSend(), 100);
-              }}
-              onError={(error) => {
-                toast({
-                  title: "Voice input",
-                  description: error,
-                  variant: "destructive",
-                });
-              }}
-              onStateChange={(state) => setIsListening(state === "recording")}
-              disabled={isTyping}
-              autoListenTrigger={autoListenTrigger}
-              size="icon"
-              className="rounded-full h-12 w-12 shrink-0"
-            />
           </div>
         </div>
       </div>
+
+      <Dialog open={supportOpen} onOpenChange={setSupportOpen}>
+        <DialogContent className="w-[calc(100%-2rem)] rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>How would you like DW to help?</DialogTitle>
+            <DialogDescription>Choose a way to start. You can edit your message before you send it.</DialogDescription>
+          </DialogHeader>
+          <ul aria-label="Support choices" className="divide-y divide-border/65">
+            {supportModes.map((mode) => (
+              <li key={mode}><button type="button" className="min-h-11 w-full rounded-lg px-2 text-left text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary" onClick={() => draftSupportRequest(mode)}>{supportModeLabels[mode]}</button></li>
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
 
       <CrisisSupportDialog
         open={crisisDialogOpen}

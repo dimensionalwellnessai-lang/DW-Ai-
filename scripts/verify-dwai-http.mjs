@@ -99,11 +99,20 @@ const [firstCalendar, duplicateCalendar] = await Promise.all([
 assert.equal(firstCalendar.id, duplicateCalendar.id);
 assert.equal(firstCalendar.userId, ownerAccount.id);
 assert.equal((await owner.request("/api/calendar")).filter(event => event.id === firstCalendar.id).length, 1);
-await newcomer.request("/api/calendar/" + firstCalendar.id, "GET", undefined, 404);
-await newcomer.request("/api/calendar/" + firstCalendar.id, "PATCH", { title: "Do not change" }, 404);
+const calendarPath = "/api/calendar/" + firstCalendar.id;
+await newcomer.request(calendarPath, "GET", undefined, 404);
+await newcomer.request(calendarPath, "PATCH", { title: "Do not change" }, 404);
 await newcomer.request("/api/calendar", "POST", activityDraft, 409);
 assert.equal((await newcomer.request("/api/calendar")).some(event => event.title === activityDraft.title), false);
-console.log("PASS: Calendar retries returned one owned event, and another account could neither read nor change it");
+const task = await owner.request(calendarPath + "/tasks", "POST", { title: "Fictional private preparation" });
+assert.ok(task.id);
+assert.deepEqual(await newcomer.request(calendarPath + "/tasks"), []);
+assert.deepEqual(await newcomer.request(calendarPath + "/tasks", "POST", { title: "Reject foreign task" }, 404),
+  { error: "Event not found" });
+assert.deepEqual(await newcomer.request(calendarPath, "DELETE", undefined, 404), { error: "Event not found" });
+assert.equal((await owner.request(calendarPath)).title, activityDraft.title);
+assert.deepEqual((await owner.request(calendarPath + "/tasks")).map(eventTask => eventTask.id), [task.id]);
+console.log("PASS: Calendar retries returned one owned event, and a separate account could neither read, change, attach a task, nor delete it");
 const mediaAvailability = await owner.request("/api/body-scan/availability");
 assert.equal(mediaAvailability.available, false);
 await owner.request("/api/body-scan/analyze", "POST", {}, 503);

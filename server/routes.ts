@@ -4985,9 +4985,13 @@ Return ONLY this exact JSON structure, no other text:
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid task payload", details: parsed.error.flatten() });
       }
+      const userId = req.session.userId!;
+      const event = await storage.getCalendarEventForUser(req.params.eventId, userId);
+      if (!event) return res.status(404).json({ error: "Event not found" });
+
       const task = await storage.createEventTask({
-        calendarEventId: req.params.eventId,
-        userId: req.session.userId!,
+        calendarEventId: event.id,
+        userId,
         title: parsed.data.title,
         dwSuggested: parsed.data.dwSuggested,
         linkedRoute: parsed.data.linkedRoute,

@@ -4,6 +4,9 @@ import App from "./App";
 import "./index.css";
 import { initializeDemoMode, isDemoMode } from "./lib/demo-mode";
 import { installCsrfFetch } from "./lib/csrf-fetch";
+import { Capacitor } from "@capacitor/core";
+
+document.documentElement.dataset.platform = Capacitor.getPlatform();
 
 // Attach CSRF tokens to all mutating /api requests app-wide. Must run before
 // any component code issues a fetch.

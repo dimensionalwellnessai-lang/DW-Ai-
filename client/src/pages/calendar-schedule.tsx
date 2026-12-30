@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { calendarViewHref } from "@/lib/calendar-view";
 import { CalendarViewNav } from "@/components/calendar-view-nav";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent } from "@/components/ui/card";
@@ -261,6 +263,7 @@ const EVENT_TYPE_CONFIG: Record<string, { icon: typeof Calendar; color: string; 
 
 export default function CalendarSchedulePage() {
   usePageMeta("Schedule", "View and manage your schedule.");
+  const { user } = useAuth();
   const [, setLocation] = useLocation();
   const [searchQuery, setSearchQuery] = useState("");
   const [filterType, setFilterType] = useState<string | null>(null);
@@ -269,6 +272,7 @@ export default function CalendarSchedulePage() {
 
   const { data: events, isLoading } = useQuery<CalendarEvent[]>({
     queryKey: ["/api/calendar"],
+    enabled: Boolean(user),
   });
 
   const today = startOfToday();
@@ -302,7 +306,7 @@ export default function CalendarSchedulePage() {
 
   return (
     <div className="flex flex-col h-full bg-background">
-      <PageHeader title="Calendar" />
+      <PageHeader title="Calendar" backPath={calendarViewHref("events")} replaceBack backLabel="Back to calendar" />
       <div className="px-4 py-2"><CalendarViewNav active="events"/></div>
 
       {/* DW opening line */}

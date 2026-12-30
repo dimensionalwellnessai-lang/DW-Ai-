@@ -1,7 +1,7 @@
 import { useSupportExperience } from "@/hooks/use-support-experience";
 import { TogetherHost } from "@/components/together";
 import { useState, useEffect, useSyncExternalStore, lazy, Suspense, Component, type ErrorInfo, type ReactNode } from "react";
-import { Switch, Route, useLocation, Redirect } from "wouter";
+import { Switch, Route, useLocation, useSearch, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { onlineManager, QueryClientProvider, useIsMutating } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -24,6 +24,9 @@ import {
   getOnboardingRoute,
   getOnboardingRouteVersion,
   getHomeDestination,
+  getOnboardingReturnPath,
+  isCalendarEntryPath,
+  isOnboardingReturnPath,
   isSetupSurface,
 } from "@/lib/onboarding";
 import { computeLifecycleState } from "@/lib/lifecycle";
@@ -35,7 +38,6 @@ import { useAuth } from "@/hooks/use-auth";
 import { isFeatureEnabled } from "@/config/featureFlags";
 import { hydrateLanguageFromServer } from "@/lib/i18n";
 import { AccountabilityCheckIn } from "@/components/accountability-check-in";
-import { WhatsNewModal } from "@/components/whats-new-modal";
 
 // ── Page-level ErrorBoundary ──────────────────────────────────────────────────
 // Catches rendering exceptions inside any page component and shows a calm
@@ -245,6 +247,7 @@ function wasSetupSkipped(): boolean {
 
 function FirstRunGuard({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
+  const search = useSearch();
   const { user, isLoading, isFetching, hasKnownSession, sessionUnavailable, refetch } = useAuth();
   const setupComplete = !!user?.onboardingCompleted || isOnboardingComplete(user?.id);
 
@@ -272,6 +275,12 @@ function FirstRunGuard({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
+  // Normalize the older Month link before the canonical Calendar entry guard.
+  if (location === "/calendar/month" && isRouteEnabled("/calendar")) return <>{children}</>;
+
+  // After session verification, Calendar can show its sign-in entry to guests.
+  if (!user && hasKnownSession && isCalendarEntryPath(location)) return <>{children}</>;
+
   // /paywall is accessible after onboarding redirect — don't gate it (allow query params too)
   if (location.startsWith("/paywall") || location.startsWith("/upgrade")) {
     return <>{children}</>;
@@ -296,7 +305,10 @@ function FirstRunGuard({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore session storage errors.
     }
-    return <Redirect to={getOnboardingRoute(selectedVersion)} />;
+    const returnAfterSetup = user && isOnboardingReturnPath(location)
+      ? location + (search ? `?${search}` : "")
+      : undefined;
+    return <Redirect to={getOnboardingRoute(selectedVersion, returnAfterSetup)} replace />;
   }
 
   // Setup complete, on any onboarding page -> go to /command-center.
@@ -314,7 +326,8 @@ function FirstRunGuard({ children }: { children: React.ReactNode }) {
       onboardingReentryMode.get("resume") === "1" ||
       onboardingReentryMode.get("refresh") === "1");
   if (setupComplete && isOnOnboardingRoute && !isOnboardingReentry) {
-    return <Redirect to="/command-center" />;
+    const returnAfterSetup = user && getOnboardingReturnPath(search);
+    return <Redirect to={returnAfterSetup || "/command-center"} replace />;
   }
   
   return <>{children}</>;
@@ -339,7 +352,7 @@ function HomeRedirect() {
     } catch {
       // Ignore session storage errors.
     }
-    return <Redirect to={getOnboardingRoute(selectedVersion)} />;
+    return <Redirect to={getOnboardingRoute(selectedVersion)} replace />;
   }
 
   // Lifecycle routing: long-away users go to welcome-back screen
@@ -349,27 +362,38 @@ function HomeRedirect() {
       user.lastActiveAt,
     );
     if (state === "long_away") {
-      return <Redirect to="/welcome-back" />;
+      return <Redirect to="/welcome-back" replace />;
     }
   }
 
-  return <Redirect to={getHomeDestination(!!user)} />;
+  return <Redirect to={getHomeDestination(!!user)} replace />;
+}
+
+function legacyCalendarMonthHref(search: string): string {
+  const source = new URLSearchParams(search);
+  const target = new URLSearchParams({ view: "month" });
+  for (const key of ["date", "selected", "from"]) {
+    const value = source.get(key);
+    if (value) target.set(key, value);
+  }
+  return `/calendar?${target}`;
 }
 
 function Router() {
+  const search = useSearch();
   return (
     <Switch>
       <Route path="/" component={HomeRedirect} />
       {/* /chat is the legacy URL — /talk is now the canonical chat surface
           (bottom-nav, paste-detection, contextual hooks all live there). */}
-      <Route path="/chat"><Redirect to="/talk" /></Route>
-      <Route path="/body-scan"><Redirect to="/talk?bodyScan=1" /></Route>
+      <Route path="/chat"><Redirect to="/talk" replace /></Route>
+      <Route path="/body-scan"><Redirect to="/talk?bodyScan=1" replace /></Route>
       <Route path="/talk" component={TalkItOutPage} />
-      <Route path="/today"><Redirect to="/command-center" /></Route>
+      <Route path="/today"><Redirect to="/command-center" replace /></Route>
       <Route path="/login" component={LoginPage} />
       <Route path="/reset-password" component={ResetPasswordPage} />
       <Route path="/account/delete" component={AccountDeletePage} />
-      <Route path="/welcome"><Redirect to="/voice-onboarding" /></Route>
+      <Route path="/welcome"><Redirect to="/voice-onboarding" replace /></Route>
       <Route path="/voice-onboarding" component={VoiceOnboardingPage} />
       <Route path="/welcome-back" component={WelcomeBackPage} />
       <Route path="/role-map" component={RoleMapPage} />
@@ -384,7 +408,7 @@ function Router() {
       <Route path="/subscription" component={SubscriptionPage} />
       <Route path="/checkout" component={CheckoutPage} />
       {/* Keep /enhanced-onboarding for back-compat; primary onboarding is now conversational */}
-      <Route path="/enhanced-onboarding"><Redirect to="/voice-onboarding" /></Route>
+      <Route path="/enhanced-onboarding"><Redirect to="/voice-onboarding" replace /></Route>
       <Route path="/onboarding" component={LifeSystemOnboardingPage} />
       <Route path="/life-system/document" component={LifeSystemDocumentPage} />
       <Route path="/life-system/pillar/:id" component={LifeSystemPillarDetailPage} />
@@ -392,27 +416,27 @@ function Router() {
       {/* The life-system overview page is now the canonical "Life Blueprint".
           Keep /life-system as a redirect so existing bookmarks, lastRoute
           values, and inbound links keep working. */}
-      <Route path="/life-system"><Redirect to="/life-blueprint" /></Route>
+      <Route path="/life-system"><Redirect to="/life-blueprint" replace /></Route>
 
       {/* /life-dashboard and /life-dimensions were duplicate life-overview
           surfaces. /life-dashboard now redirects to the canonical
           /life-blueprint page, while /life-dimensions now points at Zones. */}
-      <Route path="/life-dashboard"><Redirect to="/life-blueprint" /></Route>
-      <Route path="/life-dimensions"><Redirect to="/zones" /></Route>
+      <Route path="/life-dashboard"><Redirect to="/life-blueprint" replace /></Route>
+      <Route path="/life-dimensions"><Redirect to="/zones" replace /></Route>
       {/* Sub-routes stay live: they're still linked from active surfaces and
           must keep working. Only the bare /switchboard parent redirects. */}
       <Route path="/switchboard/intake" component={SwitchboardIntakePage} />
-      <Route path="/switchboard"><Redirect to="/life-blueprint" /></Route>
+      <Route path="/switchboard"><Redirect to="/life-blueprint" replace /></Route>
       <Route path="/switch/:id" component={SwitchTrainingPage} />
       <Route path="/dimension/:id" component={DimensionOverviewPage} />
-      <Route path="/body"><Redirect to="/habits" /></Route>
-      <Route path="/home"><Redirect to="/command-center" /></Route>
+      <Route path="/body"><Redirect to="/habits" replace /></Route>
+      <Route path="/home"><Redirect to="/command-center" replace /></Route>
       {/* Spec 13 primary section hub pages */}
       <Route path="/my-life" component={MyLifePage} />
       <Route path="/guidance" component={GuidancePage} />
       <Route path="/guidance/conversations" component={GuidanceConversationsPage} />
       <Route path="/tools" component={ToolsPage} />
-      <Route path="/profile"><Redirect to="/profile/progress" /></Route>
+      <Route path="/profile"><Redirect to="/profile/progress" replace /></Route>
       <Route path="/command-center" component={HomeCommandCenter} />
       <Route path="/life-system-import" component={LifeSystemImportPage} />
       {/* /life-blueprint is now the Life System overview (Core / Expression /
@@ -423,7 +447,7 @@ function Router() {
           the parent. */}
       <Route path="/life-blueprint/dimensions" component={LifeBlueprintV2Page} />
       <Route path="/life-blueprint" component={LifeSystemPage} />
-      <Route path="/life-blueprint-v2"><Redirect to="/life-blueprint/dimensions" /></Route>
+      <Route path="/life-blueprint-v2"><Redirect to="/life-blueprint/dimensions" replace /></Route>
       <Route path="/insights" component={InsightsDashboard} />
       <Route path="/wellness-preferences" component={WellnessPreferencesPage} />
       <Route path="/values-rules-profile" component={ValuesRulesProfilePage} />
@@ -434,7 +458,7 @@ function Router() {
       <Route path="/accountability" component={AccountabilityPage} />
       <Route path="/accountability/settings" component={AccountabilitySettingsPage} />
       <Route path="/accountability/accept-invite/:token" component={AcceptInvitePage} />
-      <Route path="/plan"><Redirect to="/my-plan" /></Route>
+      <Route path="/plan"><Redirect to="/my-plan" replace /></Route>
       <Route path="/profile/progress" component={MyProgressPage} />
       <Route path="/admin/analytics" component={AdminAnalyticsPage} />
       <Route path="/mood-tracker" component={MoodTrackerPage} />
@@ -445,7 +469,7 @@ function Router() {
       {isRouteEnabled("/calendar") && <Route path="/calendar/manage" component={CalendarPlansPage} />}
       {isRouteEnabled("/calendar/schedule") && <Route path="/calendar/schedule" component={CalendarSchedulePage} />}
 
-      {isRouteEnabled("/calendar") && <Route path="/calendar/month"><Redirect to="/calendar" /></Route>}
+      {isRouteEnabled("/calendar") && <Route path="/calendar/month"><Redirect to={legacyCalendarMonthHref(search)} replace /></Route>}
       {isRouteEnabled("/calendar") && <Route path="/calendar" component={CalendarMonthPage} />}
       {isRouteEnabled("/daily-schedule") && <Route path="/daily-schedule" component={DailySchedulePage} />}
       {isRouteEnabled("/week-schedule") && <Route path="/week-schedule" component={WeekSchedulePage} />}
@@ -457,10 +481,10 @@ function Router() {
       {isRouteEnabled("/recovery") && <Route path="/recovery" component={RecoveryPage} />}
       {isRouteEnabled("/spiritual") && <Route path="/spiritual" component={SpiritualPage} />}
       {isRouteEnabled("/cosmic-insights") && <Route path="/cosmic-insights" component={AstrologyPage} />}
-      <Route path="/astrology"><Redirect to="/cosmic-insights" /></Route>
+      <Route path="/astrology"><Redirect to="/cosmic-insights" replace /></Route>
       <Route path="/cosmic" component={CosmicHubPage} />
       <Route path="/feed" component={FeedPage} />
-      <Route path="/browse"><Redirect to="/feed" /></Route>
+      <Route path="/browse"><Redirect to="/feed" replace /></Route>
       {isRouteEnabled("/energy-transmutation") && <Route path="/energy-transmutation" component={EnergyTransmutationPage} />}
       {isRouteEnabled("/library") && <Route path="/library" component={LibraryPage} />}
       {/* The House — Zones architecture */}
@@ -489,9 +513,9 @@ function Router() {
       {isRouteEnabled("/plans") && <Route path="/plans" component={PlansPage} />}
       {isRouteEnabled("/plans") && <Route path="/plans/:planId" component={PlanDetailPage} />}
       <Route path="/projects" component={ProjectsPage} />
-      <Route path="/plan-builder"><Redirect to="/plans" /></Route>
+      <Route path="/plan-builder"><Redirect to="/plans" replace /></Route>
       {isRouteEnabled("/elevation-plan") && <Route path="/elevation-plan" component={ElevationPlanPage} />}
-      <Route path="/plan-history"><Redirect to="/elevation-plan?tab=history" /></Route>
+      <Route path="/plan-history"><Redirect to="/elevation-plan?tab=history" replace /></Route>
       {isRouteEnabled("/weekly-review") && <Route path="/weekly-review" component={WeeklyReviewPage} />}
       <Route path="/schedule-review/:draftId" component={ScheduleReviewPage} />
       {isRouteEnabled("/tasks") && <Route path="/tasks" component={TasksPage} />}
@@ -502,7 +526,7 @@ function Router() {
       
       {/* Bare /systems is a dormant duplicate of the life-overview hub → redirect
           to the canonical Life Blueprint. The /systems/* detail pages stay live. */}
-      <Route path="/systems"><Redirect to="/life-blueprint" /></Route>
+      <Route path="/systems"><Redirect to="/life-blueprint" replace /></Route>
       {isRouteEnabled("/systems/training") && <Route path="/systems/training" component={TrainingSystemPage} />}
       {isRouteEnabled("/systems/wake-up") && <Route path="/systems/wake-up" component={WakeUpSystemPage} />}
       {isRouteEnabled("/systems/wind-down") && <Route path="/systems/wind-down" component={WindDownSystemPage} />}
@@ -568,13 +592,18 @@ function getConnectionState() {
 
 function AppContent() {
   const [location, setLocation] = useLocation();
+  const calendarShell = isCalendarEntryPath(location);
+  const home = location === "/command-center";
+  const conversation = location === "/talk";
   const [demoActive, setDemoActive] = useState(() => isDemoMode());
   const isOnline = useSyncExternalStore(subscribeToConnection, getConnectionState, () => true);
   const waitingForConnection = useIsMutating({ predicate: (mutation) => mutation.state.isPaused }) > 0;
   const isSetupPage = isSetupSurface(location);
   const { isOpen, completeTour, skipTour, startTourIfPending } = useInteractiveTour();
   const { user, isLoading: authLoading, hasKnownSession, sessionUnavailable } = useAuth();
-  const mainExperience = !authLoading && !isSetupPage && (!!user?.onboardingCompleted || isOnboardingComplete(user?.id));
+  const guestCalendar = !user && (calendarShell || location === "/calendar/month");
+  const mainExperience = !authLoading && !isSetupPage && !guestCalendar &&
+    (!!user?.onboardingCompleted || isOnboardingComplete(user?.id));
   const support=useSupportExperience(user?.id,mainExperience);
   const allowPrompts = isOnline && !sessionUnavailable && (!user || (support.verified && !support.quiet));
   const {state:tutorialState,cancelAutomatic}=useTutorial();
@@ -665,7 +694,7 @@ function AppContent() {
   };
 
   return (
-    <div className={location === "/command-center" ? "app-shell home-app-shell" : "app-shell"}>
+    <div className={`app-shell${calendarShell || home || conversation ? " app-shell-bounded" : ""}${showBottomNav ? " app-shell-with-nav" : ""}`}>
       <a href="#main-content" className="skip-to-main">Skip to main content</a>
       {demoActive && <DemoModeBanner onExit={handleExitDemo} />}
       {!isOnline && (
@@ -684,8 +713,7 @@ function AppContent() {
       {mainExperience&&(allowPrompts||tutorialState.explicit)&&<TutorialOverlay />}
       {mainExperience && user && !demoActive && <TogetherHost key={user.id} owner={user.id}/>}
       {mainExperience && (!user||support.verified) && <ReminderBanner quiet={support.quiet} keepCustom={support.interaction.quiet.keepCustomReminders}/>}
-      {mainExperience && allowPrompts && (user?.onboardingCompleted || !user) && <WhatsNewModal />}
-      {mainExperience && allowPrompts && user && !demoActive && <AccountabilityCheckIn key={user.id} />}
+      {home && mainExperience && allowPrompts && user && !demoActive && <AccountabilityCheckIn key={user.id} />}
       {canPromptIdentity && user && identityPromptOwner===user.id && (
         <UsernameSetupModal key={user.id} open onClose={()=>setIdentityPromptOwner(null)} />
       )}
@@ -698,7 +726,7 @@ function AppContent() {
       </Suspense>
       <main id="main-content" tabIndex={-1} className="app-content" style={showBottomNav ? { paddingBottom: 'var(--bottom-nav-total-height, 88px)' } : undefined}>
         <FirstRunGuard>
-          {mainExperience && user && !demoActive && <SyncTray key={user.id} />}
+          {home && mainExperience && user && !demoActive && <SyncTray key={user.id} />}
           <PageErrorBoundary>
             <Suspense fallback={<PageLoadingFallback />}>
               <Router key={user?.id ?? "guest"} />

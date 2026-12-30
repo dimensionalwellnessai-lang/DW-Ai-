@@ -9,6 +9,7 @@ import {
   ownerStorageKey,
   isSetupSurface,
   getAuthReturnPath,
+  getOnboardingReturnPath,
 } from "../lib/onboarding";
 
 describe("onboarding completion helpers", () => {
@@ -90,5 +91,27 @@ describe("authentication return paths", () => {
       expect(getAuthReturnPath(new URLSearchParams({ returnTo }).toString())).toBeNull();
     }
     expect(getAuthReturnPath("redirect=%2Fmy-life")).toBeNull();
+  });
+
+  it("preserves a Calendar date and view through either version of onboarding", () => {
+    const calendar = "/calendar?date=2027-01-03&view=week";
+    const loginSearch = new URLSearchParams({ returnTo: calendar }).toString();
+    const destination = getAuthReturnPath(loginSearch);
+    expect(destination).toBe(calendar);
+    for (const version of ["v1", "v2"] as const) {
+      const route = getOnboardingRoute(version, destination ?? undefined);
+      const { searchParams, search } = new URL(route, "https://dwai.example");
+      expect(searchParams.get("v")).toBe(version === "v2" ? "2" : null);
+      expect(getOnboardingReturnPath(search)).toBe(calendar);
+    }
+  });
+
+  it("limits onboarding returns to approved destinations", () => {
+    for (const destination of ["/login", "/calendar-extra", "/calendar/schedule", "https://outside.example/calendar"]) {
+      expect(getOnboardingReturnPath(new URLSearchParams({ returnTo: destination }).toString())).toBeNull();
+    }
+    for (const destination of ["/calendar/manage", "/my-life?view=areas", "/feed?view=saved", "/talk?bodyScan=1"]) {
+      expect(getOnboardingReturnPath(new URLSearchParams({ returnTo: destination }).toString())).toBe(destination);
+    }
   });
 });

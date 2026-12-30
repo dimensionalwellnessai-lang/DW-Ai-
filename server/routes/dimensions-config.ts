@@ -5,7 +5,7 @@ import { storage } from "../storage";
 
 import { requireAuth } from "./_shared";
 
-import { insertPillarCheckinSchema } from "@shared/schema";
+import { insertPillarCheckinSchema, insertUserValuesRulesSchema, insertWellnessPreferencesSchema } from "@shared/schema";
 import { isValidPillarId } from "@shared/lifeSystemTaxonomy";
 
 const pillarCheckinStatusEnum = z.enum(["Powered", "Stable", "Building", "Needs Attention"]);

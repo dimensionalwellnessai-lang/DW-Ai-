@@ -21,6 +21,7 @@ import remarkGfm from "remark-gfm";
 
 import { PageHeader } from "@/components/page-header";
 import { usePageMeta } from "@/hooks/use-page-meta";
+import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -705,14 +706,17 @@ export default function PlanDetailPage() {
   const planId = params?.planId || "";
   usePageMeta("Plan", "Plan workspace with DW conversation, milestones, and artifacts.");
   const { toast } = useToast();
+  const { user } = useAuth();
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState("");
   const [editDesc, setEditDesc] = useState("");
   const [editStatus, setEditStatus] = useState<ProjectStatus>("active");
 
-  const { data: plan, isLoading, error } = useQuery<Project>({
+  const { data: plan, isPending, fetchStatus, error, refetch } = useQuery<Project>({
     queryKey: ["/api/plans", planId],
-    enabled: !!planId,
+    queryFn: async () => (await apiRequest("GET", `/api/plans/${encodeURIComponent(planId)}`)).json(),
+    enabled: !!planId && !!user,
+    retry: false,
   });
 
   type UpdatePlanPayload = {
@@ -745,21 +749,25 @@ export default function PlanDetailPage() {
     },
   });
 
-  if (!planId) return null;
-  if (isLoading) {
+  const errorCode = error instanceof Error ? error.message.split(":", 1)[0] : null;
+  const needsAccount = !user || errorCode === "401";
+  const unavailable = !planId || errorCode === "403" || errorCode === "404";
+  if (needsAccount || unavailable || !plan) {
+    const backPath = needsAccount ? "/my-life" : "/plans";
+    const login = "/login?" + new URLSearchParams({ returnTo: "/plans/" + encodeURIComponent(planId) });
+    const waiting = isPending && !needsAccount && !unavailable;
     return (
-      <div className="p-8 text-center text-muted-foreground">Loading plan…</div>
-    );
-  }
-  if (error || !plan) {
-    return (
-      <div className="p-8 text-center space-y-3">
-        <p className="text-muted-foreground">Plan not found.</p>
-        <Link href="/plans">
-          <Button variant="outline">
-            <ArrowLeft className="w-4 h-4 mr-1.5" /> Back to plans
-          </Button>
-        </Link>
+      <div>
+        <PageHeader title="Plan" placement="flow" backPath={backPath} replaceBack backLabel={needsAccount ? "Back to My Life" : "Back to plans"} />
+        <section className="mx-auto max-w-md space-y-3 px-5 py-8 text-center">
+          <h2 className="text-lg font-medium">
+            {needsAccount ? "Sign in to open this plan" : unavailable ? "Plan unavailable" : waiting ? "Opening your plan" : "Couldn’t load this plan"}
+          </h2>
+          {needsAccount ? <Button asChild className="min-h-11"><Link replace href={login}>Sign in</Link></Button>
+            : unavailable ? <p className="text-sm text-muted-foreground">Open a saved plan from your list.</p>
+              : waiting ? <p role="status" className="text-sm text-muted-foreground">{fetchStatus === "paused" ? "Reconnect to load this plan." : "Loading plan…"}</p>
+                : <Button variant="outline" className="min-h-11" onClick={() => void refetch()}>Retry</Button>}
+        </section>
       </div>
     );
   }

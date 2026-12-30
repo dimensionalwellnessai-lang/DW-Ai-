@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { Mic, MicOff, X, Keyboard, Send, Settings, Volume2, VolumeX, ChevronLeft, Heart } from "lucide-react";
+import { Mic, MicOff, Keyboard, Send, Settings, Volume2, VolumeX, ChevronLeft, Heart } from "lucide-react";
 import { TriggerProtocolSheet } from "@/components/triggers/trigger-protocol-sheet";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -32,7 +32,7 @@ function getSpeechRecognition(): SpeechRecognitionConstructor | null {
   return window.SpeechRecognition ?? window.webkitSpeechRecognition ?? null;
 }
 
-function MicOrb({ voiceState }: { voiceState: VoiceState }) {
+function MicOrb({ voiceState, onClick }: { voiceState: VoiceState; onClick: () => void }) {
   const isListening = voiceState === "listening";
   const isProcessing = voiceState === "processing" || voiceState === "speaking";
   const isError = voiceState === "error";
@@ -47,8 +47,12 @@ function MicOrb({ voiceState }: { voiceState: VoiceState }) {
         </>
       )}
       <motion.button
+        type="button"
+        onClick={onClick}
+        disabled={isProcessing}
+        aria-label={isListening ? "Stop listening" : "Start listening"}
         className={cn(
-          "w-24 h-24 rounded-full flex items-center justify-center transition-all duration-300 focus:outline-none",
+          "w-24 h-24 rounded-full flex items-center justify-center transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           isListening
             ? "bg-primary shadow-2xl shadow-primary/40"
             : isError
@@ -76,17 +80,19 @@ function MicOrb({ voiceState }: { voiceState: VoiceState }) {
 export default function VoiceModePage() {
   usePageMeta("Voice Mode — DW");
   const [, nav] = useLocation();
+  const fromDayStart = new URLSearchParams(useSearch()).get("from") === "day-start";
   const { toast } = useToast();
   const context = useAssistantLaunch();
   const prefs = getVoicePreferences();
 
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
-  const [inputMode, setInputMode] = useState<InputMode>("voice");
+  const [inputMode, setInputMode] = useState<InputMode>(() => getSpeechRecognition() ? "voice" : "text");
   const [messages, setMessages] = useState<Message[]>([]);
   const [textInput, setTextInput] = useState("");
   const [interim, setInterim] = useState("");
   const [speakAloud, setSpeakAloud] = useState(prefs.speakResponsesAloud);
   const [micSupported] = useState(() => !!getSpeechRecognition());
+  const [micNotice, setMicNotice] = useState("");
   const [triggerSheetOpen, setTriggerSheetOpen] = useState(false);
   const [triggerSheetSeed, setTriggerSheetSeed] = useState<{ feeling: string; assumption: string }>({ feeling: "", assumption: "" });
 
@@ -94,6 +100,10 @@ export default function VoiceModePage() {
   const transcriptRef = useRef("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const autoStarted = useRef(false);
+  const handsFreeTimer = useRef<number>();
+  const startMicRef = useRef<() => void>(() => {});
+  const mounted = useRef(true);
+  const playbackVersion = useRef(0);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -102,58 +112,68 @@ export default function VoiceModePage() {
   useEffect(() => { scrollToBottom(); }, [messages]);
 
   const stopMic = useCallback(() => {
-    recRef.current?.stop();
+    const recording = recRef.current;
     recRef.current = null;
+    if (recording) {
+      recording.onstart = recording.onresult = recording.onerror = recording.onend = null;
+      recording.abort();
+    }
+    window.clearTimeout(handsFreeTimer.current);
+    transcriptRef.current = "";
+    playbackVersion.current++;
     setInterim("");
     setVoiceState("idle");
   }, []);
 
   const sendMessage = useCallback(async (text: string) => {
     if (!text.trim()) return;
-    const userMsg: Message = { id: Date.now().toString(), role: "user", content: text.trim() };
+    const startedPlayback = playbackVersion.current;
+    const userMsg: Message = { id: crypto.randomUUID(), role: "user", content: text.trim() };
     setMessages(prev => [...prev, userMsg]);
     setVoiceState("processing");
     transcriptRef.current = "";
     setInterim("");
 
     try {
-      await logAssistantAction({
-        source: context?.source ?? "internal",
-        action: "voice",
-        parameters: {},
-        success: true,
-        durationMs: 0,
-      });
-
       const res = await apiRequest("POST", "/api/chat/smart", {
         message: text.trim(),
         conversationHistory: messages.slice(-6).map(m => ({ role: m.role, content: m.content })),
       });
       const json = await res.json() as { response?: string; suggestion?: { kind: string; reason?: string } };
-      const reply = json.response ?? "I didn't get a response. Please try again.";
+      if (!mounted.current) return;
+      const reply = json.response?.trim();
+      if (!reply) throw new Error("Missing response");
+      void logAssistantAction({
+        source: context?.source ?? "internal",
+        action: "voice",
+        parameters: {},
+        success: true,
+      });
 
       const suggestion = json.suggestion && typeof json.suggestion === "object" && json.suggestion.kind
         ? json.suggestion
         : undefined;
       const assistantMsg: Message = {
-        id: (Date.now() + 1).toString(),
+        id: crypto.randomUUID(),
         role: "assistant",
         content: reply,
         ...(suggestion ? { suggestion, triggeredByUserMessage: text.trim() } : {}),
       };
       setMessages(prev => [...prev, assistantMsg]);
 
-      if (speakAloud && ttsService.isAvailable()) {
+      if (speakAloud && startedPlayback === playbackVersion.current && ttsService.isAvailable()) {
         setVoiceState("speaking");
         await ttsService.speak(reply);
+        if (!mounted.current || startedPlayback !== playbackVersion.current) return;
         setVoiceState("idle");
         if (micSupported && inputMode === "voice") {
-          setTimeout(() => startListening(), 600);
+          handsFreeTimer.current = window.setTimeout(() => startMicRef.current(), 600);
         }
       } else {
         setVoiceState("idle");
       }
     } catch {
+      if (!mounted.current) return;
       setVoiceState("error");
       toast({ title: "Couldn't reach DW", description: "Check your connection and try again.", variant: "destructive" });
     }
@@ -167,6 +187,7 @@ export default function VoiceModePage() {
     }
     stopMic();
     ttsService.stop();
+    setMicNotice("");
 
     const rec = new SR();
     rec.continuous = false;
@@ -185,9 +206,19 @@ export default function VoiceModePage() {
       setInterim(interim);
     };
     rec.onerror = (e: SpeechRecognitionErrorEvent) => {
-      if (e.error !== "aborted") setVoiceState("error");
+      if (recRef.current !== rec || e.error === "aborted") return;
+      stopMic();
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+        setInputMode("text");
+        setMicNotice("Microphone access is unavailable. You can type here or check permissions on your device.");
+      } else {
+        setVoiceState("error");
+        setMicNotice("Voice input didn’t come through. Try again or switch to text.");
+      }
     };
     rec.onend = () => {
+      if (recRef.current !== rec) return;
+      recRef.current = null;
       const transcript = transcriptRef.current.trim();
       if (transcript) {
         sendMessage(transcript);
@@ -197,8 +228,15 @@ export default function VoiceModePage() {
       }
     };
     recRef.current = rec;
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      stopMic();
+      setInputMode("text");
+      setMicNotice("Voice input couldn’t start. You can type your message here.");
+    }
   }, [stopMic, sendMessage]);
+  useEffect(() => { startMicRef.current = startListening; }, [startListening]);
 
   const toggleMic = useCallback(() => {
     if (voiceState === "listening") {
@@ -215,16 +253,26 @@ export default function VoiceModePage() {
   };
 
   useEffect(() => {
-    if (autoStarted.current) return;
-    autoStarted.current = true;
-    const shouldAutoStart = context?.autoStartVoice ?? false;
-    if (shouldAutoStart && micSupported) {
-      setTimeout(() => startListening(), 400);
-    }
-  }, [context, micSupported, startListening]);
+    if (autoStarted.current || !context?.autoStartVoice || !micSupported) return;
+    const timer = window.setTimeout(() => {
+      autoStarted.current = true;
+      startMicRef.current();
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [context, micSupported]);
 
   useEffect(() => {
+    mounted.current = true;
+    const pauseInBackground = () => {
+      if (document.hidden) {
+        stopMic();
+        ttsService.stop();
+      }
+    };
+    document.addEventListener("visibilitychange", pauseInBackground);
     return () => {
+      mounted.current = false;
+      document.removeEventListener("visibilitychange", pauseInBackground);
       stopMic();
       ttsService.stop();
     };
@@ -238,51 +286,65 @@ export default function VoiceModePage() {
     error: "Didn't catch that — tap to try again",
   };
 
-  const lastAssistantMsg = [...messages].reverse().find(m => m.role === "assistant");
-  const lastUserMsg = [...messages].reverse().find(m => m.role === "user");
-
   return (
-    <div className="fixed inset-0 flex flex-col bg-background" data-testid="page-voice-mode">
+    <div className="fixed inset-x-0 top-[var(--header-top)] bottom-[var(--active-bottom-nav-height,var(--sab))] flex min-h-0 flex-col bg-background" data-testid="page-voice-mode">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 pt-safe-top pt-4 pb-3 border-b border-border/20">
+      <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-4 py-1">
         <button
-          className="p-2 -ml-2 rounded-xl text-muted-foreground hover:text-foreground transition-colors"
-          onClick={() => { stopMic(); ttsService.stop(); nav(-1 as unknown as string); }}
+          type="button"
+          className="-ml-2 flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
+          onClick={() => nav(fromDayStart ? "/day/start" : "/talk", { replace: true })}
           data-testid="button-voice-back"
+          aria-label={fromDayStart ? "Back to Start your day" : "Back to DW"}
         >
           <ChevronLeft className="w-5 h-5" />
         </button>
         <div className="text-center">
-          <p className="text-sm font-semibold text-foreground">Talk to DW</p>
+          <h1 className="text-lg font-medium text-foreground">DW voice</h1>
           {context?.source && context.source !== "internal" && context.source !== "url" && (
             <p className="text-[10px] text-muted-foreground capitalize">via {context.source}</p>
           )}
         </div>
         <div className="flex items-center gap-1">
           <button
-            className="p-2 rounded-xl text-muted-foreground hover:text-foreground transition-colors"
+            className="flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
             onClick={() => {
               const next = !speakAloud;
+              if (!next) {
+                window.clearTimeout(handsFreeTimer.current);
+                playbackVersion.current++;
+                ttsService.stop();
+                if (voiceState === "speaking") setVoiceState("idle");
+              }
               setSpeakAloud(next);
               saveVoicePreferences({ speakResponsesAloud: next });
             }}
             data-testid="button-toggle-tts"
-            title={speakAloud ? "Mute DW voice" : "Unmute DW voice"}
+            aria-label="Read responses aloud"
+            aria-pressed={speakAloud}
           >
             {speakAloud ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
           </button>
           <button
-            className="p-2 rounded-xl text-muted-foreground hover:text-foreground transition-colors"
-            onClick={() => setInputMode(m => m === "voice" ? "text" : "voice")}
+            className="flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              if (inputMode === "voice") {
+                stopMic();
+                ttsService.stop();
+                setInputMode("text");
+              } else if (micSupported) setInputMode("voice");
+            }}
+            disabled={!micSupported}
             data-testid="button-toggle-input-mode"
-            title={inputMode === "voice" ? "Switch to text" : "Switch to voice"}
+            aria-label={inputMode === "voice" ? "Switch to text" : "Switch to voice"}
           >
             {inputMode === "voice" ? <Keyboard className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
           </button>
           <button
-            className="p-2 rounded-xl text-muted-foreground hover:text-foreground transition-colors"
+            className="flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
             onClick={() => nav("/settings?section=voice")}
             data-testid="button-voice-settings"
+            aria-label="Voice settings"
           >
             <Settings className="w-4 h-4" />
           </button>
@@ -290,12 +352,12 @@ export default function VoiceModePage() {
       </div>
 
       {/* Conversation transcript */}
-      <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4" aria-label="Conversation transcript">
         {messages.length === 0 && (
           <div className="text-center py-8 space-y-2">
             <p className="text-base font-medium text-foreground">Hey, I'm DW.</p>
             <p className="text-sm text-muted-foreground">
-              {micSupported ? "Tap the mic and start speaking." : "Type something below to start."}
+              {micSupported ? "Tap the microphone to speak, or switch to text." : "Voice input is unavailable here. You can type your message below."}
             </p>
           </div>
         )}
@@ -365,13 +427,12 @@ export default function VoiceModePage() {
 
         <div ref={messagesEndRef} />
       </div>
+      {micNotice && <p role="status" className="px-5 py-2 text-sm text-muted-foreground">{micNotice}</p>}
 
       {/* Center orb — only in voice mode */}
       {inputMode === "voice" && (
         <div className="flex flex-col items-center gap-3 py-4 border-t border-border/10">
-          <div onClick={toggleMic}>
-            <MicOrb voiceState={voiceState} />
-          </div>
+          <MicOrb voiceState={voiceState} onClick={toggleMic} />
           <AnimatePresence mode="wait">
             <motion.p
               key={voiceState}
@@ -400,6 +461,7 @@ export default function VoiceModePage() {
               onChange={e => setTextInput(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleTextSend(); } }}
               placeholder="Type your message…"
+              aria-label="Message to DW"
               className="min-h-[44px] max-h-[120px] resize-none flex-1 text-sm"
               rows={1}
               disabled={voiceState === "processing"}
@@ -410,6 +472,7 @@ export default function VoiceModePage() {
               onClick={handleTextSend}
               disabled={!textInput.trim() || voiceState === "processing"}
               data-testid="button-voice-send"
+              aria-label="Send message"
             >
               <Send className="w-4 h-4" />
             </Button>
@@ -417,7 +480,7 @@ export default function VoiceModePage() {
         </div>
       )}
 
-      {inputMode === "text" && (
+      {inputMode === "text" && micSupported && (
         <div className="pb-safe-bottom pb-3 flex justify-center">
           <button
             className="text-xs text-muted-foreground/50 hover:text-muted-foreground"

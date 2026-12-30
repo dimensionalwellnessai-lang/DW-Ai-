@@ -13,7 +13,8 @@ import { usePageMeta } from "@/hooks/use-page-meta";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Input } from "@/components/ui/input";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
+import { DWOrb } from "@/components/dw-orb";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HamburgerMenu } from "@/components/hamburger-menu";
 import { ProactiveCard } from "@/components/proactive-card";
@@ -37,6 +38,7 @@ import {
   LifeBuoy,
   Menu,
   MessageCircle,
+  Moon,
   Pencil,
   RefreshCw,
   Sparkles,
@@ -692,19 +694,32 @@ export default function HomeCommandCenter() {
 
   const showSetupPriority = !suppressPrompts && (showOnboardingCard || showFinishSetupCard);
   const priorityCard = renderPriorityCard();
+  const discoveryRail = (
+    <HomeRail title="Discover something" testId="home-explore-carousel">
+      <ExploreCard />
+      <EntertainmentCard />
+      <CreatorsCard />
+      <CompanionshipCard />
+    </HomeRail>
+  );
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
-      <header className="grid min-h-[68px] shrink-0 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 px-3 py-2">
-        <button
-          type="button"
-          onClick={() => setMenuOpen(true)}
-          className="flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label="Open menu"
-          data-testid="btn-menu"
-        >
-          <Menu className="h-5 w-5" aria-hidden="true" />
-        </button>
-        <div className="min-w-0 text-center">
+    <div className="flex min-h-0 flex-1 flex-col dw-premium-bg">
+      <header className="shrink-0">
+        <div className="mx-auto flex min-h-12 max-w-lg items-center justify-between border-b border-border/45 px-3">
+          <button
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Open menu"
+            data-testid="btn-menu"
+          >
+            <DWOrb size={13} />
+            <span className="font-display text-lg font-semibold leading-none">dwai</span>
+            <Menu className="ml-1 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          </button>
+          <HomeSearch />
+        </div>
+        <div className="mx-auto min-w-0 max-w-lg px-4 pt-3 text-center">
           {!editingName && (
             <time dateTime={todayDateKey()} className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
               {new Date().toLocaleDateString(undefined, { weekday: "short", month: "long", day: "numeric" })}
@@ -745,7 +760,7 @@ export default function HomeCommandCenter() {
             </div>
           ) : (
             <div className="flex items-center justify-center gap-1">
-              <h1 className="text-lg font-semibold text-foreground font-display" data-testid="text-greeting">
+              <h1 className="font-display text-[1.65rem] font-medium leading-tight tracking-tight text-foreground" data-testid="text-greeting">
                 {getGreeting()}{firstName ? `, ${firstName}` : ""}
               </h1>
               <button
@@ -758,7 +773,7 @@ export default function HomeCommandCenter() {
               </button>
             </div>
           )}
-          {!summary.isLoading && <p className="text-xs text-muted-foreground italic leading-tight mt-0.5" data-testid="text-affirmation">
+          {!summary.isLoading && <p className="mt-1 text-[13px] leading-tight text-muted-foreground" data-testid="text-affirmation">
             {getDynamicAffirmation(summary.energyLevel, summary.moodLevel)}
           </p>}
           {directionLine && (
@@ -767,7 +782,6 @@ export default function HomeCommandCenter() {
             </p>
           )}
         </div>
-        <HomeSearch />
       </header>
       {summary.isLoading ? (
         <div role="status" className="flex min-h-0 flex-1 items-center justify-center px-4">
@@ -776,16 +790,21 @@ export default function HomeCommandCenter() {
         </div>
       ) : (
       <div className="min-h-0 flex-1 overflow-y-auto" data-testid="home-scroll-region">
-        <div className="w-full max-w-lg mx-auto px-4 pb-8 pt-3 space-y-4">
-          <div className="rounded-[2rem] dark:bg-[radial-gradient(ellipse_at_center,hsl(var(--primary)/0.10),transparent_72%)]">
-            <CommandCenterOrbit />
-          </div>
-          {showSetupPriority && <section data-testid="section-priority-card">{priorityCard}</section>}
-          <CosmicHomeShortcut ownerId={user?.id} />
+        <div className="mx-auto w-full max-w-lg space-y-5 px-4 pb-8">
+          <CommandCenterOrbit shortcuts={
+            <>
+              <CosmicHomeShortcut ownerId={user?.id} />
+              <Link href="/my-plan?view=support" className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm text-primary focus-visible:ring-2 focus-visible:ring-primary" aria-label="Support and quiet mode">
+                <Moon className="h-4 w-4" aria-hidden="true" />
+                {homeSupport.verified && homeSupport.quiet ? "Quiet is on" : "Quiet mode"}
+              </Link>
+            </>
+          } />
           <AdaptiveHomeRail reducedCapacity={dashboardState.mode === "reset"} />
-          <div className="flex flex-wrap justify-center gap-2">
+          {showSetupPriority && <section data-testid="section-priority-card">{priorityCard}</section>}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <TogetherButton />
-            <Button variant="ghost" size="sm" onClick={() => navigate("/my-plan?view=support")}>Support & quiet mode</Button>
+            <Link href="/my-life?view=areas" className="flex min-h-11 items-center rounded-lg px-2 text-xs text-muted-foreground focus-visible:ring-2 focus-visible:ring-primary">All life areas</Link>
           </div>
           {/* Manual access stays available during quiet periods without unsolicited prompts. */}
           <HomeDetails quiet={suppressPrompts}>
@@ -853,14 +872,17 @@ export default function HomeCommandCenter() {
           {/* Agentic Companion — proactive layer (SPEC_14) */}
           {!suppressPrompts && isFeatureEnabled("dwProactiveNotices") && <DwNoticed />}
 
-          <HomeRail title="Make time for what you enjoy" testId="home-explore-carousel">
-            <ExploreCard />
-            <EntertainmentCard />
-            <CreatorsCard />
-            <CompanionshipCard />
-          </HomeRail>
+          {suppressPrompts && discoveryRail}
           </HomeDetails>
-          <LifeShortcuts />
+          {!suppressPrompts && discoveryRail}
+          {user && (
+            <details className="rounded-2xl border border-border/70" data-testid="home-shortcuts-disclosure">
+              <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                Home shortcuts
+              </summary>
+              <div className="px-3 pb-3"><LifeShortcuts /></div>
+            </details>
+          )}
         </div>
       </div>
 

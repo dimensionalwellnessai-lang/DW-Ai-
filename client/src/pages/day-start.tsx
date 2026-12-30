@@ -7,6 +7,12 @@ import { useAssistantLaunch, getVoicePreferences } from "@/hooks/use-assistant-l
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { logAssistantAction } from "@/lib/assistant-analytics";
 import { useEffect } from "react";
+import type { CalendarEvent, Goal } from "@shared/schema";
+import { calendarDate } from "@/lib/calendar-activity";
+import { calendarQueryKey } from "@/lib/calendar-records";
+import { calendarEventHref } from "@/lib/calendar-view";
+import { useAuth } from "@/hooks/use-auth";
+import { PageHeader } from "@/components/page-header";
 
 function getGreeting(): string {
   const h = new Date().getHours();
@@ -24,26 +30,18 @@ export default function DayStartPage() {
   const [, nav] = useLocation();
   const context = useAssistantLaunch();
   const prefs = getVoicePreferences();
+  const { user } = useAuth();
 
-  const { data: goals = [] } = useQuery<any[]>({ queryKey: ["/api/goals"] });
-  const { data: events = [] } = useQuery<any[]>({ queryKey: ["/api/calendar/events"] });
-
-  const activeGoals = (goals as any[]).filter((g: any) => g.status === "active").slice(0, 3);
-  const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
-  const todayEvents = (events as any[])
-    .filter((e: any) => {
-      if (!e.startTime) return false;
-      try {
-        const d = new Date(e.startTime);
-        return d >= todayStart && d <= todayEnd;
-      } catch { return false; }
-    })
-    .slice(0, 3);
-
-  const nextEvent = todayEvents.find((e: any) => {
-    try { return new Date(e.startTime) > new Date(); } catch { return false; }
-  });
+  const goals = useQuery<Goal[]>({ queryKey: ["/api/goals"], enabled: !!user, retry: false });
+  const events = useQuery<CalendarEvent[]>({ queryKey: calendarQueryKey, enabled: !!user, retry: false });
+  const activeGoals = user ? (goals.data ?? []).filter(goal => goal.isActive === true).slice(0, 3) : [];
+  const now = new Date();
+  const tomorrow = new Date(now);
+  tomorrow.setHours(24, 0, 0, 0);
+  const nextEvent = user ? (events.data ?? [])
+    .map(event => ({ event, start: calendarDate(event.startTime) }))
+    .filter((row): row is { event: CalendarEvent; start: Date } => !!row.start && row.start >= now && row.start < tomorrow)
+    .sort((a, b) => a.start.getTime() - b.start.getTime())[0] : undefined;
 
   useEffect(() => {
     logAssistantAction({
@@ -58,6 +56,7 @@ export default function DayStartPage() {
     const params = new URLSearchParams({ action: "voice", source: context?.source ?? "internal" });
     if (prefs.autoStartOnAssistantLaunch) params.set("autoVoice", "1");
     if (topic) params.set("topic", topic);
+    params.set("from", "day-start");
     nav(`/voice?${params}`);
   };
 
@@ -69,8 +68,8 @@ export default function DayStartPage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-background" data-testid="page-day-start">
-      {/* Header */}
-      <div className="px-5 pt-safe-top pt-10 pb-6">
+      <PageHeader title="Start your day" backPath="/command-center" replaceBack backLabel="Back to Home" placement="flow" />
+      <div className="px-5 pb-6 pt-5">
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
           <p className="text-2xl font-bold text-foreground">{getGreeting()}</p>
           <p className="text-sm text-muted-foreground mt-0.5">{formatDate()}</p>
@@ -80,26 +79,33 @@ export default function DayStartPage() {
       <div className="flex-1 px-5 space-y-4 pb-8">
         {/* Next up */}
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Next up</p>
-          {nextEvent ? (
+          <h2 className="mb-2 text-sm font-medium">Next up</h2>
+          {!user ? (
+            <Button variant="outline" className="min-h-11" onClick={() => nav("/calendar")}>Open Calendar</Button>
+          ) : nextEvent ? (
             <button
-              className="w-full text-left flex items-center gap-3 p-4 rounded-2xl border border-border/40 bg-card hover:bg-muted/40 transition-all"
-              onClick={() => nav("/calendar?view=day")}
+              type="button"
+              className="flex min-h-14 w-full items-center gap-3 border-y border-border/60 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => nav(calendarEventHref(nextEvent.event.id, nextEvent.start, "day"))}
               data-testid="card-next-event"
             >
               <div className="p-2 rounded-xl bg-blue-500/10">
                 <CalendarDays className="h-5 w-5 text-blue-400" />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-foreground truncate">{nextEvent.title}</p>
+                <p className="text-sm font-medium text-foreground truncate">{nextEvent.event.title}</p>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  {new Date(nextEvent.startTime).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+                  {nextEvent.start.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
                 </p>
               </div>
               <ChevronRight className="h-4 w-4 text-muted-foreground/50 shrink-0" />
             </button>
+          ) : events.isPending ? (
+            <p role="status" className="text-sm text-muted-foreground">{events.fetchStatus === "paused" ? "Reconnect to check today’s events." : "Checking today’s events…"}</p>
+          ) : events.isError ? (
+            <p role="status" className="text-sm text-muted-foreground">Couldn’t check today’s events. <button type="button" className="underline" onClick={() => void events.refetch()}>Retry</button></p>
           ) : (
-            <div className="p-4 rounded-2xl border border-border/30 bg-muted/20 text-center">
+            <div className="py-3">
               <p className="text-sm text-muted-foreground">No events remaining today</p>
             </div>
           )}
@@ -110,7 +116,7 @@ export default function DayStartPage() {
           <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Your priorities</p>
             <div className="space-y-2">
-              {activeGoals.map((goal: any, i: number) => (
+              {activeGoals.map((goal, i) => (
                 <button
                   key={goal.id}
                   className="w-full text-left flex items-center gap-3 p-3.5 rounded-2xl border border-border/30 bg-card hover:bg-muted/40 transition-all"

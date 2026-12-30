@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { calendarViewHref } from "@/lib/calendar-view";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -103,6 +105,7 @@ function loadViewMode(): ViewMode {
 
 export default function DailySchedulePage() {
   usePageMeta("Calendar", "Your full day schedule and plan.");
+  const { user } = useAuth();
   const [, setLocation] = useLocation();
   const searchParams = useSearch();
   const params = new URLSearchParams(searchParams);
@@ -112,6 +115,7 @@ export default function DailySchedulePage() {
   const oldWeekday = dayParam === null ? today.getDay() : Number(dayParam);
   const { data: dbEvents = [], isLoading: dbEventsLoading } = useQuery<CalendarEvent[]>({
     queryKey: calendarQueryKey,
+    enabled: Boolean(user),
   });
   const linkedEvent = selectedId
     ? dbEvents.find(event => event.id === selectedId) ?? dbEvents.find(event => event.linkedId === selectedId)
@@ -249,7 +253,10 @@ export default function DailySchedulePage() {
   return (
     <div className="flex flex-col h-full bg-background">
       <PageHeader 
-        title="Calendar" 
+        title="Calendar"
+        backPath={calendarViewHref("day", selectedDate)}
+        replaceBack
+        backLabel="Back to calendar"
         rightContent={
           <div className="flex items-center gap-2">
             <Button

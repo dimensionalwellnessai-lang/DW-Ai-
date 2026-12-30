@@ -1,56 +1,63 @@
-import { useLocation } from "wouter";
+import { useRef, type KeyboardEvent } from "react";
+import { useLocation, useSearch } from "wouter";
+import { calendarViewHref, calendarViews, readCalendarView, type CalendarViewMode } from "@/lib/calendar-view";
 
-/**
- * Shared Day | Week | Month segmented switcher so the three calendar
- * surfaces (/daily-schedule, /week-schedule, /calendar) feel like one
- * unified calendar experience.
- *
- * Each surface keeps its own distinct feature set:
- * - Day  → /daily-schedule (full add/edit/delete + system-linked events)
- * - Week → /week-schedule  (7-day overview grid)
- * - Month→ /calendar       (month grid; also has its own internal views)
- *
- * A redirect-based merge would drop the daily-schedule editing features,
- * so instead we render this consistent nav on all three to tie them
- * together while preserving every page's functionality.
- */
-export type CalendarViewMode = "agenda" | "day" | "week" | "month" | "events" | "manage";
-
-const VIEW_ROUTES: Record<CalendarViewMode, string> = {
-  agenda: "/my-plan?view=agenda",
-  day: "/daily-schedule",
-  week: "/week-schedule",
-  month: "/calendar",
-  events: "/calendar/schedule",
-  manage: "/calendar/manage",
+const labels: Record<CalendarViewMode, string> = {
+  agenda: "Agenda",
+  day: "Day",
+  week: "Week",
+  month: "Month",
+  events: "Events",
 };
 
-export function CalendarViewNav({ active }: { active: CalendarViewMode }) {
-  const [, setLocation] = useLocation();
+export function CalendarViewNav({ active, onChange, panelId }: {
+  active: CalendarViewMode;
+  onChange?: (mode: CalendarViewMode) => void;
+  panelId?: string;
+}) {
+  const [, navigate] = useLocation();
+  const search = useSearch();
+  const tabs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function choose(mode: CalendarViewMode) {
+    if (onChange) onChange(mode);
+    else navigate(calendarViewHref(mode, readCalendarView(search).date), { replace: true });
+  }
+
+  function moveFocus(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const last = calendarViews.length - 1;
+    const next = {
+      ArrowLeft: index === 0 ? last : index - 1,
+      ArrowRight: index === last ? 0 : index + 1,
+      Home: 0,
+      End: last,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    tabs.current[next]?.focus();
+    choose(calendarViews[next]);
+  }
 
   return (
-    <div
-      className="flex flex-wrap bg-muted rounded-lg p-0.5 gap-0.5"
-      role="tablist"
-      aria-label="Calendar view"
-      data-testid="calendar-view-nav"
-    >
-      {(["agenda", "day", "week", "month", "events", "manage"] as CalendarViewMode[]).map((mode) => (
+    <div className="grid grid-cols-5 border-b border-border/60" role="tablist" aria-label="Calendar view" data-testid="calendar-view-nav">
+      {calendarViews.map((view, index) => (
         <button
-          key={mode}
+          key={view}
+          ref={element => { tabs.current[index] = element; }}
+          type="button"
           role="tab"
-          aria-selected={active === mode}
-          onClick={() => {
-            if (active !== mode) setLocation(VIEW_ROUTES[mode]);
-          }}
-          className={`px-2.5 py-2 min-h-11 rounded-md text-xs font-medium transition-all ${
-            active === mode
-              ? "bg-background shadow-sm text-foreground"
-              : "text-muted-foreground hover:text-foreground"
+          id={panelId ? "calendar-tab-" + view : undefined}
+          aria-controls={panelId}
+          aria-selected={active === view}
+          tabIndex={active === view ? 0 : -1}
+          onClick={() => choose(view)}
+          onKeyDown={event => moveFocus(event, index)}
+          className={`min-h-11 min-w-0 border-b-2 px-0.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+            active === view ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
           }`}
-          data-testid={`calendar-view-${mode}`}
+          data-testid={"calendar-view-" + view}
         >
-          {mode.charAt(0).toUpperCase() + mode.slice(1)}
+          {labels[view]}
         </button>
       ))}
     </div>

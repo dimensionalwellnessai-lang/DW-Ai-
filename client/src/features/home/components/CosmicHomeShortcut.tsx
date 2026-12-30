@@ -24,11 +24,12 @@ export function CosmicHomeShortcut({ ownerId }: { ownerId?: string }) {
   return (
     <Link
       href="/cosmic"
-      className="mx-auto flex min-h-11 w-fit items-center gap-2 rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm text-primary transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label="Cosmic Hub"
       data-testid="home-cosmic-shortcut"
     >
       <Moon className="h-4 w-4" aria-hidden="true" />
-      Cosmic Hub
+      Cosmic
     </Link>
   );
 }

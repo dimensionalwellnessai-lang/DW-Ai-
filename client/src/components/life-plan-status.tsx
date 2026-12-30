@@ -1,3 +1,4 @@
+import { calendarEventHref } from "@/lib/calendar-view";
 import { Link } from "wouter";
 import { ChevronRight } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
@@ -11,28 +12,31 @@ export function PlanWeekStatus({ review = false }: { review?: boolean }) {
   const { user } = useAuth();
   const q = useOperatingCycle(user?.id);
   const week = q.isError ? undefined : q.data?.week;
-  return <section className="rounded-xl border bg-card p-3 space-y-3" data-testid={review?"master-plan-week-review":"master-plan-week"}>
+  return <section className="space-y-2 border-b border-border/60 pb-2" data-testid={review?"master-plan-week-review":"master-plan-week"}>
     <h3 className="font-medium text-sm">{review?"Recorded outcomes this week":"Your saved week"}</h3>
     {!week ? <div className="flex items-center justify-between gap-2"><p role="status" className="text-xs text-muted-foreground">{q.isPending?"Loading your saved week…":"Weekly records unavailable."}</p>{!q.isPending&&<Button size="sm" variant="ghost" onClick={()=>q.refetch()}>Retry</Button>}</div> :
       <WeekDetails week={week} review={review}/>}
-    <Link href="/my-plan?view=agenda" className="inline-flex items-center gap-1 text-sm text-primary min-h-11">Open saved schedule <ChevronRight className="w-4 h-4" aria-hidden="true"/></Link>
+    <Link href="/calendar?view=week" className="inline-flex items-center gap-1 text-sm text-primary min-h-11">Open this week in Calendar <ChevronRight className="w-4 h-4" aria-hidden="true"/></Link>
   </section>;
 }
 function WeekDetails({week,review}:{week:CycleSnapshot["week"];review:boolean}) {
   const items = week.milestones.filter(m=>review?m.state==="completed":m.state!=="completed");
+  const counts = (review ? [
+    ["Habit-days recorded", week.habitDaysLogged],
+    ["Milestones completed", week.milestonesCompleted],
+    ["Scheduled tasks marked done", week.scheduledTasksMarkedDone],
+  ] as const : [
+    ["Scheduled activities", week.scheduledOccurrences],
+    ["Milestones due", week.milestonesDue],
+    ["Overdue milestones", week.milestonesOverdue],
+  ] as const).filter(([, count]) => count > 0);
   return <>
     <p className="text-xs text-muted-foreground">{week.startDate} – {week.endDate} · local week</p>
-    <dl className="grid grid-cols-2 gap-2 text-xs">
-      {(review?[
-        ["Habit-days recorded",week.habitDaysLogged],
-        ["Milestones completed",week.milestonesCompleted],
-        ["Scheduled tasks marked done",week.scheduledTasksMarkedDone],
-      ]:[
-        ["Saved scheduled activities",week.scheduledOccurrences],
-        ["Milestones due",week.milestonesDue],
-        ["Open overdue milestones",week.milestonesOverdue],
-      ]).map(([name,value])=><div key={name} className="rounded-lg bg-muted/40 p-2"><dt className="text-muted-foreground">{name}</dt><dd className="text-lg font-semibold mt-1">{value}</dd></div>)}
-    </dl>
+    {counts.length > 0 && <dl className="divide-y divide-border/45 text-sm">
+      {counts.map(([name, value]) => <div key={name} className="flex items-center justify-between gap-3 py-2">
+        <dt className="text-muted-foreground">{name}</dt><dd className="font-medium tabular-nums">{value}</dd>
+      </div>)}
+    </dl>}
     {review&&<p className="text-xs text-muted-foreground">Habit-days and milestones have dated records. Scheduled tasks show their current saved completion status, not the date they were completed. A plan is not proof of a completed activity.</p>}
     {review && <GuidedCalendarWeek reports={week.guidedCalendarReports ?? []} />}
     {week.scheduleUncertain&&<p role="status" className="text-xs">Some schedule sources are incomplete or stale. Do not assume the remaining time is free.</p>}
@@ -41,7 +45,7 @@ function WeekDetails({week,review}:{week:CycleSnapshot["week"];review:boolean}) 
         <span className="min-w-0 break-words"><span className="block font-medium">{m.title}</span><span className="block text-xs text-muted-foreground">{m.project} · {m.state==="completed"?"Recorded complete":m.state==="overdue"?"Overdue":"Due this week"}</span></span><ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true"/>
       </Link>
     </li>)}</ul>}
-    {!items.length&&<p className="text-xs text-muted-foreground">{review?"No dated milestone completions shown for this week.":"No open dated milestones shown for this week."}</p>}
+    {!counts.length && !review && <p className="text-sm text-muted-foreground">No activities or milestones are scheduled for this week.</p>}
     <Link href="/plans" className="block text-sm text-primary underline py-2">All plans and milestones</Link>
   </>;
 }
@@ -51,7 +55,7 @@ function GuidedCalendarWeek({ reports }: { reports: CycleSnapshot["week"]["guide
     {!reports.length ? <p className="text-xs text-muted-foreground">No guided calendar outcomes reported this week.</p> :
       <ul className="divide-y divide-border">
         {reports.map(report => <li key={report.occurrenceKey} className="space-y-1 py-2 text-sm">
-          {report.calendarAvailable ? <Link className="break-words font-medium text-primary underline" href={"/daily-schedule?selected=" + encodeURIComponent(report.eventId)}>{report.title}</Link>
+          {report.calendarAvailable ? <Link className="break-words font-medium text-primary underline" href={calendarEventHref(report.eventId)}>{report.title}</Link>
             : <span className="break-words font-medium">{report.title}</span>}
           <p className="text-xs text-muted-foreground">{guidedCalendarStatusLabels[report.status]} · {report.localDate}</p>
         </li>)}

@@ -37,16 +37,15 @@ export function BottomNav() {
         paddingBottom: 'var(--bottom-nav-padding, 32px)',
         paddingInlineStart: 'var(--sal)',
         paddingInlineEnd: 'var(--sar)',
-        background: 'hsl(var(--background) / 0.78)',
-        backdropFilter: 'blur(28px) saturate(200%)',
-        WebkitBackdropFilter: 'blur(28px) saturate(200%)',
-        borderTop: '1px solid hsl(var(--border) / 0.35)',
-        boxShadow: '0 -1px 0 rgba(255,255,255,0.025), 0 -8px 32px rgba(0,0,0,0.12)',
+        background: 'hsl(var(--background) / 0.94)',
+        backdropFilter: 'blur(18px)',
+        WebkitBackdropFilter: 'blur(18px)',
+        borderTop: '1px solid hsl(var(--border) / 0.65)',
       }}
       data-testid="nav-bottom"
       aria-label="Main navigation"
     >
-      <div className="flex items-center justify-around h-12 w-full max-w-xl mx-auto px-2">
+      <div className="mx-auto grid h-12 w-full max-w-xl grid-cols-5 items-center px-2">
         {navItems.map((item) => {
           const allPaths = [item.path, ...(item.aliases ?? [])];
           const isActive = allPaths.some(
@@ -70,8 +69,9 @@ export function BottomNav() {
             <Link
               key={item.id}
               href={item.path}
+              replace={isActive}
               className={cn(
-                "flex flex-col items-center justify-center flex-1 min-w-0 h-12 rounded-xl transition-all duration-200 relative",
+                "relative flex min-w-0 flex-col items-center justify-center gap-1 h-12 rounded-lg transition-colors motion-reduce:transition-none",
                 isActive
                   ? "text-primary"
                   : "text-muted-foreground hover:text-foreground",
@@ -82,19 +82,11 @@ export function BottomNav() {
               aria-current={isActive ? "page" : undefined}
               {...(tourAttr && { "data-tour": tourAttr })}
             >
-              <div
-                className={cn(
-                  "relative p-1.5 rounded-xl transition-all duration-200",
-                  isActive && "bg-primary/12 shadow-sm"
-                )}
-                style={isActive ? {
-                  boxShadow: '0 0 12px hsl(var(--primary) / 0.25)',
-                } : undefined}
-              >
+              {isActive && <span aria-hidden="true" className="absolute inset-x-[32%] top-0 h-px bg-primary/60" />}
+              <div className="relative">
                 <item.icon
                   className={cn(
-                    "h-[19px] w-[19px] transition-all duration-200",
-                    isActive && "scale-110"
+                    "size-[19px]",
                   )}
                   aria-hidden="true"
                   strokeWidth={isActive ? 2.2 : 1.8}
@@ -107,8 +99,8 @@ export function BottomNav() {
                 )}
               </div>
               <span className={cn(
-                "text-[10px] font-medium mt-0.5 transition-all tracking-tight whitespace-nowrap leading-none",
-                isActive ? "font-semibold text-primary opacity-100" : "opacity-70"
+                "whitespace-nowrap text-[10px] font-medium leading-none",
+                isActive && "font-semibold"
               )}>
                 {item.label}
               </span>

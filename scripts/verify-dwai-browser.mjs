@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { chromium } from "playwright";
 const origin = new URL(process.env.DWAI_HTTP_ORIGIN ?? "http://localhost:55440");
 const db = new URL(process.env.DATABASE_URL ?? "postgres://invalid");
@@ -18,7 +20,7 @@ let phase="initialization";
 const password="SyntheticPassw0rd!";
 const errors=[];
 async function context(width=390,height=844,serviceWorkers="block"){
-  const c=await browser.newContext({viewport:{width,height},timezoneId:"America/Los_Angeles",serviceWorkers,extraHTTPHeaders:{"x-forwarded-proto":"https"}});
+  const c=await browser.newContext({viewport:{width,height},hasTouch:width<600,timezoneId:"America/Los_Angeles",serviceWorkers,extraHTTPHeaders:{"x-forwarded-proto":"https"}});
   await c.route("**/*",r=>new URL(r.request().url()).origin===origin.origin?r.continue():r.abort());
   return c;
 }
@@ -66,7 +68,15 @@ async function login(p, email, fresh=true){
   await p.waitForURL(/command-center|my-plan/);
   await closeNews(p);
 }
-async function hq(p){await p.goto(origin.origin+"/command-center");await visible(p.getByRole("navigation",{name:"Life headquarters shortcuts"}));await closeNews(p);}
+async function showHeadquartersShortcuts(p){
+  const nav=p.getByRole("navigation",{name:"Life headquarters shortcuts"});
+  const disclosure=p.getByTestId("home-shortcuts-disclosure");
+  await visible(nav.or(disclosure).or(p.getByRole("button",{name:"Got it",exact:true})).first());
+  await closeNews(p);
+  if(await disclosure.isVisible() && !await nav.isVisible()) await disclosure.locator("summary").click();
+  await visible(nav);
+}
+async function hq(p){await p.goto(origin.origin+"/command-center");await showHeadquartersShortcuts(p);}
 async function shortcut(p,name,view){
   await closeNews(p);
   const nav=p.getByRole("navigation",{name:"Life headquarters shortcuts"});
@@ -75,8 +85,112 @@ async function shortcut(p,name,view){
   await visible(p.getByRole("link",{name:"Back to your dashboard",exact:true}));
   await noOverflow(p);
 }
-async function back(p){await p.getByRole("link",{name:"Back to your dashboard",exact:true}).click();await visible(p.getByRole("navigation",{name:"Life headquarters shortcuts"}));}
+async function back(p){await p.getByRole("link",{name:"Back to your dashboard",exact:true}).click();await showHeadquartersShortcuts(p);}
 async function noOverflow(p){const w=await p.evaluate(()=>({viewport:innerWidth,scroll:document.documentElement.scrollWidth}));assert.ok(w.scroll<=w.viewport+1,"Page causes horizontal overflow");}
+async function calendarRoute(p, view, id){
+  await p.waitForURL(url=>url.pathname==="/calendar" &&
+    (url.searchParams.get("view") ?? "agenda")===(view ?? "agenda") &&
+    (id===undefined || url.searchParams.get("selected")===id));
+  const heading=p.getByRole("heading",{name:"Calendar",exact:true});
+  await visible(heading.or(p.getByRole("button",{name:"Got it",exact:true})).first());
+  await closeNews(p);
+  await visible(heading);
+  await noOverflow(p);
+}
+function calendarTab(p){
+  return p.getByRole("navigation",{name:"Main navigation"}).getByRole("link",{name:"Calendar",exact:true});
+}
+async function mobilePrimaryTab(p, id, path, ready){
+  await p.getByTestId("nav-"+id).tap();
+  await p.waitForURL(url=>url.pathname===path);
+  await visible(ready);
+  await mobilePrimaryLayout(p,id);
+}
+async function mobilePrimaryLayout(p,id){
+  const nav=p.getByRole("navigation",{name:"Main navigation"});
+  await visible(nav);
+  await noOverflow(p);
+  const layout=await nav.evaluate(node=>{
+    const links=Array.from(node.querySelectorAll("a"),link=>{
+      const rect=link.getBoundingClientRect();
+      return {id:link.dataset.testid,active:link.getAttribute("aria-current"),
+        x:rect.x,y:rect.y,width:rect.width,height:rect.height,bottom:rect.bottom};
+    });
+    const main=document.querySelector("#main-content");
+    const header=main?.querySelector('[data-testid="page-header"]');
+    const navRect=node.getBoundingClientRect();
+    return {links,width:innerWidth,height:innerHeight,navHeight:navRect.height,
+      mainReserved:main?Number.parseFloat(getComputedStyle(main).paddingBottom)+Math.max(0,innerHeight-main.getBoundingClientRect().bottom):0,
+      headerTop:header?.getBoundingClientRect().top??null};
+  });
+  assert.deepEqual(layout.links.map(link=>link.id),["nav-calendar","nav-shortcuts","nav-dashboard","nav-talk","nav-explore"]);
+  assert.deepEqual(layout.links.filter(link=>link.active==="page").map(link=>link.id),["nav-"+id]);
+  for(const link of layout.links){
+    assert.ok(link.width>=44 && link.height>=44,"Primary tab lost its touch target");
+    assert.ok(Math.abs(link.y-layout.links[0].y)<=1,"Primary tabs wrapped onto another row");
+    assert.ok(link.x>=0 && link.x+link.width<=layout.width+1 && link.bottom<=layout.height-33,"Primary nav encroaches on the simulated safe area");
+  }
+  assert.ok(Math.abs(layout.links[2].x+layout.links[2].width/2-layout.width/2)<=2,"Home tab moved off center");
+  assert.ok(layout.mainReserved>=layout.navHeight-1,"Main content can extend under the primary tabs");
+  if(layout.headerTop!==null) assert.ok(layout.headerTop>=46,"Page header overlaps the simulated top safe area");
+}
+const calendarView=(p,view)=>p.getByTestId("calendar-view-"+view);
+async function calendarScreenshot(p, name){
+  const dir=process.env.DWAI_CALENDAR_SCREEN_DIR;
+  if(!dir || process.env.DWAI_PRIVATE_FIXTURE) return;
+  await mkdir(dir,{recursive:true});
+  await p.screenshot({path:join(dir,name+".png"),animations:"disabled",caret:"hide"});
+}
+async function openGuestCalendarLogin(){
+  const guestContext=await context();
+  await guestContext.addInitScript(()=>{
+    localStorage.setItem("dw_terms_accepted","true");
+    sessionStorage.setItem("dw:splash_seen","1");
+  });
+  const guestPage=await pageFor(guestContext);
+  await guestPage.goto(origin.origin+"/calendar");
+  await calendarRoute(guestPage,"agenda");
+  await closeNews(guestPage);
+  assert.equal(await guestPage.evaluate(async()=>(await fetch("/api/auth/me")).status),401);
+  assert.equal(await guestPage.evaluate(()=>localStorage.getItem("dw_onboarding_completed")),null);
+  assert.equal(await guestPage.getByRole("button",{name:"Add event",exact:true}).count(),0);
+  const signIn=guestPage.getByRole("link",{name:"Sign in to Calendar",exact:true});
+  await signIn.tap();
+  await guestPage.waitForURL(url=>url.pathname==="/login");
+  const target=new URL(new URL(guestPage.url()).searchParams.get("returnTo"),origin.origin);
+  assert.equal(target.origin,origin.origin);
+  assert.equal(target.pathname,"/calendar");
+  assert.equal(target.searchParams.get("view") ?? "agenda","agenda");
+  return {guestContext,guestPage};
+}
+async function loginFromGuest(p,email){
+  await p.getByTestId("input-login-email").fill(email);
+  await p.getByTestId("input-login-password").fill(password);
+  await p.getByTestId("button-login").tap();
+}
+async function withoutChatSend(p, action){
+  let sent=0;
+  const watch=request=>{
+    if(request.method()==="POST" && new URL(request.url()).pathname==="/api/chat/smart") sent++;
+  };
+  p.on("request",watch);
+  try {
+    await action();
+    assert.equal(sent,0,"Preparing chat context sent a message without consent");
+  } finally {
+    p.off("request",watch);
+  }
+}
+async function finishCalendarSetup(p){
+  await p.waitForURL(url=>url.pathname==="/voice-onboarding");
+  const current=new URL(p.url());
+  const target=new URL(current.searchParams.get("returnTo"),origin.origin);
+  assert.equal(target.origin,origin.origin);
+  assert.equal(target.pathname,"/calendar");
+  assert.equal(target.searchParams.get("view") ?? "agenda","agenda");
+  await p.getByTestId("value-preview-skip").or(p.getByTestId("button-skip-onboarding")).first().tap();
+  await calendarRoute(p,"agenda");
+}
 const email="uat-"+randomUUID()+"@example.test";
 try{
  phase="1 new user registration, onboarding, journey";
@@ -103,12 +217,35 @@ try{
    });
  }
  const p=await pageFor(phone);
- await login(p,email);await visible(p.getByRole("navigation",{name:"Life headquarters shortcuts"}));await noOverflow(p);
+ await login(p,email);await showHeadquartersShortcuts(p);await noOverflow(p);
  const id=(await api(p,"/api/auth/me")).user.id;
  assert.equal((await api(p,"/api/life-os")).profile,null);
  assert.equal((await api(p,"/api/life-os/together")).session,null);
  assert.equal((await api(p,"/api/knowledge")).sources.length,0);
  assert.equal((await api(p,"/api/accountability/check-in-status")).missedYesterday,false);
+ phase="1a touch Calendar workspace, signed-in empty agenda and one Back";
+ await calendarTab(p).tap();
+ await calendarRoute(p,"agenda");
+ await visible(p.getByText("No events scheduled",{exact:true}));
+ await visible(p.getByRole("button",{name:"Add an event",exact:true}));
+ assert.equal(await calendarTab(p).getAttribute("aria-current"),"page");
+ assert.deepEqual(await api(p,"/api/calendar"),[],"The registered account unexpectedly has calendar records");
+ for(const [view,label] of [["day","Day"],["week","Week"],["month","Month"],["events","Events"],["agenda","Agenda"]]){
+   await calendarView(p,view).and(p.getByRole("tab",{name:label,exact:true})).tap();
+   await calendarRoute(p,view);
+   assert.equal(await calendarView(p,view).getAttribute("aria-selected"),"true");
+   assert.equal(await calendarTab(p).getAttribute("aria-current"),"page");
+ }
+ await calendarView(p,"agenda").press("ArrowRight");
+ await calendarRoute(p,"day");
+ assert.equal(await calendarView(p,"day").evaluate(tab=>tab===document.activeElement),true);
+ await calendarView(p,"day").press("Home");
+ await calendarRoute(p,"agenda");
+ await p.goBack();
+ await p.waitForURL(url=>url.pathname==="/command-center");
+ await showHeadquartersShortcuts(p);
+ await closeNews(p);
+ console.log("PASS 1a: touch Agenda, owner-empty create action, five Calendar views, keyboard tabs and one Back returning Home");
  const entry=p.getByTestId("transformation-entry-today");
  await entry.getByRole("button",{name:"Start with DW",exact:true}).click();
  await visible(p.getByTestId("input-talk-message"));
@@ -181,7 +318,7 @@ try{
  await d.getByTestId("button-login").click();
  await d.waitForURL(/voice-onboarding|command-center|my-plan/);
  if(d.url().includes("voice-onboarding"))await d.getByTestId("value-preview-skip").or(d.getByTestId("button-skip-onboarding")).first().click();
- await visible(d.getByRole("navigation",{name:"Life headquarters shortcuts"}));await closeNews(d);await noOverflow(d);
+ await showHeadquartersShortcuts(d);await noOverflow(d);
  assert.equal((await api(d,"/api/auth/me")).user.id,id);
  await d.getByRole("navigation",{name:"Life headquarters shortcuts"}).getByRole("button",{name:/Do it with DW/i}).click();
  const desktopDialog=d.getByRole("dialog",{name:/Do it with DW/i});
@@ -190,7 +327,7 @@ try{
  await desktopDialog.waitFor({state:"hidden"});
  // At least six idle simulated minutes must not return to the splash/login.
  await d.clock.install();await d.clock.fastForward(6*60*1000);
- await visible(d.getByRole("navigation",{name:"Life headquarters shortcuts"}));
+ await showHeadquartersShortcuts(d);
  await desktop.close();
  console.log("PASS 3: real guided-session controls, persisted step, second-browser login and desktop resume, idle continuity");
  phase="4 transitions and recovery preferences";
@@ -219,16 +356,54 @@ try{
  phase="4b reschedule, resume and record one calendar outcome";
  const calendarTitle="Synthetic guided calendar activity";
  await p.goto(origin.origin+"/calendar");
- await p.getByRole("button",{name:"Add event",exact:true}).click();
+ await calendarRoute(p,"agenda");
+ await p.getByRole("button",{name:"Add event",exact:true}).tap();
  const composer=p.getByRole("dialog",{name:"Add event"});
  await composer.getByLabel("Title",{exact:true}).fill(calendarTitle);
  await composer.getByLabel("Activity type").selectOption("workout");
  await composer.getByLabel("Notes and steps for DW").fill("Supported mini squat · 1 × 6\nhttps://www.youtube.com/watch?v=Ubh9yjgBR8s");
  await composer.getByRole("button",{name:"Save event",exact:true}).click();
  await composer.waitFor({state:"hidden"});
- const event=(await api(p,"/api/calendar")).find(record=>record.title===calendarTitle);
+ const created=(await api(p,"/api/calendar")).filter(record=>record.title===calendarTitle);
+ assert.equal(created.length,1,"Calendar Plus must save one record");
+ const [event]=created;
  assert.ok(event?.id,"Calendar Plus must persist an owned record");
- await p.getByTestId("event-card-"+event.id).getByRole("button",{name:"Do this with DW"}).click();
+ assert.equal(event.eventType,"workout");
+ const eventCard=p.getByTestId("event-card-"+event.id);
+ const openEvent=()=>eventCard.getByRole("button",{name:"Open event: "+calendarTitle,exact:true}).tap();
+ await calendarRoute(p,"event",event.id);
+ await visible(eventCard.getByRole("heading",{name:calendarTitle,exact:true}));
+ await p.getByRole("button",{name:"Back to calendar",exact:true}).tap();
+ await calendarRoute(p,"agenda");
+ await visible(eventCard);
+ await calendarScreenshot(p,"DWAI_Calendar_Agenda");
+ for(const view of ["day","week","month","events"]){
+   await calendarView(p,view).tap();
+   await calendarRoute(p,view);
+   await visible(eventCard);
+   await calendarScreenshot(p,"DWAI_Calendar_"+view[0].toUpperCase()+view.slice(1));
+ }
+ await openEvent();
+ await calendarRoute(p,"event",event.id);
+ await p.getByRole("button",{name:"Back to calendar",exact:true}).tap();
+ await calendarRoute(p,"events");
+ await calendarView(p,"agenda").tap();
+ await calendarRoute(p,"agenda");
+ await openEvent();
+ await calendarRoute(p,"event",event.id);
+ await calendarScreenshot(p,"DWAI_Calendar_Event");
+ await withoutChatSend(p,async()=>{
+   await eventCard.getByRole("link",{name:"Talk to DW about this event",exact:true}).tap();
+   await p.waitForURL(url=>url.pathname==="/talk" && url.searchParams.get("calendarEvent")===event.id);
+   assert.equal(new URL(p.url()).searchParams.size,1,"Calendar content appeared in the chat URL");
+   await visible(p.getByTestId("dw-calendar-context").getByRole("heading",{name:calendarTitle,exact:true}));
+   await p.waitForFunction(title=>document.querySelector('[data-testid="input-talk-message"]')?.value.includes(title),calendarTitle);
+   await p.goBack();
+   await calendarRoute(p,"event",event.id);
+   await visible(eventCard.getByRole("heading",{name:calendarTitle,exact:true}));
+ });
+ console.log("PASS 4b event context: the exact Calendar title prepared a DW draft without sending, and Back opened the same event");
+ await eventCard.getByRole("button",{name:"Do this with DW"}).tap();
  await dialog.getByRole("button",{name:"Prepare requested activity"}).click();
  await dialog.getByRole("button",{name:"Replace saved session and start"}).click();
  await dialog.getByRole("button",{name:"Done with this step"}).click();
@@ -236,16 +411,20 @@ try{
  await dialog.getByRole("button",{name:"Continue later",exact:true}).click();
  await dialog.waitFor({state:"hidden"});
  const savedIndex=(await api(p,"/api/life-os/together")).session.index;
- await p.goto(origin.origin+"/daily-schedule?selected="+encodeURIComponent(event.id));
- const details=p.getByRole("dialog",{name:"Event Details"});
- await details.getByRole("button",{name:"Edit event",exact:true}).click();
+ await calendarRoute(p,"event",event.id);
+ await p.getByRole("button",{name:"Edit event",exact:true}).tap();
  const edit=p.getByRole("dialog",{name:"Edit event"});
  await edit.getByLabel("Start time",{exact:true}).fill("10:30");
  await edit.getByLabel("End time",{exact:true}).fill("11:30");
  await edit.getByRole("button",{name:"Save event",exact:true}).click();
  await edit.waitFor({state:"hidden"});
- assert.equal((await api(p,"/api/calendar")).filter(record=>record.id===event.id).length,1);
- assert.notEqual((await api(p,"/api/calendar")).find(record=>record.id===event.id).startTime,event.startTime);
+ const persisted=(await api(p,"/api/calendar")).filter(record=>record.title===calendarTitle);
+ assert.equal(persisted.length,1);
+ assert.equal(persisted[0].id,event.id);
+ assert.notEqual(persisted[0].startTime,event.startTime);
+ await p.reload();
+ await calendarRoute(p,"event",event.id);
+ await visible(eventCard.getByRole("heading",{name:calendarTitle,exact:true}));
  await p.goto(origin.origin+"/");
  await p.waitForURL(/command-center/);
  await p.getByRole("button",{name:"Resume with DW",exact:true}).click();
@@ -271,7 +450,7 @@ try{
  const report=p.getByTestId("guided-calendar-week").getByRole("listitem").filter({hasText:calendarTitle});
  await visible(report.getByText(/Reported complete/));
  assert.equal(await report.count(),1);
- console.log("PASS 4b: Month Plus persisted an exact event, Day edit kept identity, cold Home resumed the saved step, one result in Review");
+ console.log("PASS 4b: Calendar Plus persisted one workout, one details Back restored Agenda, editing kept its identity and cold Home resumed the exact saved step into one Review result");
  phase="4c explicit device-calendar import";
  const oldTitle="Synthetic unclaimed device event";
  await p.evaluate(({title,start,end})=>{
@@ -279,7 +458,13 @@ try{
    guest.calendarEvents=[{id:"fixture-calendar-guest",title,description:"Fictional device event",startTime:Date.parse(start),endTime:Date.parse(end),isAllDay:false,recurring:false,reminders:[],tags:[],relatedFoundationIds:[]}];
    localStorage.setItem("dw_guest_data",JSON.stringify(guest));
  },{title:oldTitle,start,end});
- await p.goto(origin.origin+"/calendar/manage");
+ await p.goto(origin.origin+"/calendar");
+ await calendarRoute(p,"agenda");
+ await calendarView(p,"month").tap();
+ await calendarRoute(p,"month");
+ await p.getByRole("button",{name:"Calendar options",exact:true}).tap();
+ await p.getByRole("menuitem",{name:"Calendar tools and imports",exact:true}).tap();
+ await p.waitForURL(url=>url.pathname==="/calendar/manage");
  await visible(p.getByRole("button",{name:"Review device event import"}));
  assert.equal(await p.getByText(oldTitle,{exact:true}).count(),0,"Unclaimed device event must stay out of the signed-in calendar");
  await p.getByRole("button",{name:"Review device event import"}).click();
@@ -303,8 +488,94 @@ try{
  await csv.getByRole("button",{name:"Import 1 Events"}).click();
  await csv.waitFor({state:"hidden"});
  assert.equal((await api(p,"/api/calendar")).find(record=>record.title===csvTitle)?.eventType,"workout");
- console.log("PASS 4d: invalid CSV did not invent a date, and a valid preview saved the real typed event");
+ await p.getByRole("button",{name:"Back to calendar",exact:true}).tap();
+ await calendarRoute(p,"month");
+ console.log("PASS 4d: invalid CSV did not invent a date, valid preview saved the real typed event, and one Back returned tools to Month");
 
+ phase="4e cross-app touch navigation, context and safe areas";
+ const device=await phone.newCDPSession(p);
+ await device.send("Emulation.setSafeAreaInsetsOverride",{insets:{top:47,bottom:34,left:0,right:0}});
+ try {
+   await mobilePrimaryLayout(p,"calendar");
+   await mobilePrimaryTab(p,"shortcuts","/my-life",p.getByRole("heading",{name:"Master Life Plan",exact:true}));
+   await p.getByTestId("master-plan-view-review").tap();
+   await p.waitForURL(url=>url.pathname==="/my-life" && url.searchParams.get("view")==="review");
+   await visible(report.getByText(/Reported complete/));
+   const composerField=p.getByTestId("input-talk-message");
+   await mobilePrimaryTab(p,"talk","/talk",composerField);
+   await withoutChatSend(p,async()=>{
+     await p.getByRole("button",{name:"Choose support",exact:true}).tap();
+     const support=p.getByRole("dialog",{name:"How would you like DW to help?",exact:true});
+     for(const name of ["Do it for me","Do it with me","Teach me how to do it","Help me figure it out","Remind me to do it","Hold me accountable","Listen to me","Keep me company","Give me space"]){
+       await visible(support.getByRole("button",{name,exact:true}));
+     }
+     await support.getByRole("button",{name:"Listen to me",exact:true}).tap();
+     await support.waitFor({state:"hidden"});
+     assert.ok((await composerField.inputValue()).startsWith("Listen to me"));
+   });
+   const draft="Fictional unsent continuity test";
+   await composerField.fill(draft);
+   const bodyScanEntry=p.getByTestId("button-chat-body-scan");
+   if(!await bodyScanEntry.isVisible()) await p.getByTestId("dw-conversation-tools").locator("summary").tap();
+   await bodyScanEntry.tap();
+   const bodyScan=p.getByRole("dialog",{name:"Body Scan",exact:true});
+   await visible(bodyScan);
+   await bodyScan.getByRole("button",{name:"Not right now",exact:true}).tap();
+   await bodyScan.waitFor({state:"hidden"});
+   assert.equal(await composerField.inputValue(),draft,"The chat draft did not survive returning from Body Scan");
+   await p.setViewportSize({width:390,height:510});
+   await p.emulateMedia({reducedMotion:"reduce"});
+   await bodyScanEntry.tap();
+   await visible(bodyScan);
+   const modal=await bodyScan.boundingBox();
+   assert.ok(modal && modal.x>=0 && modal.x+modal.width<=391 && modal.y>=46 && modal.y+modal.height<=477,
+     "Reduced-motion dialog is clipped in the short viewport");
+   assert.equal(await bodyScan.evaluate(element=>getComputedStyle(element).animationName),"none");
+   console.log(`PASS short viewport dialog: x=${Math.round(modal.x)}, y=${Math.round(modal.y)}, ${Math.round(modal.width)}×${Math.round(modal.height)}, bottom=${Math.round(modal.y+modal.height)}, no animation`);
+   await bodyScan.getByRole("button",{name:"Not right now",exact:true}).tap();
+   await bodyScan.waitFor({state:"hidden"});
+   await p.emulateMedia({reducedMotion:"no-preference"});
+   await composerField.focus();
+   await mobilePrimaryLayout(p,"talk");
+   const submit=await p.getByTestId("button-send-talk").boundingBox();
+   const nav=await p.getByRole("navigation",{name:"Main navigation"}).boundingBox();
+   assert.ok(submit && nav && submit.y>=47 && submit.y+submit.height<=nav.y+1,"The chat Send button is obscured in the short viewport");
+   await p.setViewportSize({width:390,height:844});
+   const discover=p.getByRole("searchbox",{name:"Search discoveries",exact:true});
+   await mobilePrimaryTab(p,"explore","/feed",discover);
+   await p.goBack();
+   await p.waitForURL(url=>url.pathname==="/talk");
+   await visible(composerField);
+   assert.equal(await composerField.inputValue(),draft,"The owner draft did not survive switching tabs");
+   await mobilePrimaryLayout(p,"talk");
+   await p.goBack();
+   await p.waitForURL(url=>url.pathname==="/my-life" && url.searchParams.get("view")==="review");
+   await visible(report.getByText(/Reported complete/));
+   await mobilePrimaryLayout(p,"shortcuts");
+   await mobilePrimaryTab(p,"explore","/feed",discover);
+   const videos=p.getByRole("group",{name:"Content types",exact:true}).getByRole("link",{name:"Videos",exact:true});
+   await videos.tap();
+   await discover.fill("Fictional search context");
+   const filteredExplore=url=>url.pathname==="/feed" && url.searchParams.get("filter")==="video" && url.searchParams.get("q")==="Fictional search context";
+   await p.waitForURL(filteredExplore);
+   await p.reload();
+   await visible(discover);
+   assert.equal(await discover.inputValue(),"Fictional search context");
+   assert.equal(await videos.getAttribute("aria-current"),"true");
+   const homeReady=p.getByTestId("home-shortcuts-disclosure").or(p.getByRole("navigation",{name:"Life headquarters shortcuts"})).first();
+   await mobilePrimaryTab(p,"dashboard","/command-center",homeReady);
+   await p.goBack();
+   await p.waitForURL(filteredExplore);
+   await visible(discover);
+   assert.equal(await discover.inputValue(),"Fictional search context");
+   await mobilePrimaryLayout(p,"explore");
+ } finally {
+   await p.setViewportSize({width:390,height:844});
+   await p.emulateMedia({reducedMotion:"no-preference"});
+   await device.send("Emulation.setSafeAreaInsetsOverride",{insets:{}});
+   await device.detach();
+ }
+ console.log("PASS 4e: five primary tabs, exact Back to Review and filtered Explore, retained private chat draft, safe areas and visible Send in a short Chromium viewport");
 
  await hq(p);
  await shortcut(p,"System health","health");
@@ -343,7 +614,14 @@ try{
  phase="6 natural support, preferences and quiet";
  await p.getByTestId("value-preview-skip").or(p.getByTestId("button-skip-onboarding")).first().click();
  await hq(p);
+ await withoutChatSend(p,async()=>{
+   await p.goto(origin.origin+"/talk?calendarEvent="+encodeURIComponent(event.id));
+   await visible(p.getByText("This Calendar activity is unavailable. You can still talk to DW.",{exact:true}));
+   assert.equal(await p.getByTestId("dw-calendar-context").count(),0);
+   assert.equal(await p.getByTestId("input-talk-message").inputValue(),"","Another owner's Calendar activity changed the chat draft");
+ });
  await p.goto(origin.origin+"/talk");await visible(p.getByTestId("input-talk-message"));
+ assert.equal(await p.getByTestId("input-talk-message").inputValue(),"","New owner inherited a prior owner’s unsent chat draft");
  const reply=p.waitForResponse(r=>r.url().endsWith("/api/chat/smart")&&r.request().method()==="POST");
  await p.getByTestId("input-talk-message").fill("I just want to vent, no advice");
  await p.getByTestId("button-send-talk").click();
@@ -358,7 +636,81 @@ try{
  await noOverflow(p);
  assert.equal(errors.length,0,"Uncaught page errors during acceptance");
  console.log("PASS 6: natural chat intent, private preference readback, UI quiet mode, mobile layout");
- phase="7 offline startup and reconnection";
+ phase="7a prior local onboarding skip, new browser returns to the same Calendar";
+ const {guestContext,guestPage}=await openGuestCalendarLogin();
+ await loginFromGuest(guestPage,email);
+ await finishCalendarSetup(guestPage);
+ assert.equal((await api(guestPage,"/api/auth/me")).user.id,id);
+ await visible(guestPage.getByTestId("event-card-"+event.id));
+ assert.ok(!(await api(guestPage,"/api/auth/me")).user.onboardingCompleted);
+ // Make this same fictional owner an established-account fixture. With no
+ // messages, the authenticated endpoint marks onboarding complete locally.
+ await api(guestPage,"/api/onboarding/voice-complete","POST",{messages:[],onboardingVersion:"v2"});
+ assert.equal((await api(guestPage,"/api/auth/me")).user.onboardingCompleted,true);
+ await guestContext.close();
+ phase="7b established owner signs in directly to the same Calendar";
+ const {guestContext:ownerContext,guestPage:ownerPage}=await openGuestCalendarLogin();
+ await loginFromGuest(ownerPage,email);
+ await calendarRoute(ownerPage,"agenda");
+ assert.equal((await api(ownerPage,"/api/auth/me")).user.id,id);
+ await visible(ownerPage.getByTestId("event-card-"+event.id));
+ await ownerContext.close();
+ phase="7c fresh Calendar signup returns to a separate empty workspace";
+ const {guestContext:signupContext,guestPage:signupPage}=await openGuestCalendarLogin();
+ await signupPage.getByTestId("tab-register").tap();
+ await signupPage.getByTestId("input-register-email").fill("uat-calendar-"+randomUUID()+"@example.test");
+ await signupPage.getByTestId("input-register-password").fill(password);
+ await signupPage.getByTestId("input-register-confirm").fill(password);
+ await signupPage.getByTestId("checkbox-terms").tap();
+ await signupPage.getByTestId("button-register").tap();
+ await finishCalendarSetup(signupPage);
+ await visible(signupPage.getByText("No events scheduled",{exact:true}));
+ assert.notEqual((await api(signupPage,"/api/auth/me")).user.id,id);
+ assert.deepEqual(await api(signupPage,"/api/calendar"),[]);
+ await signupContext.close();
+ console.log("PASS 7: device-only setup and fresh signup returned through onboarding to the intended Calendar; an established owner returned directly");
+ phase="8 fresh guest to Explore, Calendar sign-in gate and Saved return";
+ const crossGuest=await context();
+ await crossGuest.addInitScript(()=>{
+   localStorage.setItem("dw_terms_accepted","true");
+   sessionStorage.setItem("dw:splash_seen","1");
+ });
+ const g=await pageFor(crossGuest);
+ await g.goto(origin.origin+"/");
+ await g.waitForURL(url=>url.pathname==="/voice-onboarding");
+ await g.getByTestId("value-preview-skip").or(g.getByTestId("button-skip-onboarding")).first().tap();
+ await g.waitForURL(url=>url.pathname==="/talk");
+ await visible(g.getByTestId("nav-explore").or(g.getByRole("button",{name:"Got it",exact:true})).first());
+ await closeNews(g);
+ await g.getByTestId("nav-explore").tap();
+ await g.waitForURL(url=>url.pathname==="/feed");
+ const exploreViews=g.getByRole("navigation",{name:"Explore views",exact:true});
+ await exploreViews.getByRole("link",{name:"Saved",exact:true}).tap();
+ const savedExplore=url=>url.pathname==="/feed" && url.searchParams.get("tab")==="saved";
+ await g.waitForURL(savedExplore);
+ const saved=g.getByRole("region",{name:"Saved discoveries",exact:true});
+ const saveGate=saved.getByRole("link",{name:"Sign in",exact:true});
+ await visible(saveGate);
+ await calendarTab(g).tap();
+ await calendarRoute(g,"agenda");
+ await visible(g.getByRole("link",{name:"Sign in to Calendar",exact:true}));
+ await g.goBack();
+ await g.waitForURL(savedExplore);
+ await saveGate.tap();
+ await g.waitForURL(url=>url.pathname==="/login");
+ await loginFromGuest(g,email);
+ await g.waitForURL(savedExplore);
+ await visible(saved.getByText("Save something in Explore and it will appear here.", {exact:true}));
+ assert.equal((await api(g,"/api/auth/me")).user.id,id);
+ await saved.getByRole("link",{name:"Open your Life OS Library"}).tap();
+ await g.waitForURL(url=>url.pathname==="/my-life" && url.searchParams.get("view")==="library");
+ await visible(g.getByRole("heading",{name:"Master Life Plan",exact:true}));
+ await g.goBack();
+ await g.waitForURL(savedExplore);
+ await visible(saved);
+ await crossGuest.close();
+ console.log("PASS 8: real guest setup, Explore/Saved and Calendar gates, exact established sign-in return, one Back from My Life Library");
+ phase="9 offline startup and reconnection";
  const offlineContext=await context(390,844,"allow");
  const offlinePage=await pageFor(offlineContext);
  await offlineContext.addInitScript(()=>{
@@ -375,7 +727,7 @@ try{
  await offlinePage.waitForURL(/voice-onboarding|onboarding/);
  await offlineContext.close();
  assert.equal(errors.length,0,"Uncaught page errors during acceptance");
- console.log("PASS 7: cached public shell opened on an offline deep link, identity stayed unconfirmed, reconnect recovered the authorized route flow");
+ console.log("PASS 9: cached public shell opened on an offline deep link, identity stayed unconfirmed, reconnect recovered the authorized route flow");
  console.log("BROWSER ACCEPTANCE PASSED — simulated user actions, local Chromium only; no real device, live connector or paid generation implied.");
 }catch(e){
  // Selector names in fixture-related failures could disclose private content.

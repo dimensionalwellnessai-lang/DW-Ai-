@@ -1,10 +1,11 @@
+import { calendarEventHref } from "@/lib/calendar-view";
 import {useTransitionProjection} from "@/hooks/use-life-projections";
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link,useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest, parseApiError } from "@/lib/queryClient";
-import { calendarDate, calendarDayHref } from "@/lib/calendar-activity";
+import { calendarDate } from "@/lib/calendar-activity";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -101,7 +102,7 @@ export function AdaptiveTransitionCard() {
       <CardContent className="space-y-3 pt-4">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-semibold text-sm">Now &amp; next</h2>
-          <Link className="text-xs underline text-primary" href="/my-plan?view=agenda">View schedule</Link>
+          <Link className="text-xs underline text-primary" href="/calendar?view=agenda">View schedule</Link>
         </div>
         {(["now","next","recent"] as const).map(kind=> {
           const item = view[kind];
@@ -111,7 +112,7 @@ export function AdaptiveTransitionCard() {
           </button> : null;
         })}
         {focus && eventDate && (
-          <Link className="inline-flex min-h-10 items-center text-sm text-primary underline" href={calendarDayHref(eventDate, focus.sourceId)}>
+          <Link className="inline-flex min-h-10 items-center text-sm text-primary underline" href={calendarEventHref(focus.sourceId, eventDate, "day")}>
             Open calendar event
           </Link>
         )}

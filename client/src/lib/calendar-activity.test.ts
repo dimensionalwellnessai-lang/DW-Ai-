@@ -1,3 +1,4 @@
+import { calendarEventHref, calendarViewHref, readCalendarView } from "./calendar-view";
 import { describe, expect, it } from "vitest";
 import { calendarActivityHref, calendarDate, calendarDayHref } from "./calendar-activity";
 
@@ -46,5 +47,20 @@ describe("calendar activity navigation", () => {
     expect(calendarDate("2026-12-28 09:00:00")?.getHours()).toBe(9);
     expect(calendarDate("2026-02-30")).toBeNull();
     expect(calendarDate("09:15")).toBeNull();
+  });
+});
+
+describe("Calendar workspace links", () => {
+  const day = new Date(2026, 11, 30, 13);
+  it("opens Agenda on an undated Calendar entry and safely handles invalid queries", () => {
+    expect(readCalendarView("", day)).toMatchObject({ view: "agenda", date: day, showingEvent: false });
+    expect(readCalendarView("view=nope&date=2026-02-30", day)).toMatchObject({ view: "agenda", date: day });
+  });
+
+  it("round trips the event identity and the Calendar view it came from", () => {
+    const href = calendarEventHref("activity&1", day, "week");
+    const state = readCalendarView(href.split("?")[1]);
+    expect(state).toMatchObject({ eventId: "activity&1", showingEvent: true, view: "events", returnView: "week" });
+    expect(calendarViewHref(state.returnView, state.date)).toBe("/calendar?view=week&date=2026-12-30");
   });
 });

@@ -1932,9 +1932,10 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteCalendarEventForUser(id: string, userId: string): Promise<boolean> {
-    await db.delete(calendarEvents)
-      .where(and(eq(calendarEvents.id, id), eq(calendarEvents.userId, userId)));
-    return true;
+    const deleted = await db.delete(calendarEvents)
+      .where(and(eq(calendarEvents.id, id), eq(calendarEvents.userId, userId)))
+      .returning({ id: calendarEvents.id });
+    return deleted.length > 0;
   }
 
   async clearLifeSystemImportData(userId: string): Promise<{ calendarEvents: number; mealPlans: number; workoutPlans: number }> {

@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { calendarViewHref } from "@/lib/calendar-view";
 import { useState, useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -82,6 +84,7 @@ function dateKeyOf(isoOrTime: string): string {
 
 export default function WeekSchedulePage() {
   usePageMeta("Calendar", "View your full weekly schedule.");
+  const { user } = useAuth();
   const [, setLocation] = useLocation();
   const [weekStart, setWeekStart] = useState(() =>
     startOfWeek(new Date(), { weekStartsOn: 0 })
@@ -89,6 +92,7 @@ export default function WeekSchedulePage() {
 
   const { data: events = [], isLoading } = useQuery<CalendarEvent[]>({
     queryKey: ["/api/calendar"],
+    enabled: Boolean(user),
   });
 
   /** The 7 days of the current week */
@@ -137,6 +141,9 @@ export default function WeekSchedulePage() {
     <div className="flex flex-col h-full bg-background">
       <PageHeader
         title="Calendar"
+        backPath={calendarViewHref("week", weekStart)}
+        replaceBack
+        backLabel="Back to calendar"
         rightContent={
           <Button size="sm" variant="outline" onClick={goToday} data-testid="button-go-today">
             Today

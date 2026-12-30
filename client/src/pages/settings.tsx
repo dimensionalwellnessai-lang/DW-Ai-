@@ -35,6 +35,7 @@ import { WearableManager } from "@/components/wearable-manager";
 import { VoiceSettings } from "@/components/voice-settings";
 import { usePushNotifications } from "@/hooks/use-push-notifications";
 import { PageHeader } from "@/components/page-header";
+import { WhatsNewModal } from "@/components/whats-new-modal";
 import { ProfileSetupModal } from "@/components/profile-setup-modal";
 import { MobilityCapabilitiesModal } from "@/components/mobility-capabilities-modal";
 import { AnalyticsDebugPanel } from "@/components/analytics-debug-panel";
@@ -765,6 +766,7 @@ export function SettingsPage() {
                 <ChevronRight className="h-4 w-4 text-muted-foreground" />
               </div>
             </Link>
+            <WhatsNewModal />
           </CardContent>
         </Card>
 

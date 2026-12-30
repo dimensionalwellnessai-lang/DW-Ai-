@@ -11,6 +11,7 @@ import { getMenuFeatures, getMoreMenuFeatures } from "@/lib/feature-visibility";
 import { APP_VERSION } from "@/lib/routes";
 import { useTutorial } from "@/contexts/tutorial-context";
 import { useAuth } from "@/hooks/use-auth";
+import { HomeSearch } from "@/features/home/components/HomeSearch";
 import { 
   Sun, Sparkles, Heart, Dumbbell, Utensils, Wallet,
   Settings, Compass, Target, Calendar, LayoutGrid, ChevronDown,
@@ -44,10 +45,18 @@ interface PageHeaderProps {
   icon?: React.ReactNode;
   showBack?: boolean;
   backPath?: string;
+  backLabel?: string;
+  replaceBack?: boolean;
+  /** Use flow when the screen shell owns its safe-area and scroll layout. */
+  placement?: "fixed" | "flow";
+  showSearch?: boolean;
   rightContent?: React.ReactNode;
 }
 
-export function PageHeader({ title, subtitle, description, icon, showBack = true, backPath, rightContent }: PageHeaderProps) {
+export function PageHeader({
+  title, subtitle, description, icon, showBack = true, backPath, backLabel = "Go back",
+  replaceBack = false, placement = "fixed", rightContent, showSearch = !rightContent,
+}: PageHeaderProps) {
   const [, setLocation] = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const { menuOpen: navMenuOpen, toggleMenu, closeMenu } = useNavigationStore();
@@ -93,11 +102,11 @@ export function PageHeader({ title, subtitle, description, icon, showBack = true
 
   const handleBack = () => {
     if (backPath) {
-      setLocation(backPath);
+      setLocation(backPath, { replace: replaceBack });
     } else if (window.history.length > 1) {
       window.history.back();
     } else {
-      setLocation("/");
+      setLocation("/command-center", { replace: true });
     }
   };
 
@@ -119,43 +128,47 @@ export function PageHeader({ title, subtitle, description, icon, showBack = true
 
   return (
     <>
-      {/* Header - fixed to top of viewport, always visible while scrolling */}
-      <header className="page-header-fixed flex items-center gap-2 px-3 py-3">
-        <div className="flex items-center gap-1">
+      <header
+        className={`dw-page-header flex items-center gap-1 py-1 ${placement === "flow" ? "shrink-0" : "page-header-fixed"}`}
+        data-testid="page-header"
+      >
+        <div className="flex items-center">
           {showBack && (
             <Button 
               variant="ghost" 
-              size="icon" 
+              size="icon"
+              className="size-11"
               onClick={handleBack}
               data-testid="button-back"
-              aria-label="Go back"
+              aria-label={backLabel}
             >
-              <ArrowLeft className="h-6 w-6 text-foreground" aria-hidden="true" />
+              <ArrowLeft className="size-5 text-foreground" aria-hidden="true" />
             </Button>
           )}
           <Button 
             variant="ghost" 
-            size="icon" 
+            size="icon"
+            className="size-11"
             onClick={handleMenuToggle}
             data-testid="button-menu"
             aria-label={effectiveMenuOpen ? "Close menu" : "Open menu"}
             aria-expanded={effectiveMenuOpen}
           >
-            <Menu className="h-6 w-6 text-foreground" aria-hidden="true" />
+            <Menu className="size-5 text-foreground" aria-hidden="true" />
           </Button>
         </div>
         <div className="flex flex-1 min-w-0 items-center gap-2">
           {icon && <span aria-hidden="true" className="shrink-0">{icon}</span>}
           <div className="min-w-0">
-            <h1 className="font-display text-xl font-medium text-foreground truncate" data-testid="text-page-title">{title}</h1>
+            <h1 className="font-display truncate text-lg font-medium text-foreground" data-testid="text-page-title">{title}</h1>
             {(subtitle || description) && <p className="text-xs text-muted-foreground truncate" title={subtitle || description}>{subtitle || description}</p>}
           </div>
         </div>
+        {showSearch && <HomeSearch />}
         <NotificationBell />
         {rightContent}
       </header>
-      {/* Spacer pushes page content below the fixed header */}
-      <div className="page-header-spacer" aria-hidden="true" />
+      {placement === "fixed" && <div className="page-header-spacer" aria-hidden="true" />}
 
       {/* Use new navigation if feature flag is enabled */}
       {useNewNavigation ? (

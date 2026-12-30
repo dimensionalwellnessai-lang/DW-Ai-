@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Mic,
@@ -26,7 +26,7 @@ import { OnboardingValuePreview } from "@/components/onboarding-value-preview";
 import { isFeatureEnabled } from "@/config/featureFlags";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useAuth } from "@/hooks/use-auth";
-import { markOnboardingComplete, ownerStorageKey } from "@/lib/onboarding";
+import { getOnboardingReturnPath, markOnboardingComplete, ownerStorageKey } from "@/lib/onboarding";
 import { EVENTS, trackEvent } from "@/lib/analytics";
 import {
   ONBOARDING_INTENTS,
@@ -1061,7 +1061,13 @@ export default function VoiceOnboardingPage() {
   const { user } = useAuth();
   usePageMeta("Voice Onboarding", "Set up your voice-guided onboarding.");
   const [, setLocation] = useLocation();
+  const search = useSearch();
+  const returnAfterSetup = user ? getOnboardingReturnPath(search) : null;
   const { toast } = useToast();
+  const finishOnboarding = useCallback((fallback: string) => {
+    markOnboardingComplete(user?.id);
+    setLocation(returnAfterSetup ?? fallback, { replace: !!returnAfterSetup });
+  }, [returnAfterSetup, setLocation, user?.id]);
 
   // Re-entry modes for the ongoing Life Check-in system (read once on mount):
   //  - resume=1  : a skipper returns to finish setting up their Life Blueprint.
@@ -1466,8 +1472,7 @@ export default function VoiceOnboardingPage() {
     } catch {
       // Ignore storage errors to avoid blocking navigation
     }
-    markOnboardingComplete(user?.id);
-    setLocation("/");
+    finishOnboarding("/");
   };
 
   // ── Mark the conversational onboarding fully complete ──
@@ -1506,23 +1511,20 @@ export default function VoiceOnboardingPage() {
         setPhase("summary");
       } else {
         setIsReplying(false);
-        markOnboardingComplete(user?.id);
-        setLocation("/");
+        finishOnboarding("/");
       }
     } catch {
       // Non-fatal — navigate home even if save fails
-      markOnboardingComplete(user?.id);
       setIsReplying(false);
-      setLocation("/");
+      finishOnboarding("/");
     }
   }, [
     thread,
-    setLocation,
+    finishOnboarding,
     markConversationalComplete,
     currentOnboardingVersion,
     entryMode,
     prioritizationEnabled,
-    user?.id,
   ]);
 
   const persistFoundationSnapshot = useCallback(async () => {
@@ -1664,9 +1666,8 @@ export default function VoiceOnboardingPage() {
     queryClient.invalidateQueries({ queryKey: ["/api/schedule"] });
     queryClient.invalidateQueries({ queryKey: ["/api/routines"] });
     setIsSubmittingSuggestions(false);
-    markOnboardingComplete(user?.id);
-    setLocation("/command-center");
-  }, [persistFoundationSnapshot, persistPrioritization, suggestions, setLocation, user?.id]);
+    finishOnboarding("/command-center");
+  }, [persistFoundationSnapshot, persistPrioritization, suggestions, finishOnboarding]);
 
   // ── Update a single suggestion status ──
   const updateSuggestion = useCallback((id: string, patch: Partial<OnboardingSuggestion>) => {
@@ -1709,9 +1710,8 @@ export default function VoiceOnboardingPage() {
     queryClient.invalidateQueries({ queryKey: ["/api/schedule"] });
     queryClient.invalidateQueries({ queryKey: ["/api/routines"] });
     setIsSubmittingSuggestions(false);
-    markOnboardingComplete(user?.id);
-    setLocation("/command-center");
-  }, [persistFoundationSnapshot, persistPrioritization, suggestions, setLocation, user?.id]);
+    finishOnboarding("/command-center");
+  }, [persistFoundationSnapshot, persistPrioritization, suggestions, finishOnboarding]);
 
   // ─────────────────────────────────────────────────────────────────────────
   // Render: Summary phase — "What I'm hearing" + editable AI suggestions
@@ -1737,8 +1737,7 @@ export default function VoiceOnboardingPage() {
                 .then(() => persistPrioritization(false))
                 .then((saved) => {
                   if (saved === false) return;
-                  markOnboardingComplete(user?.id);
-                  setLocation("/command-center");
+                  finishOnboarding("/command-center");
                 });
             }}
             className="text-muted-foreground text-xs"

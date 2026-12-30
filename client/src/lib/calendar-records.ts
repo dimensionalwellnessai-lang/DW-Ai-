@@ -9,13 +9,16 @@ export async function createCalendarEvent(draft: CalendarDraft, requestId: strin
   const response = await apiRequest("POST", "/api/calendar", { ...draft, requestId, expectedOwner });
   const event: CalendarEvent = await response.json();
   if (!event?.id || (expectedOwner && event.userId !== expectedOwner)) throw new Error("Calendar receipt unavailable");
-  const auth = queryClient.getQueryData<{ user?: { id: string } } | null>(["/api/auth/me"]);
-  if (auth?.user?.id === event.userId) {
-    queryClient.setQueryData<CalendarEvent[]>(calendarQueryKey, current =>
-      [...(current ?? []).filter(other => other.id !== event.id), event]);
-  }
-  void queryClient.invalidateQueries({ queryKey: calendarQueryKey });
+  rememberCalendarEvent(event);
   return event;
+}
+
+export function rememberCalendarEvent(event: CalendarEvent) {
+  const auth = queryClient.getQueryData<{ user?: { id: string } } | null>(["/api/auth/me"]);
+  if (auth?.user?.id !== event.userId) return;
+  queryClient.setQueryData<CalendarEvent[]>(calendarQueryKey, current =>
+    [...(current ?? []).filter(other => other.id !== event.id), event]);
+  void queryClient.invalidateQueries({ queryKey: calendarQueryKey });
 }
 
 export function calendarDetails(meta: unknown) {

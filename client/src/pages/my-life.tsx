@@ -11,7 +11,9 @@
  * Route: /my-life
  */
 
+import type { ReactNode } from "react";
 import { Link, useLocation, useSearch } from "wouter";
+import { isRouteEnabled } from "@/routes/registry";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useOperatingCycle } from "@/hooks/use-life-projections";
@@ -72,10 +74,10 @@ const SECTIONS: SectionDef[] = [
   {
     id: "systems",
     label: "Systems",
-    description: "Repeatable structures that make follow-through easier.",
+    description: "Routines and repeatable practices.",
     icon: Repeat,
     iconColor: "text-blue-500",
-    href: "/systems",
+    href: "/my-plan?view=routines",
   },
   {
     id: "plans",
@@ -94,21 +96,6 @@ const SECTIONS: SectionDef[] = [
     href: "/projects",
   },
 ];
-
-// ─── Stat strip ───────────────────────────────────────────────────────────────
-
-function StatPill({ label, value }: { label: string; value?: number }) {
-  return (
-    <div className="flex flex-col items-center gap-0.5 min-w-[56px]">
-      <span className="text-lg font-semibold text-foreground leading-none">
-        {value ?? "—"}
-      </span>
-      <span className="text-[10px] text-muted-foreground uppercase tracking-wide leading-none">
-        {label}
-      </span>
-    </div>
-  );
-}
 
 // ─── Section card ─────────────────────────────────────────────────────────────
 
@@ -152,13 +139,16 @@ function SectionCard({ section }: { section: SectionDef }) {
 
 export default function MyLifePage() {
   usePageMeta("Master Life Plan", "Your core life system — focus points, paths, systems, plans, and projects.");
-  const params = new URLSearchParams(useSearch());
+  const search = useSearch();
+  const params = new URLSearchParams(search);
   const view = params.get("view") ?? "plan";
   const currentView = VIEWS.find(v => v.id === view)?.id ?? "plan";
   const selectedArea = ORBIT_MODULES.find(m => m.id === params.get("area"));
   const [, setLocation] = useLocation();
 
-  const { user } = useAuth();
+  const { user, hasKnownSession } = useAuth();
+  const signInHref = "/login?" + new URLSearchParams({ returnTo: "/my-life" + (search ? "?" + search : "") });
+  const reviewHref = isRouteEnabled("/weekly-review") ? "/weekly-review" : "/profile/progress";
   const cycle = useOperatingCycle(user?.id);
   const totals = cycle.isError ? undefined : cycle.data?.totals;
   const { data: onboardingData } = useQuery<{ profile: any | null }>({
@@ -191,13 +181,8 @@ export default function MyLifePage() {
             </Link>
           ))}
         </nav>
-        <div className="flex justify-end items-center gap-2">
-          <TogetherButton label="With DW" />
-          <Button size="sm" variant="ghost" onClick={() => setLocation("/talk")} aria-label="Ask DW anything">Ask DW</Button>
-        </div>
-
         {/* AI suggestions pending banner */}
-        {hasPendingSuggestions && (
+        {currentView === "plan" && hasPendingSuggestions && (
           <Card className="border-primary/25 bg-primary/5" data-testid="onboarding-suggestions-banner">
             <CardContent className="p-4 space-y-3">
               <div className="flex items-start gap-3">
@@ -227,7 +212,7 @@ export default function MyLifePage() {
         )}
 
         {/* Set-aside suggestions banner */}
-        {hasOnlyDeferredSuggestions && (
+        {currentView === "plan" && hasOnlyDeferredSuggestions && (
           <Card className="border-border bg-muted/40" data-testid="onboarding-deferred-banner">
             <CardContent className="p-4 space-y-3">
               <div className="flex items-start gap-3">
@@ -257,89 +242,116 @@ export default function MyLifePage() {
         )}
 
         {currentView === "plan" && <>
-          <section className="flex gap-4 items-center py-3 border-b border-border/60">
-            <DWOrb size={64} state="idle" />
-            <div className="min-w-0 flex-1 space-y-2">
-              <h2 className="font-semibold text-base">Your direction</h2>
-              {typeof direction === "string" && direction.trim() ? (
-                <p className="text-sm text-muted-foreground whitespace-pre-wrap break-words">{direction}</p>
-              ) : null}
-              <Link href="/life-blueprint" className="inline-flex items-center gap-1 text-sm text-primary min-h-11">View life map <ChevronRight className="h-4 w-4" aria-hidden="true"/></Link>
+          <section className="space-y-4 rounded-2xl border border-border/70 bg-gradient-to-br from-primary/[0.1] via-card to-card p-4">
+            <div className="flex items-start gap-3">
+              <DWOrb size={64} state="idle" />
+              <div className="min-w-0 flex-1 space-y-1">
+                <h2 className="font-display text-xl font-semibold">Your direction</h2>
+                {typeof direction === "string" && direction.trim() ? (
+                  <p className="break-words whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">{direction}</p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Keep the priorities and values you want to return to in your life map.</p>
+                )}
+                <Link href="/life-blueprint" className="inline-flex min-h-11 items-center gap-1 text-sm text-primary">
+                  View life map <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-end items-center gap-2 border-t border-border/60 pt-2">
+              <TogetherButton label="With DW" />
+              <Button size="sm" variant="ghost" onClick={() => setLocation("/talk")} aria-label="Ask DW anything">Ask DW</Button>
             </div>
           </section>
           <TransformationEntry source="plan" />
-          <section className="space-y-2">
+          <section className="space-y-2" aria-labelledby="master-plan-week-heading">
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-base">This week</h2>
+              <h2 id="master-plan-week-heading" className="font-semibold text-base">This week</h2>
               <Link className="text-sm text-primary min-h-11 flex items-center" href="/calendar">Calendar</Link>
             </div>
-            <PlanWeekStatus />
-            <DestinationList items={[{label:"Today's agenda",href:"/my-plan?view=agenda"},{label:"Routines and commitments",href:"/my-plan?view=routines"},{label:"Weekly review",href:"/weekly-review"}]} />
+            {user ? <PlanWeekStatus /> : hasKnownSession && (
+              <PrivatePlanNotice href={signInHref}>Sign in to see your saved week and outcomes.</PrivatePlanNotice>
+            )}
+            <DestinationList items={[{label:"Today’s agenda",href:"/calendar?view=agenda"},{label:"Routines and commitments",href:"/my-plan?view=routines"},{label:reviewHref === "/weekly-review" ? "Weekly review" : "Progress",href:reviewHref}]} />
           </section>
-          <Card>
-            <CardContent className="py-4 px-4">
-              <div className="flex items-center justify-around">
-                <StatPill label="Focus" value={totals?.activeGoals} />
-                <div className="w-px h-8 bg-border" />
-                <StatPill label="Projects" value={totals?.activeProjects} />
-                <div className="w-px h-8 bg-border" />
-                <StatPill label="Habits" value={totals?.activeHabits} />
-              </div>
-            </CardContent>
-          </Card>
-          <div className="space-y-3">
-            {SECTIONS.map(section => <SectionCard key={section.id} section={section} />)}
-          </div>
+          <section className="space-y-3" aria-label="Plan tools">
+            <div className="space-y-1">
+              <h2 className="font-semibold text-base">Build and adjust your plan</h2>
+              {totals && <p className="text-sm text-muted-foreground">{totals.activeGoals} active goals · {totals.activeProjects} active projects · {totals.activeHabits} active habits</p>}
+            </div>
+            <div className="space-y-2">
+              {SECTIONS.map(section => <SectionCard key={section.id} section={section} />)}
+            </div>
+            <details className="space-y-2 rounded-xl border border-border/70 p-3">
+              <summary className="cursor-pointer text-sm font-medium">Planning horizons</summary>
+              <DestinationList items={PLANNING_HORIZONS} />
+            </details>
+          </section>
         </>}
         {currentView === "areas" && <section className="space-y-4">
-          <Link href="/life-blueprint" className="block rounded-2xl border border-border p-4 text-center bg-card">
-            <div className="relative w-44 h-44 mx-auto flex items-center justify-center" aria-hidden="true">
-              <div className="absolute inset-0 rounded-full border border-primary/30" />
-              <div className="absolute inset-5 rounded-full border border-primary/50" />
-              <div className="absolute inset-10 rounded-full border border-primary/70" />
-              <DWOrb size={55} state="idle" />
-            </div>
-            <h2 className="font-semibold text-sm">Your life map</h2>
-            <p className="text-xs text-muted-foreground">Core · Expression · Creation</p>
-          </Link>
           {selectedArea ? <>
             <Link href="/my-life?view=areas" className="inline-flex items-center min-h-11 text-sm text-primary">All life areas</Link>
-            <h2 className="font-semibold text-base">{selectedArea.label}</h2>
-            <DestinationList items={LIFE_AREA_LINKS[selectedArea.id] ?? []} />
-          </> : <div className="space-y-2">
-            <h2 className="font-semibold text-base">My life areas</h2>
-            <div className="divide-y divide-border/60">
-              {ORBIT_MODULES.map(m => <Link key={m.id} href={m.href} className="flex items-center gap-3 py-3 min-h-14 text-sm">
-                <span className={cn("rounded-xl p-3", m.bg)}><m.icon className={cn("h-5 w-5 shrink-0", m.color)} aria-hidden="true" /></span>
-                <span className="flex-1 min-w-0">
-                  <span className="block font-medium">{m.label}</span>
-                  <span className="block text-xs text-muted-foreground">{AREA_DESCRIPTIONS[m.id]}</span>
-                </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              </Link>)}
+            <div className="flex items-center gap-3 rounded-2xl border border-border/70 bg-card p-4">
+              <span className={cn("rounded-xl p-3", selectedArea.bg)}>
+                <selectedArea.icon className={cn("h-5 w-5 shrink-0", selectedArea.color)} aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="font-display text-xl font-semibold">{selectedArea.label}</h2>
+                <p className="text-sm text-muted-foreground">{AREA_DESCRIPTIONS[selectedArea.id]}</p>
+              </div>
             </div>
-          </div>}
+            <DestinationList items={LIFE_AREA_LINKS[selectedArea.id] ?? []} />
+          </> : <>
+            <Link href="/life-blueprint" className="block rounded-2xl border border-border/70 bg-gradient-to-b from-primary/[0.08] to-card p-4 text-center">
+              <div className="relative mx-auto flex h-36 w-36 items-center justify-center" aria-hidden="true">
+                <div className="absolute inset-0 rounded-full border border-primary/30" />
+                <div className="absolute inset-4 rounded-full border border-primary/50" />
+                <div className="absolute inset-8 rounded-full border border-primary/70" />
+                <DWOrb size={55} state="idle" />
+              </div>
+              <h2 className="font-semibold text-sm">Your life map</h2>
+              <p className="text-xs text-muted-foreground">Core · Expression · Creation</p>
+            </Link>
+            <div className="space-y-2">
+              <h2 className="font-semibold text-base">My life areas</h2>
+              <div className="divide-y divide-border/60">
+                {ORBIT_MODULES.map(m => <Link key={m.id} href={m.href} className="flex items-center gap-3 py-3 min-h-14 text-sm">
+                  <span className={cn("rounded-xl p-3", m.bg)}><m.icon className={cn("h-5 w-5 shrink-0", m.color)} aria-hidden="true" /></span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block font-medium">{m.label}</span>
+                    <span className="block text-xs text-muted-foreground">{AREA_DESCRIPTIONS[m.id]}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </Link>)}
+              </div>
+            </div>
+          </>}
           <DestinationList items={[{label:"All shortcuts and life dimensions",href:"/zones"}]} />
         </section>}
         {currentView === "library" && <section className="space-y-4">
-          <SavedKnowledgeSearch key={user?.id ?? "guest"} />
-          <Link href="/my-plan?view=knowledge" className="flex items-center gap-3 p-3 min-h-12 rounded-xl border border-border bg-card text-sm"><Search className="w-5 h-5 text-muted-foreground" aria-hidden="true" />Saved knowledge<ChevronRight className="ml-auto w-4 h-4 text-muted-foreground" aria-hidden="true" /></Link>
-          <h2 className="font-semibold text-base">Plans & resources</h2>
-          <DestinationList items={LIBRARY.filter(item => item.href !== "/my-plan?view=knowledge" && item.href !== "/journal" && item.href !== "/library")} />
-          <h2 className="font-semibold text-base">My records</h2>
-          <DestinationList items={LIBRARY.filter(item => item.href === "/journal" || item.href === "/library")} />
+          {user ? <>
+            <SavedKnowledgeSearch key={user.id} />
+            <Link href="/my-plan?view=knowledge" className="flex items-center gap-3 p-3 min-h-12 rounded-xl border border-border bg-card text-sm"><Search className="w-5 h-5 text-muted-foreground" aria-hidden="true" />Saved knowledge<ChevronRight className="ml-auto w-4 h-4 text-muted-foreground" aria-hidden="true" /></Link>
+          </> : hasKnownSession && <PrivatePlanNotice href={signInHref}>Sign in to search your saved Life OS.</PrivatePlanNotice>}
+          <div className="space-y-2">
+            <h2 className="font-semibold text-base">Plans & resources</h2>
+            <DestinationList items={LIBRARY_RESOURCES} />
+          </div>
+          <div className="space-y-2">
+            <h2 className="font-semibold text-base">My records</h2>
+            <DestinationList items={LIBRARY_RECORDS} />
+          </div>
         </section>}
         {currentView === "review" && <section className="space-y-4">
-          <Link href="/weekly-review" className="flex items-center gap-4 py-3 border-b border-border/60">
+          <Link href={reviewHref} className="flex items-center gap-4 py-3 border-b border-border/60">
             <DWOrb size={60} state="idle" />
-            <div className="space-y-1"><h2 className="font-semibold text-base">What actually worked?</h2><p className="text-sm text-muted-foreground">Weekly review</p></div>
+            <div className="space-y-1"><h2 className="font-semibold text-base">What actually worked?</h2><p className="text-sm text-muted-foreground">{reviewHref === "/weekly-review" ? "Weekly review" : "Progress"}</p></div>
             <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" aria-hidden="true" />
           </Link>
           <h2 className="font-semibold text-base">My life</h2>
-          <PlanWeekStatus review />
+          {user ? <PlanWeekStatus review /> : hasKnownSession && <PrivatePlanNotice href={signInHref}>Sign in to review your recorded outcomes and DW’s work.</PrivatePlanNotice>}
           <DestinationList items={REVIEW.filter(item => item.href === "/profile/progress" || item.href === "/journal")} />
           <h2 className="font-semibold text-base">DW’s responsibilities</h2>
-          <DWWorkStatus />
+          {user && <DWWorkStatus />}
           <DestinationList items={REVIEW.filter(item => item.href !== "/weekly-review" && item.href !== "/profile/progress" && item.href !== "/journal")} />
         </section>}
       </div>
@@ -361,11 +373,14 @@ const AREA_DESCRIPTIONS: Record<string, string> = {
   identity: "Direction, values and the life map",
   world: "Relationships, resources and discovery",
 };
-const LIBRARY: LifeDestination[] = [
-  {label:"Saved knowledge",href:"/my-plan?view=knowledge"},
-  {label:"Library",href:"/library"},
-  {label:"Journal",href:"/journal"},
-  {label:"Life system document",href:"/life-system/document"},
+const PLANNING_HORIZONS: LifeDestination[] = [
+  { label: "Direction and values", href: "/values-rules-profile" },
+  { label: "Becoming Me and ongoing development", href: "/my-plan?view=learning" },
+  { label: "Prepare upcoming activities", href: "/calendar?view=agenda" },
+  { label: "DW assignments and approvals", href: "/my-plan?view=assignments" },
+];
+const LIBRARY_RESOURCES: LifeDestination[] = [
+  {label:"Life system document",href:"/life-system/document?from=library"},
   {label:"Learning and lessons",href:"/my-plan?view=learning"},
   {label:"Plans",href:"/plans"},
   {label:"Goals",href:"/goals"},
@@ -376,6 +391,13 @@ const LIBRARY: LifeDestination[] = [
   {label:"Meals and recipes",href:"/meal-prep"},
   {label:"Shopping list",href:"/shopping-list"},
 ];
+const LIBRARY_RECORDS: LifeDestination[] = [
+  {label:"Library",href:"/library"},
+  {label:"Saved discoveries",href:"/feed?tab=saved"},
+  {label:"Journal",href:"/journal"},
+  {label:"Learning progress",href:"/profile/progress"},
+  {label:"Preferences",href:"/settings"},
+];
 const REVIEW: LifeDestination[] = [
   {label:"Weekly review",href:"/weekly-review"},
   {label:"Progress",href:"/profile/progress"},
@@ -384,6 +406,13 @@ const REVIEW: LifeDestination[] = [
   {label:"Support preferences and quiet mode",href:"/my-plan?view=support"},
   {label:"Journal and reflections",href:"/journal"},
 ];
+function PrivatePlanNotice({ href, children }: { href: string; children: ReactNode }) {
+  return <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 p-3 text-sm">
+    <p className="text-muted-foreground">{children}</p>
+    <Button variant="outline" size="sm" asChild><Link href={href}>Sign in</Link></Button>
+  </div>;
+}
+
 function DestinationList({ items }: {items: LifeDestination[]}) {
   return <ul className="divide-y divide-border/60 rounded-xl border border-border bg-card">
     {items.map(item => <li key={item.href}>

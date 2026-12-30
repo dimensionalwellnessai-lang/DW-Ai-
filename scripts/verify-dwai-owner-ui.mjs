@@ -78,10 +78,15 @@ try{
   await Promise.all([page.waitForResponse(isWellnessResponse),page.goto(origin+"/command-center")]);
   await page.getByTestId("transformation-entry-today").waitFor();
   const nav=page.getByRole("navigation",{name:"Life headquarters shortcuts"});
-  await nav.waitFor();
+  async function openHomeShortcuts(){
+    const disclosure=page.getByTestId("home-shortcuts-disclosure").locator("summary");
+    if(!(await nav.isVisible())) await disclosure.click();
+    await nav.waitFor();
+  }
+  await openHomeShortcuts();
   assert.ok(await page.getByRole("heading",{name:"Now & next",exact:true}).isVisible());
   assert.match(await page.getByRole("link", { name:"Open calendar event" }).getAttribute("href"),
-    /^\/daily-schedule\?date=\d{4}-\d{2}-\d{2}&selected=test$/);
+    /^\/calendar\?view=event&selected=test&from=day&date=\d{4}-\d{2}-\d{2}$/);
 
   const order=await page.evaluate(()=>{
     const transition=[...document.querySelectorAll("h2,h3")].find(el=>el.textContent==="Now & next");
@@ -97,7 +102,7 @@ try{
   await page.evaluate(()=>localStorage.setItem("dw:lastRoute:owner-review-fixture","/workout"));
   await page.goto(origin+"/");
   await page.waitForURL("**/command-center");
-  await nav.waitFor();
+  await openHomeShortcuts();
   assert.equal(await page.getByTestId("connection-status").count(),0);
   await context.setOffline(true);
   await page.getByTestId("connection-status").waitFor();
@@ -171,7 +176,7 @@ try{
   await page.getByTestId("transformation-entry-plan").waitFor();
   const week=page.getByTestId("master-plan-week");
   assert.ok(await week.getByText("Your saved week").isVisible());
-  await week.getByText("Saved scheduled activities").waitFor();
+  await week.getByText("No activities or milestones are scheduled for this week.",{exact:true}).waitFor();
   assert.ok(await page.getByText("Build a steady practice",{exact:true}).first().isVisible());
 
   await page.screenshot({animations:"disabled",path:resolve(out,"DWAI_Master_Life_Plan.png")});
@@ -193,7 +198,7 @@ try{
   await page.getByTestId("dw-work-status").getByText("Awaiting approval",{exact:true}).waitFor();
   await page.screenshot({animations:"disabled",path:resolve(out,"DWAI_Master_Life_Review.png")});
   await page.getByTestId("nav-dashboard").click();
-  await nav.waitFor();
+  await openHomeShortcuts();
   await nav.getByRole("link",{name:/Support preferences/}).click();
   await page.getByText("How should DW help you switch activities?",{exact:true}).waitFor();
   assert.ok(await page.getByLabel("Quiet mode until I turn it off").isVisible());
@@ -251,7 +256,7 @@ try{
   await page.getByTestId("orbit-module-identity").click();
   assert.equal(await page.getByRole("link",{name:"Cosmic Hub",exact:true}).getAttribute("href"),"/cosmic","My Identity still offers direct Cosmic access");
   await page.getByTestId("nav-shortcuts").click();
-  await page.getByTestId("master-plan-week").getByText("Saved scheduled activities").waitFor();
+  await page.getByTestId("master-plan-week").getByText("No activities or milestones are scheduled for this week.",{exact:true}).waitFor();
   assert.equal(await page.getByText("Build a steady practice",{exact:true}).count(),0);
   await page.setViewportSize({width:1440,height:900});
   await page.getByTestId("nav-dashboard").click();

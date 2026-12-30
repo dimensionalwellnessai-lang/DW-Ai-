@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useRoute, useLocation } from "wouter";
+import { Link, useRoute, useLocation, useSearch } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -34,7 +34,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Link } from "wouter";
+import { PageHeader } from "@/components/page-header";
 import { MilestoneMoment, type MilestoneType } from "@/components/milestone-moment";
 import { 
   switchMilestoneKey, 
@@ -237,10 +237,31 @@ const MAX_DW_REPLIES = 2;
 export default function SwitchTrainingPage() {
   usePageMeta("Switch Training", "Train your mind to make positive switches.");
   const [, params] = useRoute("/switch/:id");
+  const switchId = params?.id ?? "";
+  const from = new URLSearchParams(useSearch()).get("from");
+  const back = from === "progress" ? { href: "/profile/progress", label: "My Progress" }
+    : from === "dimension" ? { href: `/dimension/${encodeURIComponent(switchId)}`, label: "life dimension" }
+    : { href: "/life-blueprint", label: "Life Blueprint" };
+
+  if (!Object.hasOwn(SWITCH_INFO, switchId)) {
+    return (
+      <div>
+        <PageHeader title="Switch unavailable" showBack={false} />
+        <div className="mx-auto max-w-xl space-y-4 px-4 py-6">
+          <p className="text-sm text-muted-foreground">This link doesn’t match a switch. Open your progress to choose a switch to train.</p>
+          <Button asChild variant="outline"><Link replace href="/profile/progress">Open My Progress</Link></Button>
+        </div>
+      </div>
+    );
+  }
+
+  return <SwitchTraining key={switchId} switchId={switchId as SwitchId} back={back} />;
+}
+
+function SwitchTraining({ switchId, back }: { switchId: SwitchId; back: { href: string; label: string } }) {
   const [, navigate] = useLocation();
   const { toast } = useToast();
-  const switchId = params?.id as SwitchId;
-  
+
   const { user } = useAuth();
   const isAuthed = !!user;
 
@@ -260,20 +281,6 @@ export default function SwitchTrainingPage() {
   const [selectedStatus, setSelectedStatus] = useState<PillarCheckinStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const dwReplyCountRef = useRef(0);
-
-  if (!switchInfo) {
-    return (
-      <div className="p-4 text-center">
-        <p className="text-muted-foreground">Switch not found</p>
-        <Link href="/switchboard">
-          <Button variant="outline" className="mt-4">
-            <ArrowLeft className="h-4 w-4 mr-2" />
-            Back to Switchboard
-          </Button>
-        </Link>
-      </div>
-    );
-  }
 
   const Icon = switchInfo.icon;
   const statusConfig = STATUS_CONFIG[switchData.status];
@@ -415,11 +422,11 @@ export default function SwitchTrainingPage() {
     <ScrollArea className="h-[calc(100vh-4rem)]">
       <div className="p-4 pb-24 space-y-6 max-w-2xl mx-auto">
         <div className="flex items-center gap-3">
-          <Link href="/switchboard">
-            <Button variant="ghost" size="icon" data-testid="button-back">
-              <ArrowLeft className="h-5 w-5" />
-            </Button>
-          </Link>
+          <Button asChild variant="ghost" size="icon" className="size-11" data-testid="button-back">
+            <Link replace href={back.href} aria-label={`Back to ${back.label}`}>
+              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+            </Link>
+          </Button>
           <div className="flex-1">
             <div className="flex items-center gap-3">
               <div className={`p-2.5 rounded-xl ${switchInfo.bgColor} ${switchInfo.glowColor} shadow-lg`}>

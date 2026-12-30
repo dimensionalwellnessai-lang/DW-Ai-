@@ -28,16 +28,18 @@ describe("Owner review navigation and startup", () => {
     act(() => result.current.cancelAutomatic());
     expect(result.current.state.isActive).toBe(false);
   });
-  it("keeps the distinct calendar destinations and includes the unified agenda", () => {
-    const { hook, history } = memoryLocation({ path: "/calendar", record: true });
-    render(<Router hook={hook}><CalendarViewNav active="month"/></Router>);
-    expect(screen.getByRole("tab", {name: "Month"})).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(screen.getByRole("tab", {name: "Agenda"}));
-    expect(history?.at(-1)).toBe("/my-plan?view=agenda");
-    fireEvent.click(screen.getByRole("tab", {name: "Manage"}));
-    expect(history?.at(-1)).toBe("/calendar/manage");
-    fireEvent.click(screen.getByRole("tab", {name: "Events"}));
-    expect(history?.at(-1)).toBe("/calendar/schedule");
+  it("changes Calendar views without adding back steps or opening My Plan", () => {
+    const { hook, history, navigate } = memoryLocation({ path: "/command-center", record: true });
+    navigate("/calendar");
+    render(<Router hook={hook}><CalendarViewNav active="agenda"/></Router>);
+    expect(screen.getByRole("tab", { name: "Agenda" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByRole("tab")).toHaveLength(5);
+    for (const view of ["Day", "Week", "Month", "Events", "Agenda"]) {
+      fireEvent.click(screen.getByRole("tab", { name: view }));
+      expect(history?.at(-1)).toMatch(new RegExp("^/calendar[?]view=" + view.toLowerCase() + "&date="));
+    }
+    expect(history).toHaveLength(2);
+    expect(history?.[0]).toBe("/command-center");
   });
   it("does not force a splash on refresh after the first completed animation", () => {
     sessionStorage.clear();

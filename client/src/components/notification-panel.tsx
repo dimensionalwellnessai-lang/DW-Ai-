@@ -253,14 +253,14 @@ export function NotificationBell() {
       <Button
         variant="ghost"
         size="icon"
-        className="relative h-9 w-9"
+        className="relative size-11"
         onClick={() => setPanelOpen(true)}
         data-testid="button-notification-bell"
         aria-label="Notifications"
       >
-        <Bell className="h-5 w-5 text-foreground" />
+        <Bell className="h-5 w-5 text-foreground" aria-hidden="true" />
         {count > 0 && (
-          <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center leading-none">
+          <span aria-hidden="true" className="absolute top-1 right-1 w-4 h-4 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center leading-none">
             {count > 9 ? "9+" : count}
           </span>
         )}

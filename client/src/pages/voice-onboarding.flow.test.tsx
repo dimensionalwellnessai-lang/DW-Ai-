@@ -19,6 +19,7 @@ vi.mock("@/lib/queryClient", () => ({
 
 vi.mock("wouter", () => ({
   useLocation: () => ["/voice-onboarding", hoisted.setLocation],
+  useSearch: () => window.location.search,
 }));
 
 vi.mock("@/hooks/use-auth", () => ({
@@ -157,7 +158,7 @@ describe("voice onboarding flow updates", () => {
     await waitFor(() => expect(screen.getByTestId("voice-onboarding-summary")).toBeTruthy());
     fireEvent.click(screen.getByTestId("button-accept-suggestions"));
 
-    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/command-center"));
+    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/command-center", { replace: false }));
     expect(hoisted.markOnboardingComplete).toHaveBeenCalledWith("test-owner");
   });
 
@@ -200,7 +201,7 @@ describe("voice onboarding flow updates", () => {
     await waitFor(() => expect(screen.getByTestId("voice-onboarding-summary")).toBeTruthy());
     fireEvent.click(screen.getByTestId("button-defer-all"));
 
-    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/command-center"));
+    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/command-center", { replace: false }));
     expect(hoisted.markOnboardingComplete).toHaveBeenCalledWith("test-owner");
   });
 
@@ -453,6 +454,6 @@ describe("voice onboarding flow updates", () => {
         )
       ).toBeTruthy()
     );
-    expect(hoisted.setLocation).not.toHaveBeenCalledWith("/command-center");
+    expect(hoisted.setLocation).not.toHaveBeenCalledWith("/command-center", { replace: false });
   });
 });
