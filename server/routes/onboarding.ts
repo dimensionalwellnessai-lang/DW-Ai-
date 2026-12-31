@@ -408,6 +408,9 @@ export function registerOnboardingRoutes(app: Express): void {
   app.post("/api/onboarding/voice-complete", requireAuth, async (req, res) => {
     try {
       const userId = req.session.userId!;
+      if (req.body?.expectedOwner !== undefined && req.body.expectedOwner !== userId) {
+        return res.status(409).json({ error: "The signed-in account changed. Reopen setup to continue." });
+      }
       const user = await storage.getUser(userId);
       const onboardingSource =
         user?.onboardingSource === "manual_restart" ? "manual_restart" : "new_user";
@@ -436,7 +439,7 @@ export function registerOnboardingRoutes(app: Express): void {
       let extracted: StructuredOnboardingExtraction = {};
 
       try {
-        const completion = await openai.chat.completions.create({
+        const completion = process.env.DWAI_CHAT_LOCAL_ONLY === "1" ? null : await openai.chat.completions.create({
           model: "gpt-4o-mini",
           messages: [
             {
@@ -482,23 +485,13 @@ Return only valid JSON. Do not guess at things not mentioned. Keep suggestions r
           response_format: { type: "json_object" },
           max_tokens: 1200,
         });
-        const raw = completion.choices[0]?.message?.content;
+        const raw = completion?.choices[0]?.message?.content;
         if (raw) {
           extracted = JSON.parse(raw);
         }
       } catch (aiErr) {
         console.error("Voice onboarding AI extraction error (non-fatal):", aiErr);
       }
-
-      await storage.updateUser(userId, {
-        onboardingCompleted: true,
-        onboardingVersion: selectedOnboardingVersion,
-        onboardingCompletedAt: new Date(),
-        onboardingSource,
-        ...(extracted.firstName && typeof extracted.firstName === "string"
-          ? { firstName: extracted.firstName.trim().slice(0, 50) }
-          : {}),
-      });
 
       // Persist the full structured profile
       try {
@@ -607,8 +600,19 @@ Return only valid JSON. Do not guess at things not mentioned. Keep suggestions r
           }));
         }
       } catch (profileErr) {
-        console.error("Voice onboarding profile save error (non-fatal):", profileErr);
+        console.error("Voice onboarding profile save error:", profileErr);
+        return res.status(500).json({ error: "Failed to save the onboarding conversation" });
       }
+
+      await storage.updateUser(userId, {
+        onboardingCompleted: true,
+        onboardingVersion: selectedOnboardingVersion,
+        onboardingCompletedAt: new Date(),
+        onboardingSource,
+        ...(extracted.firstName && typeof extracted.firstName === "string"
+          ? { firstName: extracted.firstName.trim().slice(0, 50) }
+          : {}),
+      });
 
       res.json({
         success: true,

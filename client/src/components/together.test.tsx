@@ -47,7 +47,7 @@ it("launches by chat, checkpoints only with consent, resumes and never silently 
   await screen.findByText(/Step 2 of/);
   expect(state.session?.plan.kind).toBe("clean");
   fireEvent.click(screen.getByText("Choose another activity"));
-  fireEvent.click(await screen.findByText("Replace saved session and start"));
+  fireEvent.click(await screen.findByText("Start together"));
   await waitFor(() => expect(state.session?.plan.kind).toBe("cook"));
   expect(state.session?.marks).toEqual([]);
 });
@@ -89,9 +89,8 @@ it("opens the exact Calendar workout before any write, separates resources, and 
   expect(screen.getByRole("link", { name: "example.test" })).toHaveAttribute("href", "https://example.test/demo");
   const start = screen.getByRole("button", { name: "Start this activity" });
   await waitFor(() => expect(start).toBeEnabled());
-  fireEvent.click(start);
   expect(request.mock.calls.some(([method]) => method === "PUT")).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "Replace saved session and start" }));
+  fireEvent.click(start);
   expect(await screen.findByTestId("scheduled-guided-runner")).toBeVisible();
   expect(state.session?.plan.calendarSource).toEqual({ eventId: event.id, occurrenceStart: null });
   expect(state.session?.plan.steps.map(step => step.text)).toEqual(["Lay out your resistance band.", "Do six slow rows."]);
@@ -137,9 +136,8 @@ it("opens a newer scheduled routine in context without displaying a saved same-t
   expect(screen.queryByText("Previous routine instruction.")).toBeNull();
   const start = screen.getByRole("button", { name: "Start this activity" });
   await waitFor(() => expect(start).toBeEnabled());
-  fireEvent.click(start);
   expect(state.session).toBe(previous);
-  fireEvent.click(screen.getByRole("button", { name: "Replace saved session and start" }));
+  fireEvent.click(start);
   expect(await screen.findByTestId("scheduled-guided-runner")).toBeVisible();
   expect(state.session?.plan.scheduledSource).toEqual(routine.scheduledSource);
   expect(screen.queryByText("Report how it went")).toBeNull();
@@ -303,7 +301,9 @@ it("keeps a recipe timer and current instruction across pause and resume", async
     </QueryClientProvider>
   );
   fireEvent.click(screen.getByText("Do it with DW"));
-  fireEvent.click(await screen.findByText("Start together"));
+  const start = await screen.findByRole("button", { name: "Start this activity" });
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
   fireEvent.click(await screen.findByText("Start / resume"));
   await screen.findByText("Pause");
   fireEvent.click(screen.getByText("Pause & close"));

@@ -15,7 +15,7 @@ import {
   scheduledAgendaPlan,
   scheduledSourceForAgendaItem,
   parseGuidedInstructions,
-  isSameGuidedActivity,
+  matchesGuidedActivity,
   isScheduledPlan,
   begin,
   change,
@@ -24,6 +24,8 @@ import {
   cue,
   type Session,
   type RecordState,
+  type SavedActivitySummary,
+  type TogetherWorkspaceState,
   type Plan,
   type Activity,
   type Launch,
@@ -113,13 +115,13 @@ function Workspace({
     initial.plan ?? (initial.kind ? starter(initial.kind) : null)
   );
   const [editing, edit] = useState(false);
-  const [reviewOther, setReviewOther] = useState(false);
+  const [showLast, setShowLast] = useState(false);
   const [error, E] = useState("");
   const [stale, conflict] = useState(false);
   const lock = useRef(false);
   const client = useQueryClient();
   const key = [path, owner];
-  const q = useQuery<RecordState>({
+  const q = useQuery<TogetherWorkspaceState>({
     queryKey: key,
     queryFn: async () => (await apiRequest("GET", path)).json(),
     retry: false,
@@ -129,22 +131,22 @@ function Workspace({
   });
   const s = q.data?.session;
   const offline = q.fetchStatus === "paused";
-  const scheduled = isScheduledPlan(draft) ? draft : isScheduledPlan(initial.plan) ? initial.plan : null;
-  const contextLabel = scheduled?.calendarSource ? "From your calendar"
-    : scheduled?.scheduledSource?.kind === "routine" ? "A scheduled routine"
+  const contextualPlan = isScheduledPlan(draft) ? draft : !editing && !showLast ? initial.plan : undefined;
+  const scheduled = isScheduledPlan(contextualPlan);
+  const contextLabel = contextualPlan?.calendarSource ? "From your calendar"
+    : contextualPlan?.scheduledSource?.kind === "routine" ? "A scheduled routine"
       : "A scheduled task";
-  const matchingScheduled = scheduled && s && isSameGuidedActivity(s.plan, scheduled);
-  const requestedActivity = initial.plan && draft && s && !isSameGuidedActivity(s.plan, draft)
-    ? draft
-    : null;
+  const matchesContext = Boolean(s && contextualPlan && matchesGuidedActivity(s, contextualPlan));
+  const activities = q.data?.savedActivities ?? [];
+  const matchingSaved = contextualPlan && activities.find(item => matchesGuidedActivity(item, contextualPlan));
+  const running = s && (!contextualPlan || matchesContext) && !editing;
   const m = useMutation({
     mutationFn: async ({ record }: { record: RecordState; exit: boolean }) =>
-      (await apiRequest("PUT", path, record)).json() as Promise<RecordState>,
+      (await apiRequest("PUT", path, { ...record, expectedOwner: owner })).json() as Promise<TogetherWorkspaceState>,
     onSuccess: (next, { exit }) => {
       client.setQueryData(key, next);
       edit(false);
       if (editing || !s) D(null);
-      if (scheduled && next.session && isSameGuidedActivity(next.session.plan, scheduled)) setReviewOther(false);
       if (exit) close();
     },
     onError: () => {
@@ -161,10 +163,40 @@ function Workspace({
     E("");
     m.mutate({ record: { revision: q.data.revision, session }, exit });
   }
+  const resume = useMutation({
+    mutationFn: async ({ id, revision }: { id: string; revision: number }) =>
+      (await apiRequest("POST", path + "/resume", { id, revision, expectedOwner: owner })).json() as Promise<TogetherWorkspaceState>,
+    onSuccess: (next, { id }) => {
+      client.setQueryData(key, next);
+      edit(false);
+      D(null);
+      setShowLast(id !== matchingSaved?.id && !!initial.plan);
+    },
+    onError: () => { conflict(true); E("Could not confirm the switch. Reload your saved activities."); },
+    onSettled: () => { lock.current = false; },
+  });
+  function resumeActivity(id: string) {
+    if (!q.data || q.isFetching || offline || stale || lock.current) return;
+    lock.current = true;
+    E("");
+    resume.mutate({ id, revision: q.data.revision });
+  }
+  function startActivity(plan: Plan) {
+    const matches = (activity: { plan: Plan; entryPlan?: Plan }) => matchesGuidedActivity(activity, plan) ||
+      Boolean(contextualPlan && matchesGuidedActivity(activity, contextualPlan));
+    if (s && matches(s)) {
+      D(null);
+      edit(false);
+      return;
+    }
+    const existing = activities.find(matches);
+    if (existing) resumeActivity(existing.id);
+    else save(begin(plan, contextualPlan));
+  }
   const converse=useMutation({
     mutationFn:async({message,allowModel}:{message:string;allowModel:boolean})=>
-      (await(await apiRequest("POST",path+"/conversation",{revision:q.data!.revision,message,allowModel})).json()) as RecordState&{reply:{text:string;source:"local"|"provider"}},
-    onSuccess:next=>{client.setQueryData(key,{revision:next.revision,session:next.session});},
+      (await(await apiRequest("POST",path+"/conversation",{revision:q.data!.revision,message,allowModel})).json()) as TogetherWorkspaceState&{reply:{text:string;source:"local"|"provider"}},
+    onSuccess:({revision,session,savedActivities})=>{client.setQueryData(key,{revision,session,savedActivities});},
     onError:()=>{conflict(true);E("Conversation not saved or session changed. Reload before continuing.");},
     onSettled:()=>{lock.current=false;},
   });
@@ -174,7 +206,7 @@ function Workspace({
   }
   const report = useMutation({
     mutationFn: async ({ revision, status }: { revision: number; status: GuidedCalendarStatus }) =>
-      (await apiRequest("POST", path + "/calendar-outcome", { revision, status })).json() as Promise<RecordState>,
+      (await apiRequest("POST", path + "/calendar-outcome", { revision, status })).json() as Promise<TogetherWorkspaceState>,
     onSuccess: (next, { status }) => {
       client.setQueryData(key, next);
       if (status === "continue_later") close();
@@ -190,12 +222,13 @@ function Workspace({
   }
   function dismiss() {
     if (lock.current) return;
-    if (s?.deadline && (!scheduled || matchingScheduled || reviewOther) && !offline && !stale && !q.isFetching) {
+    if (s?.deadline && running && !offline && !stale && !q.isFetching) {
       save(change(s, "pause", Date.now()), true);
       return;
     }
     close();
   }
+  const busy = offline || m.isPending || resume.isPending || converse.isPending || report.isPending;
   return (
     <Dialog
       open
@@ -215,7 +248,7 @@ function Workspace({
         )}
         {q.isError || stale ? (
           <div>
-            {scheduled && <h3 className="mb-2 text-lg font-semibold break-words">{scheduled.title}</h3>}
+            {contextualPlan && <h3 className="mb-2 text-lg font-semibold break-words">{contextualPlan.title}</h3>}
             <p role="alert">{error || "Could not read this session."}</p>
             <Button
               onClick={() => {
@@ -227,78 +260,55 @@ function Workspace({
               Reload saved session
             </Button>
           </div>
-        ) : scheduled ? (
+        ) : running && !q.isFetching ? (
           <>
-            {s && !q.isFetching && (matchingScheduled || reviewOther) ? (
-              <>
-                {reviewOther && !matchingScheduled && <Button variant="ghost" className="w-fit min-h-11" onClick={() => setReviewOther(false)}>Back to {scheduled.title}</Button>}
-                {offline && <p role="status" className="text-xs text-muted-foreground">Reconnect before changing your saved progress.</p>}
-                <Runner
-                  key={s.logKey ?? s.plan.title}
-                  s={s}
-                  displayTitle={matchingScheduled ? scheduled.title : undefined}
-                  busy={offline || m.isPending || converse.isPending || report.isPending}
-                  reportOutcome={saveCalendarOutcome}
-                  ask={ask}
-                  save={save}
-                  swap={() => setReviewOther(false)}
-                />
-              </>
-            ) : (
-              <ScheduledSetup
-                plan={scheduled}
-                loading={q.isPending || q.isFetching}
-                saved={q.isFetching || matchingScheduled ? null : s}
-                busy={m.isPending || !q.data}
-                offline={offline}
-                reviewSaved={() => setReviewOther(true)}
-                back={isScheduledPlan(initial.plan) ? undefined : () => D(null)}
-                start={plan => save(begin(plan))}
-              />
-            )}
-          </>
-        ) : q.isFetching || (offline && !q.data) ? (
-          <p role="status">{offline ? "Reconnect to open your saved session." : "Opening your session…"}</p>
-        ) : s && !editing ? (
-          <>
-            {requestedActivity && (
-              <div className="space-y-2 rounded-lg border p-3">
-                <p className="text-sm break-words">
-                  You opened {requestedActivity.title}. Your saved session is ready to continue below.
-                </p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={m.isPending || converse.isPending || report.isPending || Boolean(s.deadline)}
-                  onClick={() => edit(true)}
-                >
-                  Prepare requested activity
-                </Button>
-                {s.deadline && <p className="text-xs">Pause your current timer to switch activities.</p>}
-              </div>
-            )}
+            {showLast && initial.plan && <Button variant="ghost" className="w-fit min-h-11" onClick={() => setShowLast(false)}>Back to {initial.plan.title}</Button>}
+            {offline && <p role="status" className="text-xs text-muted-foreground">Reconnect before changing your saved progress.</p>}
             <Runner
-              key={s.plan.title}
+              key={s.logKey ?? JSON.stringify(s.plan)}
               s={s}
-              busy={offline || m.isPending || converse.isPending || report.isPending}
+              displayTitle={matchesContext && scheduled ? contextualPlan?.title : undefined}
+              busy={busy}
               reportOutcome={saveCalendarOutcome}
               ask={ask}
               save={save}
               swap={() => {
-                if (!s.deadline) edit(true);
+                if (!s.deadline) {
+                  D(initial.kind && !initial.plan ? starter(initial.kind) : null);
+                  setShowLast(true);
+                  edit(true);
+                }
               }}
             />
+            {!contextualPlan && <SavedActivities items={activities} disabled={busy} resume={resumeActivity} />}
           </>
-        ) : (
-          <Setup
-            owner={owner}
-            draft={draft}
-            choose={D}
-            busy={offline || m.isPending}
-            replace={!!s}
-            cancel={() => edit(false)}
-            start={(plan) => save(begin(plan))}
+        ) : contextualPlan ? (
+          <ActivityPreview key={JSON.stringify(contextualPlan)}
+            plan={contextualPlan}
+            loading={q.isPending || q.isFetching}
+            active={s}
+            saved={matchingSaved}
+            busy={busy || !q.data}
+            offline={offline}
+            back={!initial.plan ? () => D(null) : undefined}
+            start={startActivity}
+            resume={resumeActivity}
           />
+        ) : q.isFetching || (offline && !q.data) ? (
+          <p role="status">{offline ? "Reconnect to open your saved session." : "Opening your session…"}</p>
+        ) : (
+          <>
+            <SavedActivities items={activities} disabled={busy} resume={resumeActivity} />
+            <Setup
+              owner={owner}
+              draft={draft}
+              choose={D}
+              busy={busy}
+              hasActive={!!s}
+              cancel={() => { edit(false); D(null); }}
+              start={startActivity}
+            />
+          </>
         )}
       </DialogContent>
     </Dialog>
@@ -323,20 +333,45 @@ function ActivityResources({ resources }: { resources: Plan["resources"] }) {
   );
 }
 
-function ScheduledSetup({ plan, saved, loading, offline, busy, start, reviewSaved, back }: {
+function SavedActivities({ items, disabled, resume }: {
+  items: SavedActivitySummary[];
+  disabled: boolean;
+  resume: (id: string) => void;
+}) {
+  if (!items.length) return null;
+  return (
+    <details className="border-t">
+      <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Saved activities</summary>
+      <ul className="divide-y divide-border/60">
+        {items.map(({ id, plan, index, finished }) => (
+          <li key={id}>
+            <button type="button" disabled={disabled} onClick={() => resume(id)}
+              className="flex min-h-11 w-full flex-wrap items-center justify-between gap-x-3 rounded px-1 py-2 text-left text-sm disabled:opacity-60">
+              <span className="min-w-0 break-words">{plan.title}</span>
+              <span className="text-xs text-muted-foreground">{finished ? "Review saved activity"
+                : index >= plan.steps.length ? "Report your outcome" : `Resume step ${index + 1}`}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function ActivityPreview({ plan, active, saved, loading, offline, busy, start, resume, back }: {
   plan: Plan;
-  saved?: Session | null;
+  active?: Session | null;
+  saved?: SavedActivitySummary;
   loading: boolean;
   offline: boolean;
   busy: boolean;
   start: (plan: Plan) => void;
-  reviewSaved: () => void;
+  resume: (id: string) => void;
   back?: () => void;
 }) {
   const originalSteps = plan.steps.map(step => step.text).join("\n");
   const [title, setTitle] = useState(plan.title);
   const [instructions, setInstructions] = useState(originalSteps);
-  const [confirmReplace, setConfirmReplace] = useState(false);
   const edited = instructions === originalSteps ? null : parseGuidedInstructions(instructions, title);
   const resources = [...new Map([...(plan.resources ?? []), ...(edited?.resources ?? [])].map(item => [item.href, item])).values()];
   const parsed = planSchema.safeParse({
@@ -347,8 +382,22 @@ function ScheduledSetup({ plan, saved, loading, offline, busy, start, reviewSave
   });
   const steps = parsed.success ? parsed.data.steps : plan.steps;
 
+  if (saved) return (
+    <section className="space-y-3" aria-label="Saved activity" data-testid="saved-guided-preview">
+      <h3 className="text-xl font-semibold leading-snug break-words">{plan.title}</h3>
+      <p className="text-sm text-muted-foreground">{saved.finished ? "Your saved activity is ready to review."
+        : saved.index >= saved.plan.steps.length ? "Your steps are saved. Continue to report how it went."
+          : `Step ${saved.index + 1} of ${saved.plan.steps.length} is saved.`}</p>
+      {offline && <p role="status" className="text-xs text-muted-foreground">Reconnect to resume your saved progress.</p>}
+      <Button className="min-h-11" disabled={busy || loading || offline} onClick={() => resume(saved.id)}>
+        {saved.finished ? "Open saved activity" : "Resume this activity"}
+      </Button>
+      {back && <Button variant="ghost" className="min-h-11" onClick={back}>Back to activities</Button>}
+    </section>
+  );
+
   return (
-    <section className="space-y-3" aria-label="Scheduled activity preview" data-testid="scheduled-guided-preview">
+    <section className="space-y-3" aria-label={isScheduledPlan(plan) ? "Scheduled activity preview" : "Activity preview"} data-testid="scheduled-guided-preview">
       <div className="space-y-1">
         <h3 className="text-xl font-semibold leading-snug break-words">{title.trim() || plan.title}</h3>
         <p className="text-xs text-muted-foreground">{steps.length === 1 ? "1 guided step" : `${steps.length} guided steps`}</p>
@@ -360,19 +409,12 @@ function ScheduledSetup({ plan, saved, loading, offline, busy, start, reviewSave
       {(loading || offline) && <p role="status" className="text-xs text-muted-foreground">
         {offline ? "Reconnect to check your saved progress before starting." : "Checking your saved progress…"}
       </p>}
-      {confirmReplace && saved && (
-        <p role="status" className="text-sm">Starting will replace your saved session for {saved.plan.title}. Review it first to keep working there.</p>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button className="min-h-11" disabled={busy || loading || offline || !parsed.success} onClick={() => {
-          if (!parsed.success) return;
-          if (saved && !confirmReplace) setConfirmReplace(true);
-          else start(parsed.data);
-        }}>
-          {confirmReplace && saved ? "Replace saved session and start" : "Start this activity"}
-        </Button>
-        {confirmReplace && saved && <Button variant="ghost" className="min-h-11" onClick={() => setConfirmReplace(false)}>Cancel</Button>}
-      </div>
+      <Button className="min-h-11" disabled={busy || loading || offline || !parsed.success} onClick={() => {
+        if (parsed.success) start(parsed.data);
+      }}>
+        Start this activity
+      </Button>
+      {active && !loading && !offline && <p className="text-xs text-muted-foreground">Your progress in {active.plan.title} stays saved.</p>}
       <details className="rounded-lg border px-3">
         <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Review steps</summary>
         <ol className="list-decimal space-y-2 pb-3 pl-5 text-sm">
@@ -393,7 +435,6 @@ function ScheduledSetup({ plan, saved, loading, offline, busy, start, reviewSave
           {!parsed.success && <p role="alert" className="text-xs text-destructive">Enter a name and 1–100 steps. Shorten any long instructions.</p>}
         </div>
       </details>
-      {saved && <Button variant="ghost" className="min-h-11" disabled={busy || loading || offline} onClick={reviewSaved}>Review another saved session</Button>}
       {back && <Button variant="ghost" className="min-h-11" disabled={busy || loading} onClick={back}>Back to activities</Button>}
     </section>
   );
@@ -405,7 +446,7 @@ function Setup({
   choose,
   start,
   busy,
-  replace,
+  hasActive,
   cancel,
 }: {
   owner: string;
@@ -413,7 +454,7 @@ function Setup({
   choose: (p: Plan | null) => void;
   start: (p: Plan) => void;
   busy: boolean;
-  replace: boolean;
+  hasActive: boolean;
   cancel: () => void;
 }) {
   const [text, T] = useState(""),
@@ -455,7 +496,7 @@ function Setup({
   };
   return (
     <fieldset disabled={busy} className="space-y-3">
-      {replace && (
+      {hasActive && (
         <Button variant="outline" onClick={cancel}>
           Return to saved session
         </Button>
@@ -539,7 +580,7 @@ function Setup({
           )}
           <p className="text-xs">
             Starting saves this plan and your progress. Personal responses stay out unless you save
-            a note. {replace ? "This will replace your previous session and note." : ""}
+            a note. {hasActive ? "Your other activity stays saved." : ""}
           </p>
           {parsed && !parsed.success && (
             <p role="alert">
@@ -552,7 +593,7 @@ function Setup({
               if (parsed?.success) start(parsed.data);
             }}
           >
-            {replace ? "Replace saved session and start" : "Start together"}
+            Start together
           </Button>
         </>
       )}
@@ -588,6 +629,25 @@ function Runner({
     [allowModel,setAllowModel]=useState(false),
     [timerLabel,setTimerLabel]=useState(""),
     [timerMinutes,setTimerMinutes]=useState(5);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const title = heading.current;
+    if (!title) return;
+    const dialog = title.closest<HTMLElement>('[role="dialog"]');
+    if (dialog) dialog.scrollTop = 0;
+    title.focus({ preventScroll: true });
+  }, []);
+  const discard = (label: string, confirmation: string) => confirm ? (
+    <div role="group" aria-label="Discard this activity’s saved progress" className="space-y-2">
+      <p className="text-sm">Discard the saved steps and notes for {displayTitle ?? s.plan.title}?</p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => C(false)}>Keep progress</Button>
+        <Button type="button" variant="destructive" className="min-h-11" disabled={busy} onClick={() => save(null)}>{confirmation}</Button>
+      </div>
+    </div>
+  ) : (
+    <Button type="button" disabled={busy} variant="ghost" className="min-h-11" onClick={() => C(true)}>{label}</Button>
+  );
   const readiness=useQuery({queryKey:[path+"/conversation-readiness"],queryFn:async()=>(await(await apiRequest("GET",path+"/conversation-readiness")).json()) as {providerEnabled:boolean},retry:false});
   const step = s.plan.steps[s.index],
     seconds = left(s, now);
@@ -661,7 +721,7 @@ function Runner({
   return (
     <div className="space-y-3" data-testid={scheduled ? "scheduled-guided-runner" : undefined}>
       <div>
-        <h3 className="text-lg font-semibold break-words">{displayTitle ?? s.plan.title}</h3>
+        <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold break-words">{displayTitle ?? s.plan.title}</h3>
         <progress
           aria-label="Steps reviewed"
           className="w-full accent-primary"
@@ -846,20 +906,14 @@ function Runner({
             {m} · {s.plan.steps[i].text}
           </p>
         ))}
-        {scheduled && !s.deadline && (
-          <Button disabled={busy} variant="ghost" onClick={() => (confirm ? save(null) : C(true))}>
-            {confirm ? "Confirm clearing saved progress" : "Clear saved session progress"}
-          </Button>
-        )}
+        {scheduled && !s.deadline && discard("Clear saved session progress", "Confirm clearing saved progress")}
       </details>
       {!scheduled && !s.deadline && (
         <div className="flex gap-2 flex-wrap">
           <Button disabled={busy} variant="outline" onClick={swap}>
             Choose another activity
           </Button>
-          <Button disabled={busy} variant="ghost" onClick={() => (confirm ? save(null) : C(true))}>
-            {confirm ? "Confirm erase" : "Erase session"}
-          </Button>
+          {discard("Erase session", "Confirm erase")}
         </div>
       )}
     </div>

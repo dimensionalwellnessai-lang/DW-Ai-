@@ -443,12 +443,12 @@ try{
  const scheduledPreview=dialog.getByTestId("scheduled-guided-preview");
  await visible(scheduledPreview.getByRole("heading",{name:calendarTitle,exact:true}));
  await calendarScreenshot(p,"DWAI_Calendar_Scheduled_Workout_Preview");
- const beforeReplacement=await api(p,"/api/life-os/together");
+ const beforeSwitch=await api(p,"/api/life-os/together");
  await scheduledPreview.getByRole("button",{name:"Start this activity",exact:true}).tap();
- const confirmReplacement=scheduledPreview.getByRole("button",{name:"Replace saved session and start",exact:true});
- await visible(confirmReplacement);
- assert.deepEqual(await api(p,"/api/life-os/together"),beforeReplacement,"The preview or unconfirmed replacement changed the saved session");
- await confirmReplacement.tap();
+ await visible(dialog.getByTestId("scheduled-guided-runner"));
+ const afterSwitch=await api(p,"/api/life-os/together");
+ assert.ok(afterSwitch.savedActivities.some(activity=>activity.plan.title===beforeSwitch.session.plan.title &&
+   activity.index===beforeSwitch.session.index),"Switching to Calendar lost the earlier activity");
  await dialog.getByRole("button",{name:"Done with this step"}).click();
  await visible(dialog.getByText(/Step 2 of /));
  await dialog.getByRole("button",{name:"Continue later",exact:true}).click();

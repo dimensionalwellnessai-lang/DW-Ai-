@@ -13,7 +13,7 @@ import { isTimezone } from "@shared/operating-cycle";
 import { guidedCalendarKey } from "@shared/guided-calendar-outcome";
 import { journeyChatUrl } from "@shared/transformation";
 import { HomeRail } from "./HomeRail";
-import { hasSavedSession, homeTransition, rankHomeRail, railIds, railLabels, validRailPin, workAwaitingAttention, type RailId } from "../home-rail-policy";
+import { resumeActivity, homeTransition, rankHomeRail, railIds, railLabels, validRailPin, workAwaitingAttention, type RailId } from "../home-rail-policy";
 
 type RailOptions = { reducedCapacity?: boolean; setupCard?: ReactNode };
 
@@ -77,7 +77,7 @@ function OwnerRail({ owner, reducedCapacity, setupCard }: RailOptions & { owner:
   const journey = !journeyQuery.isError ? journeyQuery.data : undefined;
   const execution = !workQuery.isError ? workQuery.data : undefined;
   const record = !togetherQuery.isError ? togetherQuery.data : undefined;
-  const session = hasSavedSession(record) ? record?.session : null;
+  const session = resumeActivity(record);
   const outstandingWork = workAwaitingAttention(execution);
   const zone = transitions?.preferences.timeZone ?? undefined;
   const transitionDate = transition ? calendarDate(transition.item.start) ?? undefined : undefined;
@@ -133,7 +133,7 @@ function OwnerRail({ owner, reducedCapacity, setupCard }: RailOptions & { owner:
   const resumeSource = session?.plan.calendarSource;
   const scheduledSource = session?.plan.scheduledSource;
   const keys = {
-    resume: resumeSource ? guidedCalendarKey(resumeSource) : scheduledSource ? JSON.stringify(scheduledSource) : session?.logKey ?? session?.plan.title,
+    resume: resumeSource ? guidedCalendarKey(resumeSource) : scheduledSource ? JSON.stringify(scheduledSource) : session && JSON.stringify(session.plan),
     transition: activity?.calendarSource ? guidedCalendarKey(activity.calendarSource) : activity?.key,
     journey: journey?.status + ":" + (lesson?.day ?? ""),
     capacity: "capacity",

@@ -96,7 +96,6 @@ export function LoginPage() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
       setShowDemoFallback(false);
-      toast({ title: "Welcome back!" });
       setLocation(safeReturnTo ?? "/", { replace: !!safeReturnTo });
     },
     onError: (error: Error) => {

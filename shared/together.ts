@@ -91,6 +91,7 @@ export function isSameGuidedActivity(saved: Plan, requested: Plan): boolean {
 export const sessionSchema = z
   .object({
     plan: planSchema,
+    entryPlan: planSchema.optional(),
     logKey: z.string().uuid().optional(),
     index: z.number().int().nonnegative(),
     remaining: z.number().int().min(0).max(86400),
@@ -107,6 +108,7 @@ export const sessionSchema = z
     (s) =>
       s.index === s.marks.length &&
       s.index <= s.plan.steps.length &&
+      (!s.entryPlan || (!isScheduledPlan(s.plan) && !isScheduledPlan(s.entryPlan) && s.entryPlan.kind === s.plan.kind)) &&
       (!s.deadline || s.index < s.plan.steps.length) &&
       (!s.timers || new Set(s.timers.map(t=>t.id)).size===s.timers.length)
   );
@@ -115,9 +117,26 @@ export const recordSchema = z
   .object({ revision: z.number().int().nonnegative(), session: sessionSchema.nullable() })
   .strict();
 export type RecordState = z.infer<typeof recordSchema>;
-export function begin(plan: Plan): Session {
+export type SavedActivity = { id: string; session: Session };
+export type SavedActivitySummary = { id: string; plan: Plan; entryPlan?: Plan; index: number; finished: boolean };
+export type TogetherWorkspaceState = RecordState & { savedActivities?: SavedActivitySummary[] };
+
+export function matchesGuidedActivity(saved: { plan: Plan; entryPlan?: Plan }, requested: Plan) {
+  return isSameGuidedActivity(saved.plan, requested) ||
+    Boolean(saved.entryPlan && isSameGuidedActivity(saved.entryPlan, requested));
+}
+
+export function guidedActivityFinished(session: Session) {
+  return session.plan.calendarSource
+    ? session.calendarReceipt?.status === "completed"
+    : session.index >= session.plan.steps.length;
+}
+
+export function begin(plan: Plan, entryPlan?: Plan): Session {
   return {
     plan,
+    ...(entryPlan && !isScheduledPlan(plan) && !isScheduledPlan(entryPlan) &&
+      !isSameGuidedActivity(plan, entryPlan) ? { entryPlan } : {}),
     ...(plan.kind === "workout" ? { logKey: crypto.randomUUID() } : {}),
     index: 0,
     remaining: plan.steps[0].seconds,

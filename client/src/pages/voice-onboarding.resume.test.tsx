@@ -190,4 +190,43 @@ describe("voice-onboarding resume=1 completion", () => {
     expect((completeCall![2] as Record<string, unknown>).mode).toBe("refresh");
     expect((completeCall![2] as Record<string, unknown>).onboardingVersion).toBe("v1");
   });
+
+  it("keeps the conversation and skip state until a retry receives a save receipt", async () => {
+    localStorage.setItem(LS_SKIPPED, "true");
+    window.history.replaceState({}, "", "/voice-onboarding?resume=1");
+    const complete = vi.fn()
+      .mockRejectedValueOnce(new Error("No connection"))
+      .mockResolvedValueOnce(jsonResponse({ success: false }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, suggestions: [] }));
+    hoisted.apiRequest.mockImplementation(async (_method: string, url: string, input) => {
+      if (url === "/api/chat/smart") return jsonResponse({ response: "What would help this week?" });
+      if (url === "/api/onboarding/voice-complete") return complete(input);
+      throw new Error(`Unexpected apiRequest: ${url}`);
+    });
+
+    renderPage();
+    fireEvent.click(screen.getByTestId("button-use-text-instead"));
+    await screen.findByText("What would help this week?");
+    fireEvent.click(screen.getByTestId("button-finish-onboarding"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn't confirm your setup was saved");
+    expect(screen.getByText("What would help this week?")).toBeTruthy();
+    expect(localStorage.getItem(LS_SKIPPED)).toBe("true");
+    expect(localStorage.getItem(LS_COMPLETED)).toBeNull();
+    expect(hoisted.setLocation).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("button-finish-onboarding"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tap Done to try again");
+    expect(hoisted.setLocation).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("button-finish-onboarding"));
+    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/", { replace: false }));
+    expect(localStorage.getItem(LS_SKIPPED)).toBeNull();
+    expect(localStorage.getItem(LS_COMPLETED)).toBe("true");
+    expect(complete).toHaveBeenCalledTimes(3);
+    expect(complete).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      expectedOwner: "test-owner",
+      messages: expect.arrayContaining([{ role: "assistant", content: "What would help this week?" }]),
+    }));
+    expect(complete.mock.calls[2][0]).toEqual(complete.mock.calls[0][0]);
+  });
 });

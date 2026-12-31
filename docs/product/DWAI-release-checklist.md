@@ -157,6 +157,17 @@ This candidate continues draft PR #327 from `5911c7342162f6592d9aaa4bc4435ee8f2d
 
 The mounted HTTP provider spy and focused browser component tests covered the Cosmic request and consent boundaries with 31 passing checks. The compiled mobile replay on a disposable account confirmed both reported draft strings, edits, independent restore, refresh and Back, one manual send, and isolation in the same browser. Actual live Cosmic/provider replies, precise chart calculations and the complete secondary-route workflow matrix remain open.
 
+## Dec 30 guided activity switching review
+
+This checkpoint continues draft PR #327 from `5e3f3ce48716f6c0ea3ded6c1ba3cdd113d352aa`. The shipped private package on fresh fictional data lost the standalone study session after its replacement by the guided Calendar workout. Reopening the original study entry and reading the owned session export could no longer recover its Step 2. At 390 × 510, its routine sign-in toast also visually overlapped the guided Close control. The before capture verified the overlap, while the modal still received the tap at the center of Close.
+
+| Journey | Acceptance and remaining work |
+| --- | --- |
+| Pause, switch, finish, resume | One active guided activity. A switch preserves the previous session’s exact steps, notes and main timer position within the same account. A scheduled workout starts with one action. Reopen an exact owned event, task, routine occurrence or supplied plan, or expand Saved activities in DW. Home offers the most recent unfinished saved activity when the current one is finished. Original entry plans remain recognizable after an edit in the guided preview. |
+| Account boundary and review | Read, switch and discard under the signed-in owner. Check the shared revision before changing either session. Keep the Calendar occurrence receipt through switches. Clearing progress requires confirmation and leaves separately recorded Calendar outcomes intact. Migration replay preserved the previously saved row and revision. |
+| Short-screen sign-in | Successful sign-in returns to the requested destination. Meaningful notifications remain announced and have a named 44 px dismiss control. Recheck at phone width with simulated safe areas and separately with native VoiceOver. |
+| Setup and support | A failed account setup save leaves the transcript available for retry. Guests complete local setup, and Support attaches only a preview from the confirmed current session with explicit consent. Applying onboarding recommendations still needs atomic retry handling. Cross-device guest data migration, provider delivery and complete secondary-route acceptance remain open. |
+
 ## Owners and dependencies for remaining review
 
 - **Physical test devices:** iOS and Android for voice, microphone/camera permissions, native reminders, assistive technologies and interrupted sessions. Use consenting testers with fictional records.

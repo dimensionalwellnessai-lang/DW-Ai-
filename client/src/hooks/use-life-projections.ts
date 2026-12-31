@@ -4,7 +4,7 @@ import type { CycleAgendaView, CycleSnapshot } from "@shared/operating-cycle";
 import type { ExecutionSummary } from "@shared/execution";
 import type { TransitionView } from "@shared/transitions";
 import type { JourneyView } from "@shared/transformation";
-import type { RecordState } from "@shared/together";
+import type { TogetherWorkspaceState } from "@shared/together";
 
 export const deviceTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const read = async <T,>(url: string): Promise<T> => (await apiRequest("GET", url)).json();
@@ -47,7 +47,7 @@ export function useJourneyProjection(owner: string | undefined) {
   });
 }
 export function useTogetherProjection(owner: string | undefined) {
-  return useQuery<RecordState>({
+  return useQuery<TogetherWorkspaceState>({
     queryKey:["/api/life-os/together",owner],queryFn:()=>read("/api/life-os/together"),
     enabled:!!owner,staleTime:15_000,refetchInterval:60_000,refetchOnWindowFocus:true,retry:false,
   });

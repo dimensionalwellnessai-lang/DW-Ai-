@@ -1,7 +1,7 @@
 import { isTerminal, type TransitionItem, type TransitionView } from "@shared/transitions";
 import type { JourneyView } from "@shared/transformation";
 import type { ExecutionSummary } from "@shared/execution";
-import type { RecordState } from "@shared/together";
+import { guidedActivityFinished, type TogetherWorkspaceState } from "@shared/together";
 
 export const railIds = ["transition","journey","resume","work"] as const;
 export type RailId = typeof railIds[number];
@@ -10,11 +10,14 @@ export const railLabels:Record<RailId,string> = {transition:"Now & next",journey
 export function validRailPin(value:unknown):value is RailId {
   return railIds.includes(value as RailId);
 }
-export function hasSavedSession(record:RecordState|undefined) {
-  const s=record?.session;
-  if (!s) return false;
-  if (s.plan.calendarSource) return s.calendarReceipt?.status !== "completed";
-  return s.index < s.plan.steps.length;
+export function resumeActivity(record: TogetherWorkspaceState | undefined) {
+  const session = record?.session;
+  if (session && !guidedActivityFinished(session)) return session;
+  return record?.savedActivities?.find(item => !item.finished) ?? null;
+}
+
+export function hasSavedSession(record: TogetherWorkspaceState | undefined) {
+  return resumeActivity(record) !== null;
 }
 
 export function workAwaitingAttention(work?: ExecutionSummary): number {
@@ -48,7 +51,7 @@ export function homeTransition(view: TransitionView, now: number): {
  * unverified source contributes no urgency or completed-work claim. */
 export function rankHomeRail(input:{
   now:number; transitions?:TransitionView; journey?:JourneyView|null;
-  execution?:ExecutionSummary; session?:RecordState; pin?:RailId|null;
+  execution?:ExecutionSummary; session?:TogetherWorkspaceState; pin?:RailId|null;
   reducedCapacity?:boolean; setupAvailable?:boolean;
 }):HomeRailCardId[] {
   const { now, transitions, journey, execution, session, pin, reducedCapacity, setupAvailable } = input;

@@ -1,9 +1,13 @@
 import {z} from "zod";
 import {answerGuided} from "../lib/together-conversation";
 import type { Express } from "express";
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { calendarEvents, guidedCalendarReports, scheduleBlocks, tasks, togetherSessions } from "@shared/schema";
-import { recordSchema, reportGuidedCalendar, type ScheduledSource } from "@shared/together";
+import {
+  change, guidedActivityFinished, matchesGuidedActivity, recordSchema, reportGuidedCalendar,
+  type RecordState, type SavedActivity, type ScheduledSource, type Session, type TogetherWorkspaceState,
+} from "@shared/together";
 import {
   guidedCalendarKey,
   guidedCalendarStatuses,
@@ -13,6 +17,27 @@ import { agendaFor, isGuidedCalendarOccurrence, isTimezone, resolveCalendarOccur
 import { db } from "../db";
 import { requireAuth } from "./_shared";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function workspaceView(record: RecordState, saved: SavedActivity[] = []): TogetherWorkspaceState {
+  return {
+    revision: record.revision, session: record.session,
+    ...(saved.length ? { savedActivities: saved.map(({ id, session }) => ({
+      id, plan: session.plan, entryPlan: session.entryPlan, index: session.index, finished: guidedActivityFinished(session),
+    })) } : {}),
+  };
+}
+
+function parkActivity(active: Session | null | undefined, saved: SavedActivity[]): SavedActivity[] {
+  if (!active) return saved;
+  return [{ id: randomUUID(), session: change(active, "pause", Date.now()) }, ...saved];
+}
+
+async function writeWorkspace(tx: Tx, userId: string, record: RecordState, savedActivities: SavedActivity[]) {
+  const updated = { ...record, savedActivities, updatedAt: new Date() };
+  await tx.insert(togetherSessions).values({ userId, ...updated })
+    .onConflictDoUpdate({ target: togetherSessions.userId, set: updated });
+  return workspaceView(record, savedActivities);
+}
 
 async function readOwnedCalendarSource(tx: Tx, userId: string, source: GuidedCalendarSource) {
   const [event] = await tx.select().from(calendarEvents).where(and(
@@ -50,10 +75,10 @@ export function registerTogether(app: Express) {
     res.set("Cache-Control", "private, no-store");
     try {
       const [row] = await db
-        .select({ revision: togetherSessions.revision, session: togetherSessions.session })
+        .select({ revision: togetherSessions.revision, session: togetherSessions.session, savedActivities: togetherSessions.savedActivities })
         .from(togetherSessions)
         .where(eq(togetherSessions.userId, req.session.userId!));
-      res.json(row ?? { revision: 0, session: null });
+      res.json(row ? workspaceView(row, row.savedActivities) : { revision: 0, session: null });
     } catch {
       res.status(503).json({ error: "Session unavailable." });
     }
@@ -63,7 +88,7 @@ export function registerTogether(app: Express) {
     const owner = req.session.userId!;
     try {
       const [saved, calendarReports] = await Promise.all([
-        db.select({ revision: togetherSessions.revision, session: togetherSessions.session })
+        db.select({ revision: togetherSessions.revision, session: togetherSessions.session, savedActivities: togetherSessions.savedActivities })
           .from(togetherSessions).where(eq(togetherSessions.userId, owner)),
         db.select({
           eventId: guidedCalendarReports.eventId,
@@ -117,7 +142,7 @@ export function registerTogether(app: Express) {
         return true;
       });
       if(!ok)return res.status(409).json({error:"Your activity changed while answering. Reload; no session message was saved."});
-      return res.json({...next,reply});
+      return res.json({...workspaceView(next,before.savedActivities),reply});
     }catch{return res.status(503).json({error:"Conversation could not be verified. Your step is not marked complete."});}
   });
   app.post(path + "/calendar-outcome", requireAuth, async (req, res) => {
@@ -140,7 +165,7 @@ export function registerTogether(app: Express) {
         const current = { revision: saved.revision, session: saved.session };
         const next = reportGuidedCalendar(current, revision, status, Date.now());
         if (!next) return { error: "Your session changed. Reload before reporting an outcome.", code: 409 as const };
-        if (next === current) return { next };
+        if (next === current) return { next: workspaceView(next, saved.savedActivities) };
 
         const event = await readOwnedCalendarSource(tx, userId, source);
         if (!event) return { error: "This calendar activity changed or is unavailable. Your session is still saved.", code: 409 as const };
@@ -160,7 +185,7 @@ export function registerTogether(app: Express) {
         });
         await tx.update(togetherSessions).set({...next, updatedAt: values.reportedAt})
           .where(eq(togetherSessions.userId, userId));
-        return { next };
+        return { next: workspaceView(next, saved.savedActivities) };
       });
       if (result.error) return res.status(result.code).json({ error: result.error });
       return res.json(result.next);
@@ -168,12 +193,43 @@ export function registerTogether(app: Express) {
       return res.status(503).json({ error: "Calendar outcome save unconfirmed. Reload before reporting again." });
     }
   });
+  app.post(path + "/resume", requireAuth, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const parsed = z.object({
+      revision: z.number().int().nonnegative(), id: z.string().uuid(), expectedOwner: z.string().min(1).optional(),
+    }).strict().safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Choose a saved activity." });
+    const userId = req.session.userId!;
+    if (parsed.data.expectedOwner && parsed.data.expectedOwner !== userId) {
+      return res.status(409).json({ error: "Your account changed. Reopen this activity." });
+    }
+    try {
+      const result = await db.transaction(async tx => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
+        const [prior] = await tx.select().from(togetherSessions).where(eq(togetherSessions.userId, userId));
+        const selected = prior?.savedActivities.find(saved => saved.id === parsed.data.id);
+        if (!selected) return { error: "This saved activity is unavailable.", code: 404 as const };
+        if (prior.revision !== parsed.data.revision) {
+          return { error: "Your activity changed. Reload before continuing.", code: 409 as const };
+        }
+        const others = parkActivity(prior.session, prior.savedActivities.filter(saved => saved.id !== selected.id));
+        return { next: await writeWorkspace(tx, userId, { revision: prior.revision + 1, session: selected.session }, others) };
+      });
+      if (result.error) return res.status(result.code).json({ error: result.error });
+      return res.json(result.next);
+    } catch {
+      return res.status(503).json({ error: "Could not confirm the switch. Reload your saved activities." });
+    }
+  });
   app.put(path, requireAuth, async (req, res) => {
     res.set("Cache-Control", "private, no-store");
-    const parsed = recordSchema.safeParse(req.body);
+    const parsed = recordSchema.extend({ expectedOwner: z.string().min(1).optional() }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Invalid session." });
     const userId = req.session.userId!,
       { revision, session } = parsed.data;
+    if (parsed.data.expectedOwner && parsed.data.expectedOwner !== userId) {
+      return res.status(409).json({ error: "Your account changed. Reopen this activity." });
+    }
     try {
       const result = await db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
@@ -182,6 +238,15 @@ export function registerTogether(app: Express) {
           .from(togetherSessions)
           .where(eq(togetherSessions.userId, userId));
         if ((prior?.revision ?? 0) !== revision) return { error: "Session changed. Reload before continuing." };
+        const saved = prior?.savedActivities ?? [];
+        const matchesEntry = (previous: Session, requested: Session) => matchesGuidedActivity(previous, requested.plan) ||
+          Boolean(requested.entryPlan && matchesGuidedActivity(previous, requested.entryPlan));
+        const matchesActive = Boolean(session && prior?.session && matchesEntry(prior.session, session));
+        const parked = session && !matchesActive && saved.find(entry => matchesEntry(entry.session, session));
+        if (parked) {
+          const others = parkActivity(prior?.session, saved.filter(entry => entry.id !== parked.id));
+          return { next: await writeWorkspace(tx, userId, { revision: revision + 1, session: parked.session }, others) };
+        }
         const source = session?.plan.calendarSource;
         const previousSource = prior?.session?.plan.calendarSource;
         const sameSource = source && previousSource && guidedCalendarKey(source) === guidedCalendarKey(previousSource);
@@ -195,12 +260,8 @@ export function registerTogether(app: Express) {
         // Only the dedicated report endpoint can set a receipt.
         const calendarReceipt = sameSource ? prior?.session?.calendarReceipt : undefined;
         const next = { revision: revision + 1, session: session && { ...session, calendarReceipt } };
-        const updated = { ...next, updatedAt: new Date() };
-        await tx
-          .insert(togetherSessions)
-          .values({ userId, ...updated })
-          .onConflictDoUpdate({ target: togetherSessions.userId, set: updated });
-        return { next };
+        const others = session && !matchesActive ? parkActivity(prior?.session, saved) : saved;
+        return { next: await writeWorkspace(tx, userId, next, others) };
       });
       if (result.error) return res.status(409).json({ error: result.error });
       res.json(result.next);

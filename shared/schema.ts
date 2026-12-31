@@ -5150,11 +5150,12 @@ export const dwSupportPreferences=pgTable("dw_support_preferences",{
   updatedAt:timestamp("updated_at").notNull().defaultNow()
 });
 
-// A single private, resumable companion session per account.
+// One active guided activity and separately resumable records per account.
 export const togetherSessions = pgTable("dw_together_sessions", {
   userId: varchar("user_id").primaryKey().references(() => users.id, {onDelete:"cascade"}),
   revision: integer("revision").notNull(),
   session: jsonb("session").$type<import("./together").Session>(),
+  savedActivities: jsonb("saved_activities").notNull().$type<import("./together").SavedActivity[]>().default([]),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 

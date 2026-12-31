@@ -4,7 +4,7 @@ import type { Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { calendarEvents, guidedCalendarReports, users } from "@shared/schema";
-import { begin, starter, type RecordState } from "@shared/together";
+import { begin, change, starter, type RecordState, type TogetherWorkspaceState } from "@shared/together";
 import { guidedCalendarSource } from "@shared/guided-calendar-outcome";
 import type { CalendarOccurrenceView } from "@shared/calendar-occurrence";
 
@@ -167,6 +167,56 @@ describe.skipIf(!url)("guided calendar outcome persistence", () => {
     expect((await readWeek(owner)).guidedCalendarReports).toEqual(expect.arrayContaining([
       expect.objectContaining({ eventId: series.id, occurrenceStart: original, calendarAvailable: false, status: "completed", title: details.title }),
     ]));
+  });
+
+  it("switches between independently saved activities without resetting steps, notes or an outcome", async () => {
+    const { db } = dbModule;
+    const studyPlan = { ...starter("study"), title: "Review the workshop outline" };
+    const amendedPlan = { ...studyPlan, steps: studyPlan.steps.map((step, index) =>
+      index === 1 ? { ...step, text: "Review the second example in the outline." } : step) };
+    const study = { ...change(begin(amendedPlan, studyPlan), "done", Date.now()), note: "Keep the second example." };
+    const [event] = await db.insert(calendarEvents).values({
+      userId: owner, title: "A second activity",
+      startTime: "2027-02-16T19:00:00.000Z", endTime: "2027-02-16T19:30:00.000Z",
+    }).returning();
+    const workout = begin({ ...starter("workout"), calendarSource: guidedCalendarSource(event) });
+    const read = async () => (await (await request(owner, path)).json()) as TogetherWorkspaceState;
+    const write = async (revision: number, session: RecordState["session"]) => {
+      const response = await request(owner, path, "PUT", { revision, session, expectedOwner: owner });
+      expect(response.status).toBe(200);
+      return await response.json() as TogetherWorkspaceState;
+    };
+    const opened = await write((await read()).revision, study);
+    const switched = await write(opened.revision, workout);
+    expect(switched.session?.plan.calendarSource?.eventId).toBe(event.id);
+    const parked = switched.savedActivities!.find(item => item.plan.title === studyPlan.title)!;
+    expect(parked).toMatchObject({ index: 1, finished: false });
+    expect(parked).not.toHaveProperty("note");
+    const resume = { id: parked.id, revision: switched.revision };
+    expect((await request(other, path + "/resume", "POST", resume)).status).toBe(404);
+    expect((await request("", path + "/resume", "POST", resume)).status).toBe(401);
+    expect((await request(other, path + "/resume", "POST", { ...resume, expectedOwner: owner })).status).toBe(409);
+    const receipt = await request(owner, path + "/calendar-outcome", "POST", { revision: switched.revision, status: "completed" });
+    expect(receipt.status).toBe(200);
+    expect((await request(owner, path + "/resume", "POST", resume)).status).toBe(409);
+    const recovered = await request(owner, path + "/resume", "POST", { ...resume, revision: (await read()).revision });
+    expect(recovered.status).toBe(200);
+    expect((await read()).session).toEqual(study);
+    expect((await read()).savedActivities).toContainEqual(expect.objectContaining({
+      plan: workout.plan, finished: true,
+    }));
+    // A caller with the original exact plan also resumes its canonical saved record.
+    await write((await read()).revision, begin(workout.plan));
+    expect((await read()).session?.calendarReceipt?.status).toBe("completed");
+    const resumedByPlan = await write((await read()).revision, begin(studyPlan));
+    expect(resumedByPlan.session).toEqual(study);
+    const cleared = await write(resumedByPlan.revision, null);
+    expect(cleared.session).toBeNull();
+    expect(cleared.savedActivities?.some(item => item.plan.title === studyPlan.title)).toBe(false);
+    expect(cleared.savedActivities?.some(item => item.plan.calendarSource?.eventId === event.id)).toBe(true);
+    const reports = await db.select().from(guidedCalendarReports).where(eq(guidedCalendarReports.eventId, event.id));
+    expect(reports).toHaveLength(1);
+    expect(reports[0].status).toBe("completed");
   });
 });
 
