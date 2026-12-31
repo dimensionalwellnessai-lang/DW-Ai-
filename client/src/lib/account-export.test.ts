@@ -28,4 +28,23 @@ describe("account export recovery", () => {
     expect(result.exportStatus.complete).toBe(true);
     expect(result.exportStatus.unavailableSections).toEqual([]);
   });
+
+  it("exports only the confirmed owner’s shared learning choices", async () => {
+    const choices = { format: "listen", pace: "quick", depth: "overview" };
+    const endpoint = "/api/learning-preferences/sync?expectedOwner=fictional-a";
+    const request = vi.fn(async (url: RequestInfo | URL) => Response.json(url === endpoint
+      ? { ownerId: "fictional-a", revision: 4, choices } : null));
+    const result = await collectAccountExport(request, "fictional-a");
+    expect(result).toHaveProperty("learningPreferences", choices);
+    expect(request).toHaveBeenCalledWith(endpoint, { credentials: "include" });
+
+    const wrongOwner = await collectAccountExport(async url => Response.json(url === endpoint
+      ? { ownerId: "fictional-b", revision: 1, choices } : null), "fictional-a");
+    expect(wrongOwner).not.toHaveProperty("learningPreferences");
+    expect(wrongOwner.exportStatus.unavailableSections).toEqual(["learningPreferences"]);
+
+    const disabled = await collectAccountExport(async url => Response.json(url === endpoint
+      ? { ownerId: "fictional-a", revision: 5, choices: null } : null), "fictional-a");
+    expect(disabled).toHaveProperty("learningPreferences", null);
+  });
 });

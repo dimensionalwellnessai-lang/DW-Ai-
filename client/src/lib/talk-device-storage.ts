@@ -9,6 +9,7 @@ interface TalkDeviceSession<Message> {
   id: string;
   messages: Message[];
   systemContext?: string;
+  useLearningPreferences?: boolean;
 }
 
 export function readTalkDeviceSession<Message>(ownerId?: string): TalkDeviceSession<Message> | null {

@@ -12,6 +12,7 @@ import { buildCompanionContext } from "../lib/companion-context";
 import { rankFeedItems } from "../feed-engine";
 import { registerLifeOsRoutes } from "./life-os";
 import { registerDailyCheckinRoutes } from "./daily-checkins";
+import { registerLearningPreferencesRoutes } from "./learning-preferences";
 import { invalidateUserContext } from "../lib/user-context";
 import { fetchJourneyView } from "../lib/transformation-chat";
 
@@ -29,6 +30,7 @@ function inferRoute(type: string, category?: string | null): string | null {
 export function registerExperienceStateRoutes(app: Express): void {
   registerLifeOsRoutes(app);
   registerDailyCheckinRoutes(app);
+  registerLearningPreferencesRoutes(app);
 
   app.get("/api/coach-mode", requireAuth, async (req, res) => {
     res.set("Cache-Control", "private, no-store");

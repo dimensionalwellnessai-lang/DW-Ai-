@@ -317,6 +317,8 @@ export default function CalendarMonthPage() {
   const occurrence = exact && occurrenceDetail.data?.event.userId === owner ? occurrenceDetail.data : undefined;
   const candidate = exact ? occurrence?.event : detail.data;
   const selectedEvent = !detailMissing && candidate?.userId === owner ? candidate : undefined;
+  const relatedPlanHref = selectedEvent ? calendarActivityHref(selectedEvent) : undefined;
+  const opensSavedMeal = relatedPlanHref?.startsWith("/meal-prep?") && new URLSearchParams(relatedPlanHref.split("?")[1]).has("selected");
   const selected = ownedDetail ? (selectedEvent ? archivedEvent(selectedEvent,
     exact ? occurrence?.guidedStatus : reportedCalendarStatus(selectedEvent, outcomes.data)) : undefined) : fromSchedule || undefined;
   const seriesSettings = selectedEvent?.isRecurring && !occurrence;
@@ -485,7 +487,7 @@ export default function CalendarMonthPage() {
                         })}>Talk to DW about this event</JourneyLink>
                       </Button>}
                       {selectedEvent.linkedType === "task" && selectedEvent.linkedId && <Button variant="ghost" asChild className="min-h-11"><JourneyLink href={"/tasks?" + new URLSearchParams({ selected: selectedEvent.linkedId })}>Open linked task</JourneyLink></Button>}
-                      {calendarActivityHref(selectedEvent) && <Button variant="ghost" asChild className="min-h-11"><JourneyLink href={calendarActivityHref(selectedEvent)!}>Open related plan</JourneyLink></Button>}
+                      {relatedPlanHref && <Button variant="ghost" asChild className="min-h-11"><JourneyLink href={relatedPlanHref} data-testid={opensSavedMeal ? "calendar-open-linked-meal" : undefined}>{opensSavedMeal ? "Open linked meal" : "Open related plan"}</JourneyLink></Button>}
                     </div>
                     {selectedEvent.description && <div className="space-y-2"><h3 className="text-sm font-medium">Notes</h3><p className="whitespace-pre-wrap break-words text-sm">{selectedEvent.description}</p></div>}
                     <EventTasks eventId={selectedEvent.id} owner={owner} series={!!selectedEvent.isRecurring} />

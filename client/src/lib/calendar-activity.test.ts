@@ -34,6 +34,19 @@ describe("calendar activity navigation", () => {
     })).toBe("/workout");
   });
 
+  it("opens the linked saved meal while preserving explicit meal and plan links", () => {
+    expect(calendarActivityHref({ linkedType: "meal", linkedId: "dish & one", linkedRoute: "/meal-prep" })).toBe(
+      "/meal-prep?selected=dish+%26+one",
+    );
+    expect(calendarActivityHref({ linkedType: "meal", linkedId: "dish", linkedRoute: "/meal-prep?selected=saved" })).toBe(
+      "/meal-prep?selected=saved",
+    );
+    expect(calendarActivityHref({ linkedType: "meal", linkedId: "dish", linkedRoute: "/meal-prep?plan=saved" })).toBe(
+      "/meal-prep?plan=saved",
+    );
+    expect(calendarActivityHref({ linkedType: "meal", linkedRoute: "/meal-prep" })).toBe("/meal-prep");
+  });
+
   it("keeps external and unsupported links out of the in-app activity handoff", () => {
     expect(calendarActivityHref({ linkedRoute: "//example.org/workout" })).toBeUndefined();
     expect(calendarActivityHref({ linkedType: "none" })).toBeUndefined();

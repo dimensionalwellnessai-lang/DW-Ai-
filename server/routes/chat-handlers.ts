@@ -314,7 +314,10 @@ export async function smartChatHandler(req: Request, res: Response) {
       return res.status(400).json({ error: `Message is too long (max ${DW_MAX_MESSAGE_CONTENT_LENGTH} characters)` });
     }
 
-    const {support,meta:supportMeta,local}=await prepareChatSupport(message,req.session.userId,context,res);
+    const {support,meta:supportMeta,local}=await prepareChatSupport(message,req.session.userId,context,res,{
+      preferences: req.body.learningSupport,
+      history: conversationHistory,
+    });
     if(local)return res.json({...local,...supportMeta,...(triggerSuggestion?{suggestion:triggerSuggestion}:{})});
     const aiConfig = getAiConfigStatus();
     if (!aiConfig.configured || testOverride === "unconfigured") {

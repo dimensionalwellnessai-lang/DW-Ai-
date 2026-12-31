@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useLearningPreferences } from "@/hooks/use-learning-preferences";
 
-function LocalReading({ text }: { text: string }) {
+export function LocalReading({ text }: { text: string }) {
   const message = useRef<SpeechSynthesisUtterance | null>(null);
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState("");
@@ -27,7 +27,7 @@ function LocalReading({ text }: { text: string }) {
     const engine = window.speechSynthesis;
     const voice = engine?.getVoices().find(voice => voice.localService && /^en(?:-|$)/i.test(voice.lang));
     if (!voice || typeof SpeechSynthesisUtterance !== "function") {
-      setError("On-device audio isn’t available here. You can read these steps below.");
+      setError("On-device audio isn’t available here. You can read the text on this screen.");
       return;
     }
     const utterance = new SpeechSynthesisUtterance(text);
@@ -42,7 +42,7 @@ function LocalReading({ text }: { text: string }) {
     utterance.onerror = () => {
       message.current = null;
       setSpeaking(false);
-      setError("Couldn’t play on-device audio. You can read these steps below.");
+      setError("Couldn’t play on-device audio. You can read the text on this screen.");
     };
     engine.speak(utterance);
   }

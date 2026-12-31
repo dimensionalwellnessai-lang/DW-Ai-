@@ -21,7 +21,7 @@ for bin in drizzle-kit vitest tsc; do test -x "node_modules/.bin/$bin" || { echo
 git diff --check
 node_modules/.bin/drizzle-kit push --force
 node --input-type=commonjs -e '
- const {Client}=require("pg"),fs=require("fs");const c=new Client({connectionString:process.env.DATABASE_URL});(async()=>{await c.connect();for(let pass=0;pass<2;pass++)for(const f of fs.readdirSync("migrations").sort().filter(f=>/^00(49|5[0-7])_/.test(f)))await c.query(fs.readFileSync("migrations/"+f,"utf8"));await c.end()})().catch(e=>{console.error(e.message);process.exit(1)})
+ const {Client}=require("pg"),fs=require("fs");const c=new Client({connectionString:process.env.DATABASE_URL});(async()=>{await c.connect();for(let pass=0;pass<2;pass++)for(const f of fs.readdirSync("migrations").sort().filter(f=>/^00(49|5[0-8])_/.test(f)))await c.query(fs.readFileSync("migrations/"+f,"utf8"));await c.end()})().catch(e=>{console.error(e.message);process.exit(1)})
 '
 npm run check
 node_modules/.bin/vitest run --maxWorkers="${DWAI_TEST_WORKERS:-1}" --minWorkers=1

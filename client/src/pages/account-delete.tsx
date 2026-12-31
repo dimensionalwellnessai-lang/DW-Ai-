@@ -67,7 +67,7 @@ export default function AccountDeletePage() {
 
   const handleExportData = async () => {
     try {
-      const data = await collectAccountExport(fetch);
+      const data = await collectAccountExport(fetch, user?.id);
       if (!data.exportStatus.availableSections.length) {
         throw new Error("No export sections are available");
       }

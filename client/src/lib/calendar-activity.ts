@@ -35,6 +35,7 @@ export function calendarActivityHref(event: ActivityLink): string | undefined {
 
   const usesSelected = url.pathname === "/routines" ||
     (url.pathname === "/workout" && !legacyWorkout && event.linkedType === "workout") ||
+    (url.pathname === "/meal-prep" && event.linkedType === "meal" && !url.searchParams.has("plan")) ||
     url.pathname === "/daily-schedule";
   if (usesSelected && event.linkedId && !url.searchParams.has("selected")) {
     url.searchParams.set("selected", event.linkedId);

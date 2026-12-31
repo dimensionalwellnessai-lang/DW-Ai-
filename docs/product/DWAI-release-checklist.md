@@ -179,6 +179,18 @@ This checkpoint continues draft PR #327 from `4f65471ba25415cfe28b67ef29b071ab70
 | Learning and support | Optional format, pace and depth are scoped to the current account or guest on the device. A guide can show one step, a quick start or added context. Chat opens an editable draft. Listen requests only a local device voice with a readable fallback. An optional DW reset requires permission, yields to quiet mode, and can be dismissed for the day. |
 | Release boundary | The package uses fictional records and local recommendation logic. Native assistive technology, live audio and external providers, automatic external research, complete secondary-route acceptance and owner review of Home placement remain separate gates. |
 
+## Dec 30 companion continuity and saved meal review
+
+This checkpoint continues the same draft PR from `c247246eb21633f06673494343c697232e02e42f`. Home’s single personal carousel and Discover link remain the working arrangement during design review.
+
+| Journey | Acceptance and boundaries |
+| --- | --- |
+| Ask DW | Home transfers an editable draft. In the local preview, an explicit request to apply a budget can lead to one question about the person’s expenses, a conditional balance based on their answer and a follow-up. The reply creates no expense, task or Review outcome. General text entry remains available. The scope and conversation-level opt-out are visible in Conversation tools. Provider-backed open-ended replies and broader adaptation need separate verification. |
+| Request recovery | A failed network response shows an explicit retry. The transport only refreshes and retries after a confirmed CSRF rejection before handling. An uncertain mutation is never silently repeated. |
+| Learning choices | Device-only by default. A signed-in person can explicitly share format, pace and depth with their other devices and turn sync off. Account export includes this category. Reset-offer permission and Quiet stay under their existing controls. Local Listen can read supported replies with an on-device voice when available, with written text available throughout. |
+| Saved meals | The teal secondary surface shows the exact owned plan or meal and its ingredients and instructions. A linked Calendar event opens its saved meal. Cooking opens an editable DW draft. A deep link can ask a guest to sign in or explain that a saved record cannot be opened. Retry and return preserve the intended destination. Live meal generation still needs separate service verification. |
+| Release gate | Validate through the compiled mobile browser on fresh PostgreSQL with fictional users and external requests blocked. Keep native VoiceOver, on-device audio playback, live integrations, broader secondary actions and owner review separate from this checkpoint. |
+
 ## Owners and dependencies for remaining review
 
 - **Physical test devices:** iOS and Android for voice, microphone/camera permissions, native reminders, assistive technologies and interrupted sessions. Use consenting testers with fictional records.

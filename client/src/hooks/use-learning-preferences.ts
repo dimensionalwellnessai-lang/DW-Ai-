@@ -1,7 +1,8 @@
 import { useState, useSyncExternalStore } from "react";
 import { useAuth } from "@/hooks/use-auth";
+import { useLearningPreferenceSync } from "@/hooks/use-learning-preference-sync";
 import {
-  defaultLearningPreferences, isLearningFormat, normalizeLearningPreferences, type LearningPreferences,
+  defaultLearningPreferences, isLearningFormat, learningChoices, normalizeLearningPreferences, type LearningPreferences,
 } from "@shared/learning-preferences";
 
 const storageKey = (scope: string) => "dw:learning-preferences:v1:" + scope;
@@ -39,17 +40,17 @@ function subscribe(onChange: () => void) {
 
 export function useLearningPreferences() {
   const { user, hasKnownSession } = useAuth();
-  const scope = hasKnownSession ? user ? `owner:${user.id}` : "guest" : undefined;
+  const owner = hasKnownSession ? user?.id : undefined;
+  const scope = hasKnownSession ? owner ? `owner:${owner}` : "guest" : undefined;
   const snapshot = useSyncExternalStore(subscribe, () => storedSnapshot(scope), () => null);
   const [failedScope, setFailedScope] = useState<string>();
 
-  function setPreferences(changes: Partial<LearningPreferences>): boolean {
-    if (!scope) return false;
-    const updated = normalizeLearningPreferences({ ...readPreferences(storedSnapshot(scope)), ...changes });
+  function saveToDevice(target: string, changes: Partial<LearningPreferences>): boolean {
+    const updated = normalizeLearningPreferences({ ...readPreferences(storedSnapshot(target)), ...changes });
     try {
-      window.localStorage.setItem(storageKey(scope), JSON.stringify(updated));
+      window.localStorage.setItem(storageKey(target), JSON.stringify(updated));
     } catch {
-      setFailedScope(scope);
+      setFailedScope(target);
       return false;
     }
     setFailedScope(undefined);
@@ -57,11 +58,36 @@ export function useLearningPreferences() {
     return true;
   }
 
+  const account = useLearningPreferenceSync(owner, (previousOwner, choices) => { saveToDevice(`owner:${previousOwner}`, choices); });
+  const preferences = { ...readPreferences(snapshot), ...account.choices };
+
+  function setPreferences(changes: Partial<LearningPreferences>): boolean {
+    if (!scope) return false;
+    if (account.checking) {
+      const { resetOffers, ...shared } = changes;
+      const localSaved = resetOffers === undefined || saveToDevice(scope, { resetOffers });
+      return Object.keys(shared).length === 0 && localSaved;
+    }
+    if (!account.choices) return saveToDevice(scope, changes);
+
+    const { resetOffers, ...shared } = changes;
+    const localSaved = resetOffers === undefined || saveToDevice(scope, { resetOffers });
+    const updated = learningChoices(normalizeLearningPreferences({ ...account.choices, ...shared }));
+    const accountChanged = updated.format !== account.choices.format || updated.pace !== account.choices.pace || updated.depth !== account.choices.depth;
+    return (!accountChanged || account.change({ action: "update", choices: updated })) && localSaved;
+  }
+
   return {
-    preferences: readPreferences(snapshot),
+    preferences,
     ready: !!scope,
     error: failedScope && failedScope === scope ? "Couldn’t save learning preferences on this device." : null,
     setPreferences,
     reset: () => setPreferences(defaultLearningPreferences),
+    sync: {
+      available: account.available, ready: account.ready, checking: account.checking, enabled: account.enabled, pending: account.pending, error: account.error,
+      enable: () => account.change({ action: "enable", choices: learningChoices(readPreferences(storedSnapshot(scope))) }),
+      disable: () => account.change({ action: "disable" }),
+      recheck: account.recheck,
+    },
   };
 }

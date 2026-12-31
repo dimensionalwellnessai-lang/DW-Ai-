@@ -6900,6 +6900,18 @@ Return only valid JSON, no other text.`;
     }
   });
 
+  app.get("/api/meals/:id", requireAuth, async (req, res) => {
+    try {
+      const meal = await storage.getMeal(req.params.id);
+      if (!meal || meal.userId !== req.session.userId) {
+        return res.status(404).json({ error: "Meal not found" });
+      }
+      res.json(meal);
+    } catch {
+      res.status(500).json({ error: "Failed to load meal" });
+    }
+  });
+
   // Update a meal
   app.patch("/api/meals/:id", requireAuth, async (req, res) => {
     try {

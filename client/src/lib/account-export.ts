@@ -1,3 +1,5 @@
+import { isLearningChoices, learningPreferenceSyncPath, type LearningPreferenceSync } from "@shared/learning-preferences";
+
 // Keep the requested sections and their export keys explicit. A null result
 // is a valid empty section; HTTP failures and invalid JSON are not.
 export const ACCOUNT_EXPORT_SECTIONS = {
@@ -21,15 +23,26 @@ export const ACCOUNT_EXPORT_SECTIONS = {
   backgroundCheckins: "/api/operating-cycle/proactive",
 } as const;
 
-export async function collectAccountExport(request: typeof fetch) {
+export async function collectAccountExport(request: typeof fetch, expectedOwner?: string) {
   const data: Record<string, unknown> = {};
   const availableSections: string[] = [];
   const unavailableSections: string[] = [];
-  for (const [name, endpoint] of Object.entries(ACCOUNT_EXPORT_SECTIONS)) {
+  const sections: [string, string][] = Object.entries(ACCOUNT_EXPORT_SECTIONS);
+  if (expectedOwner) sections.push(["learningPreferences", learningPreferenceSyncPath + "?" + new URLSearchParams({ expectedOwner })]);
+  for (const [name, endpoint] of sections) {
     try {
       const response = await request(endpoint, { credentials: "include" });
       if (!response.ok) throw new Error("Section unavailable");
-      data[name] = await response.json();
+      const section = await response.json();
+      if (name === "learningPreferences") {
+        const receipt = section as Partial<LearningPreferenceSync> | null;
+        if (!receipt || receipt.ownerId !== expectedOwner || (receipt.choices !== null && !isLearningChoices(receipt.choices))) {
+          throw new Error("Learning preferences unavailable for this account");
+        }
+        data[name] = receipt.choices;
+      } else {
+        data[name] = section;
+      }
       availableSections.push(name);
     } catch {
       unavailableSections.push(name);

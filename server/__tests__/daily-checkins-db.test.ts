@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import express from "express";
 import { inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { feedInteractions, users } from "@shared/schema";
+import { dwLearningPreferenceSync, feedInteractions, users } from "@shared/schema";
 
 const testDb = process.env.DWAI_CYCLE_TEST_DB_URL;
 const owner = randomUUID();
@@ -114,5 +114,47 @@ describe.skipIf(!testDb)("daily check-ins and coaching preferences", () => {
     expect(await (await request(scopedPath(other), other)).json()).toEqual({ ownerId: other, dismissedIds: [] });
     const rows = await database.db.select().from(feedInteractions).where(inArray(feedInteractions.userId, [owner, other]));
     expect(rows).toHaveLength(1);
+  });
+
+  it("syncs only opted-in learning choices and rejects every stale write after revocation", async () => {
+    const path = "/api/learning-preferences/sync";
+    const by = (account: string) => path + "?" + new URLSearchParams({ expectedOwner: account });
+    const initial = { format: "chat", pace: "one-step", depth: "overview" };
+    const enable = { action: "enable", revision: 0, expectedOwner: owner, choices: initial };
+
+    expect((await request(by(owner))).status).toBe(401);
+    expect((await request(path, owner)).status).toBe(409);
+    expect((await request(by(owner), other)).status).toBe(409);
+    expect((await request(path, other, "PUT", enable)).status).toBe(409);
+    expect(await (await request(by(owner), owner)).json()).toEqual({ ownerId: owner, revision: 0, choices: null });
+    expect((await request(path, owner, "PUT", { ...enable, action: "update" })).status).toBe(409);
+    expect((await request(path, owner, "PUT", { ...enable, resetOffers: true })).status).toBe(400);
+    expect((await request(path, owner, "PUT", { ...enable, choices: { ...initial, quiet: true } })).status).toBe(400);
+    expect((await request(path, owner, "PUT", { ...enable, choices: { ...initial, format: "unknown" } })).status).toBe(400);
+
+    const enabled = await Promise.all([request(path, owner, "PUT", enable), request(path, owner, "PUT", enable)]);
+    expect(enabled.map(response => response.status).sort()).toEqual([200, 409]);
+    const readback = await request(by(owner), owner);
+    expect(readback.headers.get("cache-control")).toContain("no-store");
+    expect(await readback.json()).toEqual({ ownerId: owner, revision: 1, choices: initial });
+    expect(await (await request(by(other), other)).json()).toEqual({ ownerId: other, revision: 0, choices: null });
+
+    const changes = { action: "update", expectedOwner: owner, revision: 1, choices: { ...initial, depth: "detailed" } };
+    const changed = await request(path, owner, "PUT", changes);
+    expect(changed.status).toBe(200);
+    expect(await changed.json()).toEqual({ ownerId: owner, revision: 2, choices: changes.choices });
+
+    expect(await (await request(path, owner, "PUT", { action: "disable", expectedOwner: owner, revision: 2 })).json())
+      .toEqual({ ownerId: owner, revision: 3, choices: null });
+    expect((await request(path, owner, "PUT", changes)).status).toBe(409);
+    expect((await request(path, owner, "PUT", { ...changes, revision: 3 })).status).toBe(409);
+    expect((await request(path, owner, "PUT", enable)).status).toBe(409);
+    expect(await (await request(by(owner), owner)).json()).toEqual({ ownerId: owner, revision: 3, choices: null });
+    const [row] = await database.db.select().from(dwLearningPreferenceSync).where(inArray(dwLearningPreferenceSync.userId, [owner, other]));
+    expect(row).toEqual({ userId: owner, revision: 3, format: null, pace: null, depth: null });
+
+    expect((await request(path, other, "PUT", { ...enable, expectedOwner: other })).status).toBe(200);
+    await database.db.delete(users).where(inArray(users.id, [other]));
+    expect(await database.db.select().from(dwLearningPreferenceSync).where(inArray(dwLearningPreferenceSync.userId, [other]))).toEqual([]);
   });
 });

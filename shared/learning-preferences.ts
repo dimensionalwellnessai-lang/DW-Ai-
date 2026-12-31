@@ -24,11 +24,27 @@ export type LearningFormat = (typeof learningFormatChoices)[number]["id"];
 export type LearningPace = (typeof learningPaceChoices)[number]["id"];
 export type LearningDepth = (typeof learningDepthChoices)[number]["id"];
 
-export interface LearningPreferences {
+export interface LearningChoices {
   format: LearningFormat;
   pace: LearningPace;
   depth: LearningDepth;
+}
+
+export interface LearningPreferences extends LearningChoices {
   resetOffers: boolean;
+}
+
+export interface LearningPreferenceSync {
+  ownerId: string;
+  revision: number;
+  choices: LearningChoices | null;
+}
+
+export type LearningSyncAction = { action: "enable" | "update"; choices: LearningChoices } | { action: "disable" };
+export const learningPreferenceSyncPath = "/api/learning-preferences/sync";
+
+export function learningChoices({ format, pace, depth }: LearningChoices): LearningChoices {
+  return { format, pace, depth };
 }
 
 export const defaultLearningPreferences: Readonly<LearningPreferences> = {
@@ -45,6 +61,12 @@ export function isLearningPace(value: unknown): value is LearningPace {
 
 export function isLearningDepth(value: unknown): value is LearningDepth {
   return learningDepthChoices.some(choice => choice.id === value);
+}
+
+export function isLearningChoices(value: unknown): value is LearningChoices {
+  if (!value || typeof value !== "object" || Object.keys(value).length !== 3) return false;
+  const choices = value as Partial<LearningChoices>;
+  return isLearningFormat(choices.format) && isLearningPace(choices.pace) && isLearningDepth(choices.depth);
 }
 
 export function normalizeLearningPreferences(value: unknown): LearningPreferences {

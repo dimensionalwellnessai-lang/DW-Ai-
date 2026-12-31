@@ -57,6 +57,8 @@ import { useLearningPreferences } from "@/hooks/use-learning-preferences";
 import { LearningPreferenceFields } from "@/components/learning-preference-fields";
 import { SupportResetOffer } from "@/components/support-reset-offer";
 import { learningRequest } from "@/lib/learning-request";
+import { LocalReading } from "@/components/learning-guide-steps";
+import { learningChoices } from "@shared/learning-preferences";
 
 interface ChatMessage {
   role: "assistant" | "user" | "insight";
@@ -67,6 +69,7 @@ interface ChatMessage {
   suggestion?: ChatSuggestion;
   personSuggestion?: PersonSuggestion | null;
   triggeredByUserMessage?: string;
+  applicationSupport?: { listen: boolean };
 }
 
 type ChatSuggestion =
@@ -84,6 +87,7 @@ interface SavedSession {
   messageCount: number;
   messages: ChatMessage[];
   systemContext?: string;
+  useLearningPreferences?: boolean;
 }
 
 function generateSessionId(): string {
@@ -289,6 +293,8 @@ export function TalkItOutPage() {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [history, setHistory] = useState<SavedSession[]>(() => loadHistory(ownerId));
   const [initialSession] = useState(() => readTalkDeviceSession<ChatMessage>(ownerId));
+  const [usePreferences, setUsePreferences] = useState(initialSession?.useLearningPreferences !== false);
+  const localOnly = conversationStatus.data?.conversationLocalOnly;
   const sessionIdRef = useRef(initialSession?.id ?? generateSessionId());
   // Save as Learning Thread (Spec 13 PR C)
   const [saveThreadOpen, setSaveThreadOpen] = useState(false);
@@ -439,15 +445,16 @@ export function TalkItOutPage() {
 
   // Active conversation and imported context belong to the same person and session.
   useEffect(() => {
-    if (messages.length < 2 && !systemOverrideOverride) return;
+    if (messages.length < 2 && !systemOverrideOverride && usePreferences) return;
     try {
       writeTalkDeviceSession(ownerId, {
         id: sessionIdRef.current,
         messages,
         systemContext: systemOverrideOverride ?? undefined,
+        useLearningPreferences: usePreferences,
       });
     } catch { /* optional device storage */ }
-  }, [messages, ownerId, systemOverrideOverride]);
+  }, [messages, ownerId, systemOverrideOverride, usePreferences]);
 
   // Flush any staged insight payload after React has committed the messages update.
   // This guarantees capturedIndex and capturedText reflect the finalized state.
@@ -568,16 +575,18 @@ export function TalkItOutPage() {
       messageCount: messages.filter((m) => m.role !== "insight").length,
       messages,
       systemContext: systemOverrideOverride ?? undefined,
+      useLearningPreferences: usePreferences,
     };
     saveSessionToHistory(session, ownerId);
     setHistory(loadHistory(ownerId));
     // Attempt AI title generation once per session after 4 real messages
     const realCount = messages.filter((m) => m.role !== "insight").length;
-    if (!titleGenAttempted.current && realCount >= 4) {
+    if (localOnly === false && !titleGenAttempted.current && realCount >= 4 &&
+        !messages.some(message => message.applicationSupport)) {
       titleGenAttempted.current = true;
       titleMutation.mutate({ messages, sessionId: sessionIdRef.current });
     }
-  }, [messages, ownerId, systemOverrideOverride]);
+  }, [messages, ownerId, systemOverrideOverride, usePreferences, localOnly]);
 
   const handleNewConversation = useCallback(() => {
     stopSpeaking();
@@ -588,6 +597,7 @@ export function TalkItOutPage() {
     titleGenAttempted.current = false;
     setHistoryOpen(false);
     setSystemOverrideOverride(null);
+    setUsePreferences(true);
     try {
       localStorage.removeItem(talkDeviceKey("session", ownerId));
     } catch {
@@ -600,6 +610,7 @@ export function TalkItOutPage() {
     setMessages(session.messages);
     setLastFailedMessage(null);
     setSystemOverrideOverride(session.systemContext ?? null);
+    setUsePreferences(session.useLearningPreferences !== false);
     sessionIdRef.current = session.id;
     titleGenAttempted.current = true; // don't re-generate title for restored sessions
     setHistoryOpen(false);
@@ -767,11 +778,17 @@ export function TalkItOutPage() {
   }, [navigate]); // navigate is stable (wouter hook ref), included for correctness
 
   const chatMutation = useMutation({
-    mutationFn: async (message: string) => {
+    networkMode: "always",
+    mutationFn: async ({ message, history }: { message: string; history: ChatMessage[] }) => {
       const response = await apiRequest("POST", "/api/chat/smart", {
         message,
         context: "talk-it-out",
-        conversationHistory: messages.slice(-10),
+        conversationHistory: history,
+        ...(localOnly ? {
+          learningSupport: usePreferences
+            ? { enabled: true, ...learningChoices(learning.preferences) }
+            : { enabled: false },
+        } : {}),
         systemOverride: systemOverrideOverride || TALK_SYSTEM_PROMPT,
         // Hysteresis: tell the picker which lane we're already in so it
         // requires a clearly stronger signal to switch lanes mid-thread.
@@ -779,7 +796,7 @@ export function TalkItOutPage() {
       });
       return response.json();
     },
-    onSuccess: (data, variables) => {
+    onSuccess: (data, { message: userMessage }) => {
       sendInFlight.current = false;
       if (data && Object.prototype.hasOwnProperty.call(data, "journey")) {
         void queryClient.invalidateQueries({ queryKey: ["/api/transformation"] });
@@ -792,14 +809,16 @@ export function TalkItOutPage() {
       // the state update, guaranteeing the captured values are correct even in
       // React 18 Concurrent Mode where the updater may run asynchronously.
       setMessages((prev) => {
-        const processedWithHistory = postProcessAssistantMessage({
+        const applicationSupport: ChatMessage["applicationSupport"] =
+          typeof data?.applicationSupport?.listen === "boolean" ? data.applicationSupport : undefined;
+        const processedWithHistory = applicationSupport ? { text: data.response } : postProcessAssistantMessage({
           assistantText: data.response,
-          userMessage: variables,
+          userMessage,
           conversationHistory: prev,
         });
-        if (data.response) {
+        if (data.response && !applicationSupport && localOnly === false) {
           pendingInsightRef.current = {
-            userText: variables,
+            userText: userMessage,
             assistantText: processedWithHistory.text,
             source: {
               surface: "talk",
@@ -821,7 +840,8 @@ export function TalkItOutPage() {
           {
             role: "assistant",
             content: processedWithHistory.text,
-            ...(suggestion ? { suggestion, triggeredByUserMessage: variables } : {}),
+            ...(applicationSupport ? { applicationSupport } : {}),
+            ...(suggestion ? { suggestion, triggeredByUserMessage: userMessage } : {}),
             ...(personSuggestion ? { personSuggestion } : {}),
           },
         ];
@@ -843,14 +863,14 @@ export function TalkItOutPage() {
         }, 1200);
       }
       setIsTyping(false);
-      if (voiceModeActiveRef.current && data.response && !voiceConvOpenRef.current) {
+      if (localOnly === false && !data.applicationSupport && voiceModeActiveRef.current && data.response && !voiceConvOpenRef.current) {
         speakDWResponse(data.response);
       }
     },
-    onError: (error, variables) => {
+    onError: (error, { message: userMessage }) => {
       sendInFlight.current = false;
       if (!conversationMounted.current) return;
-      setLastFailedMessage(variables);
+      setLastFailedMessage(userMessage);
       const errDetail = parseApiError(error);
       const status = error instanceof Error ? /^([45]\d\d): /.exec(error.message)?.[1] : undefined;
       const isGuestLimit = status === "429" && errDetail.toLowerCase().includes("guest chat limit");
@@ -867,6 +887,10 @@ export function TalkItOutPage() {
       setIsTyping(false);
     },
   });
+
+  const sendChat = useCallback((message: string, history = messages) => {
+    chatMutation.mutate({ message, history: history.slice(-10) });
+  }, [chatMutation, messages]);
 
   const openRequestedBodyScan = useCallback((message: string) => {
     if (!requestsBodyScan(message)) return false;
@@ -904,7 +928,7 @@ export function TalkItOutPage() {
     setInput("");
     setLastFailedMessage(null);
     setIsTyping(true);
-    chatMutation.mutate(userMessage);
+    sendChat(userMessage);
   };
 
   const handleVoiceSend = useCallback((text: string) => {
@@ -920,8 +944,8 @@ export function TalkItOutPage() {
     setMessages((prev) => [...prev, { role: "user", content: text }]);
     setLastFailedMessage(null);
     setIsTyping(true);
-    chatMutation.mutate(text);
-  }, [chatMutation, isLoggedIn, openRequestedBodyScan, openRequestedTogether]);
+    sendChat(text);
+  }, [sendChat, isLoggedIn, openRequestedBodyScan, openRequestedTogether]);
 
   const handleCrisisResume = (responseMessage?: string, sendToAI?: boolean) => {
     const messageToSend = pendingCrisisMessage;
@@ -933,7 +957,7 @@ export function TalkItOutPage() {
       sendInFlight.current = true;
       setMessages((prev) => [...prev, { role: "user", content: messageToSend }]);
       setIsTyping(true);
-      chatMutation.mutate(messageToSend);
+      sendChat(messageToSend);
     } else if (responseMessage) {
       if (messageToSend) {
         setMessages((prev) => [...prev, { role: "user", content: messageToSend }]);
@@ -1384,6 +1408,7 @@ export function TalkItOutPage() {
                         {message.content}
                       </ReactMarkdown>
                     </div>
+                    {message.applicationSupport?.listen && <LocalReading text={message.content} />}
                     {/* Save Plan button — appears on substantial DW responses */}
                     {message.content.length > 350 && (
                       <div className="pt-1">
@@ -1435,19 +1460,19 @@ export function TalkItOutPage() {
                         </Button>
                       </div>
                     )}
-                    {message.isError && lastFailedMessage ? (
+                    {message.isError && index === messages.length - 1 && lastFailedMessage ? (
                       <div className="pt-1">
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-7 text-xs gap-1.5 text-muted-foreground hover:text-primary"
+                          className="min-h-11 text-xs gap-1.5 text-muted-foreground hover:text-primary"
                           onClick={() => {
                             if (sendInFlight.current) return;
                             sendInFlight.current = true;
                             setLastFailedMessage(null);
                             setMessages((prev) => prev.slice(0, -1));
                             setIsTyping(true);
-                            chatMutation.mutate(lastFailedMessage);
+                            sendChat(lastFailedMessage, messages.slice(0, -2));
                           }}
                           data-testid="button-retry-message"
                         >
@@ -1504,7 +1529,7 @@ export function TalkItOutPage() {
                   <ScanLine className="h-4 w-4" aria-hidden="true" /> Body Scan
                 </Button>
                 <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => journey.open("/life-system-import")}>Import a file</Button>
-                <Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5" aria-pressed={voiceModeActive}
+                {localOnly === false && <Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5" aria-pressed={voiceModeActive}
                   onClick={() => {
                     const next = !voiceModeActive;
                     setVoiceModeActive(next);
@@ -1513,7 +1538,7 @@ export function TalkItOutPage() {
                   }} data-testid="button-voice-mode-toggle">
                   {voiceModeActive ? <Volume2 className="h-4 w-4" aria-hidden="true" /> : <VolumeX className="h-4 w-4" aria-hidden="true" />}
                   Spoken replies
-                </Button>
+                </Button>}
                 {!showWelcome && (
                   <Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5" onClick={() => setVoiceConvOpen(true)} data-testid="button-open-voice-conversation">
                     <Headphones className="h-4 w-4" aria-hidden="true" /> Speak with DW
@@ -1535,6 +1560,14 @@ export function TalkItOutPage() {
                   </Button>
                 )}
               </div>
+              {localOnly && <div className="pb-2">
+                <label className="flex min-h-11 items-center gap-2 text-xs">
+                  <input type="checkbox" checked={usePreferences} onChange={event => setUsePreferences(event.target.checked)}
+                    aria-describedby="local-learning-scope" />
+                  Use learning preferences in this conversation
+                </label>
+                <p id="local-learning-scope" className="text-xs text-muted-foreground">Available when talking through how to apply a budget in this preview.</p>
+              </div>}
               {chatModeReasonOpen && chatModeReason && <p className="pb-2 text-xs text-muted-foreground" data-testid="text-chat-mode-reason">{chatModeReason}</p>}
             </details>
             {!showWelcome && (
@@ -1674,7 +1707,7 @@ export function TalkItOutPage() {
                 setMessages((prev) => [...prev, { role: "user", content: pendingLifeSystemText }]);
                 setInput(draft => draft.trim() === pendingLifeSystemText ? "" : draft);
                 setIsTyping(true);
-                chatMutation.mutate(pendingLifeSystemText);
+                sendChat(pendingLifeSystemText);
                 setPendingLifeSystemText("");
               }}
             >

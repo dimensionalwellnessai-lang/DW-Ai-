@@ -5150,6 +5150,20 @@ export const dwSupportPreferences=pgTable("dw_support_preferences",{
   updatedAt:timestamp("updated_at").notNull().defaultNow()
 });
 
+// Null choices retain the last revision after account sync is turned off.
+export const dwLearningPreferenceSync = pgTable("dw_learning_preference_sync", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  revision: integer("revision").notNull(),
+  format: text("format").$type<import("./learning-preferences").LearningFormat>(),
+  pace: text("pace").$type<import("./learning-preferences").LearningPace>(),
+  depth: text("depth").$type<import("./learning-preferences").LearningDepth>(),
+}, t => [check("dw_learning_preference_sync_choices", sql`
+  num_nonnulls(${t.format}, ${t.pace}, ${t.depth}) = 0 OR
+  (num_nonnulls(${t.format}, ${t.pace}, ${t.depth}) = 3 AND
+    ${t.format} IN ('anything', 'read', 'watch', 'listen', 'chat', 'try') AND
+    ${t.pace} IN ('flexible', 'one-step', 'steady', 'quick') AND ${t.depth} IN ('flexible', 'overview', 'detailed'))
+`)]);
+
 // One active guided activity and separately resumable records per account.
 export const togetherSessions = pgTable("dw_together_sessions", {
   userId: varchar("user_id").primaryKey().references(() => users.id, {onDelete:"cascade"}),

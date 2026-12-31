@@ -279,8 +279,10 @@ function FirstRunGuard({ children }: { children: React.ReactNode }) {
   // Normalize the older Month link before the canonical Calendar entry guard.
   if (location === "/calendar/month" && isRouteEnabled("/calendar")) return <>{children}</>;
 
-  // After session verification, Calendar can show its sign-in entry to guests.
-  if (!user && hasKnownSession && isCalendarEntryPath(location)) return <>{children}</>;
+  // These views can explain sign-in before onboarding without reading owned data.
+  const routeParams = new URLSearchParams(search);
+  const savedMealLink = location === "/meal-prep" && (routeParams.has("plan") || routeParams.has("selected"));
+  if (!user && hasKnownSession && (isCalendarEntryPath(location) || savedMealLink)) return <>{children}</>;
 
   // /paywall is accessible after onboarding redirect — don't gate it (allow query params too)
   if (location.startsWith("/paywall") || location.startsWith("/upgrade")) {
@@ -598,7 +600,7 @@ function AppContent() {
   const conversation = location === "/talk";
   const lakeReview = home || conversation || calendarShell ||
     location === "/my-life" || location === "/my-plan" ||
-    location === "/weekly-review" || location === "/calendar/manage" || location === "/feed";
+    location === "/weekly-review" || location === "/calendar/manage" || location === "/feed" || location === "/meal-prep";
   const [demoActive, setDemoActive] = useState(() => isDemoMode());
   const isOnline = useSyncExternalStore(subscribeToConnection, getConnectionState, () => true);
   const waitingForConnection = useIsMutating({ predicate: (mutation) => mutation.state.isPaused }) > 0;
