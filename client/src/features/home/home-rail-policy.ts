@@ -3,10 +3,15 @@ import type { JourneyView } from "@shared/transformation";
 import type { ExecutionSummary } from "@shared/execution";
 import { guidedActivityFinished, type TogetherWorkspaceState } from "@shared/together";
 
-export const railIds = ["transition","journey","resume","work"] as const;
+export const railIds = ["transition", "journey", "resume", "work", "wellness", "meals", "finances", "plan", "cosmic", "conversation"] as const;
 export type RailId = typeof railIds[number];
-type HomeRailCardId = RailId | "setup" | "capacity";
-export const railLabels:Record<RailId,string> = {transition:"Now & next",journey:"Becoming Me",resume:"Resume with DW",work:"DW’s work"};
+type PersonalArea = Exclude<RailId, "transition" | "journey" | "resume" | "work">;
+export type HomeRailCardId = RailId | "setup" | "capacity" | "together";
+export const railLabels: Record<RailId, string> = {
+  transition: "Now & next", journey: "Becoming Me", resume: "Resume with DW", work: "DW’s work",
+  wellness: "Wellness insights", meals: "Meals and recipes", finances: "Financial picture",
+  plan: "Master Life Plan", cosmic: "Cosmic", conversation: "Unsent conversations",
+};
 export function validRailPin(value:unknown):value is RailId {
   return railIds.includes(value as RailId);
 }
@@ -53,8 +58,9 @@ export function rankHomeRail(input:{
   now:number; transitions?:TransitionView; journey?:JourneyView|null;
   execution?:ExecutionSummary; session?:TogetherWorkspaceState; pin?:RailId|null;
   reducedCapacity?:boolean; setupAvailable?:boolean;
+  areas?: PersonalArea[]; canStartTogether?: boolean; activeMealPlan?: boolean;
 }):HomeRailCardId[] {
-  const { now, transitions, journey, execution, session, pin, reducedCapacity, setupAvailable } = input;
+  const { now, transitions, journey, execution, session, pin, reducedCapacity, setupAvailable, areas = [] } = input;
   const transition = transitions ? homeTransition(transitions, now) : null;
   const resume = hasSavedSession(session);
   const workNeedsAttention = workAwaitingAttention(execution) > 0;
@@ -67,6 +73,11 @@ export function rankHomeRail(input:{
   if (transition?.timing === "recent") priorities.push("transition");
   if (workNeedsAttention) priorities.push("work");
   if (journey?.status === "active") priorities.push("journey");
+  if (areas.includes("conversation")) priorities.push("conversation");
+  const hour = new Date(now).getHours();
+  if (input.activeMealPlan && areas.includes("meals") && hour >= 11 && hour < 20) priorities.push("meals");
   priorities.push("transition", "journey", "work");
+  if (input.canStartTogether && !resume) priorities.push("together");
+  priorities.push(...areas);
   return [...new Set(priorities)];
 }

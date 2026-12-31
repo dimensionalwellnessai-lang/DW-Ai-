@@ -233,13 +233,13 @@ export function useTutorial() {
   return context;
 }
 
-export function useTutorialStart(pageId: string, delay = 500) {
+export function useTutorialStart(pageId: string, delay = 500, enabled = true) {
   const { startTutorial, hasSeenTutorial } = useTutorial();
 
   useEffect(() => {
     // Skip the timer entirely in automated test runs so the test runner
     // never has to race a delayed coach-mark popping in.
-    if (isE2ETestMode()) return;
+    if (!enabled || isE2ETestMode()) return;
     if (hasSeenTutorial(pageId)) return;
 
     const timer = setTimeout(() => {
@@ -247,5 +247,5 @@ export function useTutorialStart(pageId: string, delay = 500) {
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [pageId, startTutorial, hasSeenTutorial, delay]);
+  }, [pageId, startTutorial, hasSeenTutorial, delay, enabled]);
 }

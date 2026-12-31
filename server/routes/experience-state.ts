@@ -1,8 +1,11 @@
 import type { Express } from "express";
 import { z } from "zod";
-import { coachingModeEnum } from "@shared/schema";
+import { and, eq, sql } from "drizzle-orm";
+import { coachingModeEnum, feedInteractions } from "@shared/schema";
+import { discoveryGuidePath, discoveryInteractionType, getDiscoveryGuide } from "@shared/home-discovery";
 
 import { storage } from "../storage";
+import { db } from "../db";
 import { requireAuth } from "./_shared";
 import { DISCOVER_STATIC_LIBRARY } from "../discover-static";
 import { buildCompanionContext } from "../lib/companion-context";
@@ -244,10 +247,19 @@ export function registerExperienceStateRoutes(app: Express): void {
 
   app.get("/api/feed/interactions", requireAuth, async (req, res) => {
     try {
+      const userId = req.session.userId!;
+      if (req.query.scope === discoveryInteractionType) {
+        res.set("Cache-Control", "private, no-store");
+        if (req.query.expectedOwner !== userId) return res.status(409).json({ error: "The signed-in account changed." });
+        const items = await db.selectDistinct({ contentId: feedInteractions.contentId }).from(feedInteractions)
+          .where(and(eq(feedInteractions.userId, userId), eq(feedInteractions.contentType, discoveryInteractionType),
+            eq(feedInteractions.action, "hide"), eq(feedInteractions.state, "active")));
+        return res.json({ ownerId: userId, dismissedIds: items.map(item => item.contentId).filter((id): id is string => !!id) });
+      }
       const action = typeof req.query.action === "string" ? req.query.action : undefined;
       const items = action
-        ? await storage.getFeedInteractionsByAction(req.session.userId!, action)
-        : await storage.getFeedInteractions(req.session.userId!);
+        ? await storage.getFeedInteractionsByAction(userId, action)
+        : await storage.getFeedInteractions(userId);
       res.json({ items });
     } catch (error) {
       console.error("GET /api/feed/interactions error:", error);
@@ -265,12 +277,33 @@ export function registerExperienceStateRoutes(app: Express): void {
       collectionKey: z.string().optional(),
       topic: z.string().optional(),
       state: z.enum(["active", "cleared"]).optional(),
+      expectedOwner: z.string().min(1).optional(),
     });
 
     try {
       const body = bodySchema.parse(req.body);
+      const userId = req.session.userId!;
+      if (body.contentType === discoveryInteractionType) {
+        if (body.expectedOwner !== userId) return res.status(409).json({ error: "The signed-in account changed." });
+        const guide = getDiscoveryGuide(body.contentId ?? null);
+        if (!guide || body.action !== "hide" || body.state === "cleared") {
+          return res.status(400).json({ error: "Choose a Discovery guide to dismiss." });
+        }
+        await db.transaction(async tx => {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${discoveryInteractionType}:${userId}:${guide.id}`}))`);
+          const [receipt] = await tx.select({ id: feedInteractions.id }).from(feedInteractions)
+            .where(and(eq(feedInteractions.userId, userId), eq(feedInteractions.contentId, guide.id),
+              eq(feedInteractions.contentType, discoveryInteractionType), eq(feedInteractions.action, "hide"), eq(feedInteractions.state, "active"))).limit(1);
+          if (!receipt) await tx.insert(feedInteractions).values({
+            userId, contentId: guide.id, contentType: discoveryInteractionType, contentTitle: guide.title,
+            contentUrl: discoveryGuidePath(guide.id), collectionKey: guide.category, action: "hide", state: "active",
+          });
+        });
+        res.set("Cache-Control", "private, no-store");
+        return res.json({ ownerId: userId, dismissedId: guide.id });
+      }
       const created = await storage.createFeedInteraction({
-        userId: req.session.userId!,
+        userId,
         contentId: body.contentId,
         contentType: body.contentType,
         contentTitle: body.contentTitle,

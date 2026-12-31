@@ -1,6 +1,7 @@
 import { supportModes,supportModeLabels,supportDomains,defaultInteraction,quietActive,type Interaction,type SupportDomain,type SupportMode } from "@shared/support-modes";
 import { useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
+import { LearningPreferenceFields } from "@/components/learning-preference-fields";
 import { supportPreferenceSchema } from "@shared/recovery";
 import { Link } from "wouter";
 import { useMutation,useQuery } from "@tanstack/react-query";
@@ -59,6 +60,7 @@ function OwnerSupportPreferences({userId}:{userId:string}){
     {q.isPending&&<p role="status">Loading your saved preferences…</p>}
     {q.isError&&<p role="alert">Preferences unavailable. {parseApiError(q.error)} <Button variant="ghost" size="sm" onClick={()=>q.refetch()}>Retry</Button></p>}
     {q.data&&!q.isError&&<Preferences key={q.data.revision} settings={q.data} expanded/>}
+    <LearningPreferenceFields allowResetOffers />
   </section>;
 }
 const laneLabels={calendar:"Calendar",knowledge:"Knowledge",execution:"Assignments",journey:"Life plan",notifications:"Notifications"};

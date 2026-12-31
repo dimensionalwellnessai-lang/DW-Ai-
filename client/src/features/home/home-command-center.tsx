@@ -54,6 +54,7 @@ import { buildDashboardAdaptiveState } from "./dashboard-adaptation";
 import { homeChatIntentHref } from "./home-chat-intent";
 import { EVENTS, trackEvent } from "@/lib/analytics";
 import type { OnboardingIntent, OnboardingReasonId, PriorityAssignment } from "@shared/onboardingPrioritization";
+import { discoveryResearchPath } from "@shared/home-discovery";
 
 const LS_VOICE_ONBOARDING_COMPLETED = "dw_voice_onboarding_completed";
 const LS_VOICE_ONBOARDING_SKIPPED = "dw_voice_onboarding_skipped";
@@ -717,6 +718,8 @@ export default function HomeCommandCenter() {
 
   const showSetupPriority = showOnboardingCard || showFinishSetupCard;
   const priorityCard = renderPriorityCard();
+  const hasMoreDiscovery = isFeatureEnabled("exploreCard") || isFeatureEnabled("entertainmentCard")
+    || isFeatureEnabled("creatorsCard") || isFeatureEnabled("companionshipCard");
   return (
     <div className="lake-home flex min-h-0 flex-1 flex-col" data-testid="home-lake-scene" data-daypart={daypart}>
       <header className="lake-sky shrink-0">
@@ -795,7 +798,17 @@ export default function HomeCommandCenter() {
       <div ref={homeScroll} className="min-h-0 flex-1 overflow-y-auto" data-testid="home-scroll-region">
         <div className="lake-dashboard lake-dashboard-content space-y-4">
           <HomeConversationComposer key={user?.id ?? "guest"} owner={user?.id} />
-          <AdaptiveHomeRail reducedCapacity={checkedInWithLowCapacity} setupCard={showSetupPriority ? <section data-testid="section-priority-card">{priorityCard}</section> : undefined} />
+          <AdaptiveHomeRail
+            reducedCapacity={checkedInWithLowCapacity}
+            setupCard={showSetupPriority ? <section data-testid="section-priority-card">{priorityCard}</section> : undefined}
+            following={
+              <div>
+                <JourneyLink href={discoveryResearchPath} className="lake-soft-link" data-testid="home-discovery-link">
+                  <Compass className="size-4" aria-hidden="true" /> Discover something <ChevronRight className="size-4" aria-hidden="true" />
+                </JourneyLink>
+              </div>
+            }
+          />
           {!user && <JourneyLink href="/login" className="inline-flex min-h-11 items-center text-sm text-primary">Sign in to save your plan and activity</JourneyLink>}
           {user && <div className="flex flex-wrap items-center justify-between gap-x-3 px-1">
             <JourneyLink href="/my-life" className="lake-soft-link">Master Life Plan <ChevronRight className="size-4" aria-hidden="true" /></JourneyLink>
@@ -877,11 +890,11 @@ export default function HomeCommandCenter() {
           {!suppressPrompts && isFeatureEnabled("dwProactiveNotices") && <DwNoticed />}
 
           </HomeDetails>}
-          <HomeDetails owner={user?.id} testId="home-discovery-disclosure" label="Discover something">
+          {hasMoreDiscovery && <HomeDetails owner={user?.id} testId="home-discovery-disclosure" label="More ways to explore with DW">
             <div className="grid gap-3 sm:grid-cols-2">
               <ExploreCard /><EntertainmentCard /><CreatorsCard /><CompanionshipCard />
             </div>
-          </HomeDetails>
+          </HomeDetails>}
           {user && (
             <HomeDetails owner={user.id} testId="home-shortcuts-disclosure" label="Home shortcuts"><LifeShortcuts /></HomeDetails>
           )}

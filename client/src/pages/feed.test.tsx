@@ -44,6 +44,18 @@ describe("Explore continuity", () => {
     mocks.toast.mockReset();
   });
 
+  it("researches local guides and offers a source only on explicit navigation", async () => {
+    showExplore("/feed?tab=research");
+    fireEvent.click(screen.getByRole("button", { name: "Science" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search local guides" }), { target: { value: "shadow" } });
+    fireEvent.click(screen.getByRole("link", { name: /Track a shadow/ }));
+    expect(await screen.findByRole("heading", { name: "Track a shadow" })).toBeInTheDocument();
+    const source = screen.getByRole("link", { name: "Changing Shadows" });
+    expect(source).toHaveAttribute("href", "https://sunearthday.nasa.gov/2007/materials/changing_shadows.pdf");
+    expect(source).toHaveAttribute("rel", "noopener noreferrer");
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
   it("offers a sign-in return path for Saved and makes no owned guest requests", async () => {
     mocks.request.mockResolvedValue(Response.json({ items: [discovery], hasMore: false, nextCursor: null }));
     showExplore("/feed?tab=saved&filter=article");

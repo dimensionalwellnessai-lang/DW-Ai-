@@ -976,16 +976,29 @@ const VIDEO_CATEGORIES = [
 ];
 
 function DbPlanMeals({ planId, onCook }: { planId: string; onCook: (meal: Meal) => void }) {
-  const { data: meals = [], isLoading } = useQuery<Meal[]>({
-    queryKey: ["/api/meal-plans", planId, "meals"],
-    queryFn: async () => {
-      const res = await fetch(`/api/meal-plans/${planId}/meals`, { credentials: "include" });
+  const { user } = useAuth();
+  const query = useQuery<Meal[]>({
+    queryKey: ["/api/meal-plans", user?.id, planId, "meals"],
+    queryFn: async ({ signal }) => {
+      const res = await fetch(`/api/meal-plans/${encodeURIComponent(planId)}/meals`, { credentials: "include", signal });
       if (!res.ok) throw new Error("Failed to fetch meals");
       return res.json();
     },
+    enabled: Boolean(user),
+    retry: false,
   });
+  const meals = query.data?.filter(meal => meal.userId === user?.id) ?? [];
 
-  if (isLoading) {
+  if (query.isPaused && !query.data) {
+    return <p role="status" className="mt-3 border-t pt-3 text-sm">Reconnect to load the meals in this plan.</p>;
+  }
+  if (query.isError && !query.data) {
+    return <div className="mt-3 space-y-2 border-t pt-3" role="status">
+      <p className="text-sm">Couldn’t load meals for this plan.</p>
+      <Button size="sm" variant="outline" className="min-h-11" onClick={() => void query.refetch()}>Retry meals</Button>
+    </div>;
+  }
+  if (query.isPending) {
     return (
       <div className="mt-3 pt-3 border-t">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -1004,14 +1017,15 @@ function DbPlanMeals({ planId, onCook }: { planId: string; onCook: (meal: Meal) 
     );
   }
 
-  // Group meals by day (extract day from title like "Monday Breakfast")
+  const dayOrder = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Other"];
+  // Older imported plans may encode the day in the title.
   const mealsByDay: Record<string, Meal[]> = {};
   for (const meal of meals) {
-    const day = meal.title?.split(" ")[0] || "Other";
+    const firstWord = meal.title?.trim().split(/\s+/)[0]?.toLowerCase();
+    const day = dayOrder.find(label => label.toLowerCase() === firstWord) ?? "Other";
     if (!mealsByDay[day]) mealsByDay[day] = [];
     mealsByDay[day].push(meal);
   }
-  const dayOrder = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday","Other"];
   const sortedDays = Object.keys(mealsByDay).sort((a,b) => dayOrder.indexOf(a) - dayOrder.indexOf(b));
 
   return (
@@ -1059,12 +1073,15 @@ function DbPlanMeals({ planId, onCook }: { planId: string; onCook: (meal: Meal) 
 }
 
 export default function MealPrepPage() {
-  const ownerId = useAuth().user?.id;
+  const { user, hasKnownSession } = useAuth();
+  const ownerId = user?.id;
   usePageMeta("Nutrition", "Plan meals, track nutrition, and discover healthy recipes.");
   const [, setLocation] = useLocation();
   const searchParams = useSearch();
-  const urlCategory = new URLSearchParams(searchParams).get("category");
-  useTutorialStart("meal-prep", 1000);
+  const mealPageParams = new URLSearchParams(searchParams);
+  const urlCategory = mealPageParams.get("category");
+  const requestedPlan = mealPageParams.get("plan");
+  useTutorialStart("meal-prep", 1000, !requestedPlan);
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [prefs, setPrefs] = useState<MealPrepPreferences | null>(getMealPrepPreferences());
   const [savedMeals, setSavedMeals] = useState<SavedRoutine[]>(getSavedRoutinesByType("meal_plan"));
@@ -1073,6 +1090,8 @@ export default function MealPrepPage() {
   const [filterType, setFilterType] = useState<"all" | "homemade" | "store">("all");
   const [expandedPlan, setExpandedPlan] = useState<number | null>(null);
   const [expandedDbPlan, setExpandedDbPlan] = useState<string | null>(null);
+  const focusedPlan = useRef<string | null>(null);
+  const planHeading = useRef<HTMLHeadingElement>(null);
   const [expandedMeal, setExpandedMeal] = useState<string | null>(null);
   const [cookingMeal, setCookingMeal] = useState<Meal | null>(null);
   const [videoCategory, setVideoCategory] = useState("All");
@@ -1095,9 +1114,28 @@ export default function MealPrepPage() {
   const [selectedNutritionCategory, setSelectedNutritionCategory] = useState<string | null>(urlCategory);
 
   // DB meal plans from life system import
-  const { data: dbMealPlans = [] } = useQuery<MealPlan[]>({
-    queryKey: ["/api/meal-plans"],
+  const ownedPlans = useQuery<MealPlan[]>({
+    queryKey: ["/api/meal-plans", ownerId],
+    queryFn: async ({ signal }) => {
+      const response = await fetch("/api/meal-plans", { credentials: "include", signal });
+      if (!response.ok) throw new Error("Could not read meal plans");
+      return response.json();
+    },
+    enabled: Boolean(ownerId), staleTime: 30_000, retry: false,
   });
+  const dbMealPlans = ownedPlans.data?.filter(plan => plan.userId === ownerId) ?? [];
+  const linkedPlan = requestedPlan && dbMealPlans.some(plan => plan.id === requestedPlan) ? requestedPlan : null;
+  useEffect(() => {
+    if (!linkedPlan) {
+      focusedPlan.current = null;
+      return;
+    }
+    if (focusedPlan.current !== linkedPlan) setExpandedDbPlan(linkedPlan);
+    if (expandedDbPlan === linkedPlan && focusedPlan.current !== linkedPlan) {
+      focusedPlan.current = linkedPlan;
+      planHeading.current?.focus();
+    }
+  }, [expandedDbPlan, linkedPlan]);
   
   const energyContext = getCurrentEnergyContext(ownerId);
   const currentEnergy = energyContext?.energy || "medium";
@@ -1589,6 +1627,16 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
       
       <div className="flex-1 overflow-auto">
         <div className="p-4 max-w-2xl mx-auto space-y-6 pb-24">
+          {requestedPlan && !linkedPlan && (
+            <div className="space-y-2 text-sm" role="status">
+              <p>{!hasKnownSession ? "Checking your session…"
+                : !ownerId ? "Sign in to open a saved meal plan."
+                  : ownedPlans.isPaused ? "Reconnect to open this meal plan."
+                    : ownedPlans.isError ? "Couldn’t check your meal plans."
+                      : ownedPlans.isPending ? "Opening your meal plan…" : "This meal plan is unavailable."}</p>
+              {ownedPlans.isError && ownerId && <Button variant="outline" className="min-h-11" onClick={() => void ownedPlans.refetch()}>Retry meal plans</Button>}
+            </div>
+          )}
 
           {/* ── MY PLANS — top of page, always visible if imported plans exist ── */}
           {dbMealPlans.length > 0 && (
@@ -1608,12 +1656,13 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
                   <button
                     key={plan.id}
                     onClick={() => setExpandedDbPlan(expandedDbPlan === plan.id ? null : plan.id)}
-                    className={`flex-shrink-0 flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-medium transition-all active:scale-95 ${
+                    className={`flex-shrink-0 flex min-h-11 items-center gap-2 px-3 py-2 rounded-xl border text-sm font-medium transition-all active:scale-95 ${
                       expandedDbPlan === plan.id
                         ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
                         : "bg-card border-border text-foreground"
                     }`}
                     data-testid={`chip-plan-${plan.id}`}
+                    aria-expanded={expandedDbPlan === plan.id}
                   >
                     <Utensils className="w-3.5 h-3.5 opacity-60" />
                     <span className="max-w-[120px] truncate">{plan.title}</span>
@@ -1630,7 +1679,7 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
                   <div className="mt-3 border rounded-xl overflow-hidden" data-testid={`expanded-plan-${plan.id}`}>
                     <div className="px-4 py-3 bg-muted/30 flex items-center justify-between">
                       <div>
-                        <h3 className="font-medium text-foreground">{plan.title}</h3>
+                        <h3 ref={plan.id === linkedPlan ? planHeading : undefined} tabIndex={plan.id === linkedPlan ? -1 : undefined} className="font-medium text-foreground">{plan.title}</h3>
                         {plan.summary && <p className="text-xs text-muted-foreground mt-0.5">{plan.summary}</p>}
                       </div>
                       {plan.isActive && <Badge variant="default" className="text-xs shrink-0">Active</Badge>}

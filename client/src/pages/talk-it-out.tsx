@@ -53,6 +53,10 @@ import { intent } from "@shared/together";
 import { deviceTimezone } from "@/hooks/use-life-projections";
 import { useJourneyNavigation, useJourneyScroll } from "@/lib/journey-navigation";
 import { useTalkDrafts } from "@/hooks/use-talk-drafts";
+import { useLearningPreferences } from "@/hooks/use-learning-preferences";
+import { LearningPreferenceFields } from "@/components/learning-preference-fields";
+import { SupportResetOffer } from "@/components/support-reset-offer";
+import { learningRequest } from "@/lib/learning-request";
 
 interface ChatMessage {
   role: "assistant" | "user" | "insight";
@@ -201,6 +205,7 @@ export function TalkItOutPage() {
   const isLoggedIn = !!user;
   const ownerId = user?.id;
   const support = useSupportExperience(ownerId);
+  const learning = useLearningPreferences();
   const queryClient = useQueryClient();
   const { captureInsight, insights } = useInsights();
   const conversationStatus = useQuery<{ conversationLocalOnly?: boolean }>({
@@ -266,6 +271,8 @@ export function TalkItOutPage() {
     setInput((draft) => draft.trim() ? draft : activityDraft);
   }, [activity, activityDraft, occurrenceStart, setInput]);
   const [supportOpen, setSupportOpen] = useState(false);
+  const supportTrigger = useRef<HTMLButtonElement | null>(null);
+  const supportFocus = useRef<"trigger" | "composer" | "together">("trigger");
   const [bodyScanOpen, setBodyScanOpen] = useState(false);
   useEffect(() => {
     const params = new URLSearchParams(search);
@@ -966,13 +973,23 @@ export function TalkItOutPage() {
   const showWelcome = isNewConversation && !contextualEntry;
   const roleLabel = DW_MODES.find((mode) => mode.id === chatMode)?.label ?? "Companion";
 
+  function showSupportChoices(trigger: HTMLButtonElement) {
+    supportTrigger.current = trigger;
+    supportFocus.current = "trigger";
+    setSupportOpen(true);
+  }
+
   function draftSupportRequest(mode: SupportMode) {
     if (mode === "together" && contextPlan && openTogether({ plan: contextPlan })) {
+      supportFocus.current = "together";
       setSupportOpen(false);
       return;
     }
     const label = supportModeLabels[mode];
-    setInput((draft) => draft.startsWith(label) ? draft : `${label}. ${draft}`);
+    const preference = learning.ready && (mode === "teach" || mode === "think")
+      ? learningRequest(learning.preferences) : "";
+    setInput(draft => draft.startsWith(label) ? draft : `${label}. ${preference ? preference + " " : ""}${draft}`);
+    supportFocus.current = "composer";
     setSupportOpen(false);
   }
 
@@ -1285,7 +1302,7 @@ export function TalkItOutPage() {
                   <Headphones className="mr-1.5 h-4 w-4" aria-hidden="true" />
                   Speak with DW
                 </Button>
-                <Button type="button" variant="outline" className="min-h-11" onClick={() => setSupportOpen(true)}>
+                <Button type="button" variant="outline" className="min-h-11" onClick={event => showSupportChoices(event.currentTarget)}>
                   Choose support
                 </Button>
               </div>
@@ -1521,7 +1538,7 @@ export function TalkItOutPage() {
               {chatModeReasonOpen && chatModeReason && <p className="pb-2 text-xs text-muted-foreground" data-testid="text-chat-mode-reason">{chatModeReason}</p>}
             </details>
             {!showWelcome && (
-              <Button type="button" size="sm" variant="ghost" className="min-h-9 text-xs text-primary" onClick={() => setSupportOpen(true)}>Choose support</Button>
+              <Button type="button" size="sm" variant="ghost" className="min-h-11 text-xs text-primary" onClick={event => showSupportChoices(event.currentTarget)}>Choose support</Button>
             )}
           </div>
           {showCheckinBanner && (
@@ -1590,16 +1607,24 @@ export function TalkItOutPage() {
       </div>
 
       <Dialog open={supportOpen} onOpenChange={setSupportOpen}>
-        <DialogContent className="w-[calc(100%-2rem)] rounded-2xl">
+        <DialogContent className="w-[calc(100%-2rem)] rounded-2xl" onCloseAutoFocus={event => {
+          event.preventDefault();
+          if (supportFocus.current === "together") return;
+          const target = supportFocus.current === "composer" ? inputRef.current : supportTrigger.current;
+          target?.focus();
+        }}>
           <DialogHeader>
             <DialogTitle>How would you like DW to help?</DialogTitle>
             <DialogDescription>Choose a way to start. You can edit your message before you send it.</DialogDescription>
           </DialogHeader>
+          <SupportResetOffer key={ownerId ?? "guest"} ownerId={ownerId}
+            allowed={learning.ready && learning.preferences.resetOffers && (!ownerId || (support.verified && !support.quiet))} />
           <ul aria-label="Support choices" className="divide-y divide-border/65">
             {supportModes.map((mode) => (
               <li key={mode}><button type="button" className="min-h-11 w-full rounded-lg px-2 text-left text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary" onClick={() => draftSupportRequest(mode)}>{supportModeLabels[mode]}</button></li>
             ))}
           </ul>
+          <LearningPreferenceFields allowResetOffers />
         </DialogContent>
       </Dialog>
 

@@ -17,6 +17,8 @@ import { JourneyLink, useJourneyNavigation, useJourneyScroll } from "@/lib/journ
 import { cn } from "@/lib/utils";
 import type { SavedContent } from "@shared/schema";
 import { journeyChatUrl } from "@shared/transformation";
+import { discoveryResearchPath } from "@shared/home-discovery";
+import { DiscoveryResearch } from "./discovery-research";
 
 interface FeedItem {
   id: string;
@@ -113,7 +115,9 @@ export default function FeedPage() {
   const journey = useJourneyNavigation();
   const search = useSearch();
   const params = new URLSearchParams(search);
-  const tab = views.find(view => view.id === params.get("tab"))?.id ?? "for-you";
+  const requestedTab = params.get("tab");
+  const tab = requestedTab === "research" ? "research" : views.find(view => view.id === requestedTab)?.id ?? "for-you";
+  const researchGuide = tab === "research" ? params.get("guide") : null;
   const filter = filters.find(choice => choice.id === params.get("filter"))?.id ?? "all";
   const query = params.get("q") ?? "";
   const [toolsOpen, setToolsOpen] = useState(() => query.length > 0 || params.has("sort"));
@@ -199,16 +203,19 @@ export default function FeedPage() {
 
   return (
     <div className="w-full">
-      <PageHeader title="Explore" showBack={false} />
+      <PageHeader title={tab === "research" ? "Research & try" : "Explore"} showBack={tab === "research"}
+        backPath={tab === "research" ? (researchGuide ? discoveryResearchPath : "/feed") : undefined} />
       <div className="mx-auto max-w-2xl space-y-5 px-4 pb-28">
         <nav aria-label="Explore views" className="flex gap-1 overflow-x-auto border-b border-border/70">
           {views.map(view => <Link
             key={view.id}
-            href={exploreHref({ tab: view.id === "for-you" ? null : view.id })}
+            href={exploreHref({ tab: view.id === "for-you" ? null : view.id, guide: null })}
             aria-current={tab === view.id ? "page" : undefined}
             className={cn("flex flex-1 min-h-11 shrink-0 items-center justify-center whitespace-nowrap border-b-2 px-2 text-sm", tab === view.id ? "border-primary font-medium text-primary" : "border-transparent text-muted-foreground")}
           >{view.label}</Link>)}
         </nav>
+
+        {tab === "research" && <DiscoveryResearch guideId={researchGuide} />}
 
         {browsing && <>
           <section className="space-y-2" aria-label="The Current discoveries">
@@ -217,6 +224,9 @@ export default function FeedPage() {
                 aria-current={filter === choice.id ? "true" : undefined} className="min-h-11 shrink-0 rounded-full"
                 asChild><Link href={exploreHref({ filter: choice.id === "all" ? null : choice.id })}>{choice.label}</Link></Button>)}
             </Choices>
+            <JourneyLink href={discoveryResearchPath} className="inline-flex min-h-11 items-center gap-2 text-sm text-primary">
+              Research & try <ChevronRight className="size-4" aria-hidden="true" />
+            </JourneyLink>
             <details className="space-y-2" open={toolsOpen} onToggle={event => setToolsOpen(event.currentTarget.open)}>
               <summary className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-muted-foreground">
                 <SlidersHorizontal className="size-4" aria-hidden="true" /> Search & sort

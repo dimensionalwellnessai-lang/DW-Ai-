@@ -3,8 +3,8 @@ import { Moon } from "lucide-react";
 import { JourneyLink } from "@/lib/journey-navigation";
 import type { WellnessPreferencesData } from "@/lib/wellness-preferences-helpers";
 
-export function CosmicHomeShortcut({ ownerId }: { ownerId?: string }) {
-  const preferences = useQuery<Pick<WellnessPreferencesData, "astrologyEnabled"> | null>({
+export function useCosmicHomePreference(ownerId?: string) {
+  return useQuery<Pick<WellnessPreferencesData, "astrologyEnabled"> | null>({
     queryKey: ["/api/wellness-preferences", ownerId],
     queryFn: async ({ signal }) => {
       const response = await fetch("/api/wellness-preferences", {
@@ -18,7 +18,10 @@ export function CosmicHomeShortcut({ ownerId }: { ownerId?: string }) {
     staleTime: 0,
     refetchOnWindowFocus: true,
   });
+}
 
+export function CosmicHomeShortcut({ ownerId }: { ownerId?: string }) {
+  const preferences = useCosmicHomePreference(ownerId);
   if (!ownerId || !preferences.isSuccess || preferences.data?.astrologyEnabled !== true) return null;
 
   return (

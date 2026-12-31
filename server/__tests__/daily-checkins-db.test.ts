@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import express from "express";
 import { inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { users } from "@shared/schema";
+import { feedInteractions, users } from "@shared/schema";
 
 const testDb = process.env.DWAI_CYCLE_TEST_DB_URL;
 const owner = randomUUID();
@@ -41,6 +41,7 @@ describe.skipIf(!testDb)("daily check-ins and coaching preferences", () => {
   afterAll(async () => {
     if (server) await new Promise<void>(resolve => server.close(() => resolve()));
     if (!database) return;
+    await database.db.delete(feedInteractions).where(inArray(feedInteractions.userId, [owner, other]));
     await database.db.delete(users).where(inArray(users.id, [owner, other]));
     await database.pool.end();
   });
@@ -89,5 +90,29 @@ describe.skipIf(!testDb)("daily check-ins and coaching preferences", () => {
     expect(await saved.json()).toEqual({ coachingMode: "structured" });
     expect(await (await request(path, owner)).json()).toEqual({ coachingMode: "structured" });
     expect(await (await request(path, other)).json()).toEqual({ coachingMode: "gentle" });
+  });
+
+  it("keeps Discovery dismissals durable, idempotent and private to the confirmed account", async () => {
+    const path = "/api/feed/interactions";
+    const scopedPath = (account: string) => path + "?" + new URLSearchParams({scope: "home-discovery", expectedOwner: account});
+    const chosen = {
+      contentId: "track-a-shadow", contentTitle: "Track a shadow", contentUrl: "/feed?tab=research&guide=track-a-shadow",
+      contentType: "home-discovery", action: "hide", expectedOwner: owner,
+    };
+    expect((await request(scopedPath(owner))).status).toBe(401);
+    expect((await request(scopedPath(owner), other)).status).toBe(409);
+    expect((await request(path, other, "POST", chosen)).status).toBe(409);
+    expect((await request(path, owner, "POST", { ...chosen, state: "cleared" })).status).toBe(400);
+    const receipts = await Promise.all([request(path, owner, "POST", chosen), request(path, owner, "POST", chosen)]);
+    for (const receipt of receipts) {
+      expect(receipt.status).toBe(200);
+      expect(await receipt.json()).toEqual({ ownerId: owner, dismissedId: chosen.contentId });
+    }
+    const readback = await request(scopedPath(owner), owner);
+    expect(readback.headers.get("cache-control")).toContain("no-store");
+    expect(await readback.json()).toEqual({ ownerId: owner, dismissedIds: [chosen.contentId] });
+    expect(await (await request(scopedPath(other), other)).json()).toEqual({ ownerId: other, dismissedIds: [] });
+    const rows = await database.db.select().from(feedInteractions).where(inArray(feedInteractions.userId, [owner, other]));
+    expect(rows).toHaveLength(1);
   });
 });

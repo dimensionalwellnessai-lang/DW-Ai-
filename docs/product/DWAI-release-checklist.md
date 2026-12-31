@@ -168,6 +168,17 @@ This checkpoint continues draft PR #327 from `5e3f3ce48716f6c0ea3ded6c1ba3cdd113
 | Short-screen sign-in | Successful sign-in returns to the requested destination. Meaningful notifications remain announced and have a named 44 px dismiss control. Recheck at phone width with simulated safe areas and separately with native VoiceOver. |
 | Setup and support | A failed account setup save leaves the transcript available for retry. Guests complete local setup, and Support attaches only a preview from the confirmed current session with explicit consent. Applying onboarding recommendations still needs atomic retry handling. Cross-device guest data migration, provider delivery and complete secondary-route acceptance remain open. |
 
+## Dec 30 Discovery and learning preferences review
+
+This checkpoint continues draft PR #327 from `4f65471ba25415cfe28b67ef29b071ab706808a3`. Home keeps its existing lake, Ask DW and personal carousel. The two-carousel layout experiment is held separately for owner review. A Home link opens the existing Explore surface with Research & try. Personal and Discovery recommendations can be used independently while placement is under review.
+
+| Journey | Acceptance and boundaries |
+| --- | --- |
+| Personal Home | Preserve the exact Calendar action and still offer the saved guided step. Personal cards can surface a saved Life Plan focus, active meal plan, budget count, previously enabled Cosmic access and an unsent DW draft. A meal plan opens its verified owned record. Financial amounts stay in Finances. |
+| Discovery | Use stable Creativity, Health, Science, Culture and Lifestyle categories. Dismiss an item and replace it from its category when another suitable guide exists. Keep signed-in dismissals with the correct account and guest preferences on the device. Respect empty, loading, offline and retry states. Local research offers original activities and clearly attributed articles and videos through optional links. |
+| Learning and support | Optional format, pace and depth are scoped to the current account or guest on the device. A guide can show one step, a quick start or added context. Chat opens an editable draft. Listen requests only a local device voice with a readable fallback. An optional DW reset requires permission, yields to quiet mode, and can be dismissed for the day. |
+| Release boundary | The package uses fictional records and local recommendation logic. Native assistive technology, live audio and external providers, automatic external research, complete secondary-route acceptance and owner review of Home placement remain separate gates. |
+
 ## Owners and dependencies for remaining review
 
 - **Physical test devices:** iOS and Android for voice, microphone/camera permissions, native reminders, assistive technologies and interrupted sessions. Use consenting testers with fictional records.

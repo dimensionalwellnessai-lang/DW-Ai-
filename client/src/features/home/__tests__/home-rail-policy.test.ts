@@ -67,4 +67,18 @@ describe("home card ordering",()=>{
     expect(workAwaitingAttention({ ...work, unknown: true })).toBe(0);
     expect(workAwaitingAttention()).toBe(0);
   });
+  it("keeps a saved meal and other personal areas behind the exact upcoming action", () => {
+    const localLunch = new Date(2026, 11, 29, 12).getTime();
+    const order = rankHomeRail({
+      now: localLunch,
+      transitions: buildTransitionView([], [{
+        id: "e", title: "Exact workout", startTime: new Date(localLunch).toISOString(),
+        endTime: new Date(localLunch + 900_000).toISOString(),
+      }], [], preferences, new Date(localLunch)),
+      areas: ["meals", "finances", "plan", "cosmic"], activeMealPlan: true, canStartTogether: true,
+    });
+    expect(order.slice(0, 2)).toEqual(["transition", "meals"]);
+    expect(order).toEqual(expect.arrayContaining(["finances", "plan", "cosmic", "together"]));
+    expect(order.filter(id => id === "meals")).toHaveLength(1);
+  });
 });
