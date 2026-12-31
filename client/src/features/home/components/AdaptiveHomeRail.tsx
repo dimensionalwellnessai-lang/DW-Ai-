@@ -192,7 +192,10 @@ function OwnerRail({ owner, reducedCapacity, setupCard, following }: RailOptions
   };
   const rail = (
       <HomeRail title="For you, from DW" testId="home-dw-carousel" ownerId={owner} single firstCardPreference={pin} initializing={loading}>
-        {order.map(id => <div key={id + ":" + (keys[id] ?? "")} className="h-full" data-testid={"home-rail-card-" + id}>{content[id]}</div>)}
+        {order.map(id => {
+          const card = id === "transition" && !activity ? "calendar-fallback" : id;
+          return <div key={card + ":" + (keys[id] ?? "")} className="h-full" data-testid={"home-rail-card-" + card}>{content[id]}</div>;
+        })}
       </HomeRail>
   );
   const preferences = (
