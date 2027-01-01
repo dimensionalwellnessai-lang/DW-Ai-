@@ -28,7 +28,9 @@ function snapshot(source: HTMLVideoElement | HTMLImageElement) {
 export function CameraView({
   capture,
   move,
+  setNumber,
 }: {
+  setNumber?:number;
   capture?: (image: string) => void;
   move?: CoachedMove;
 }) {
@@ -61,7 +63,7 @@ export function CameraView({
             ref={ref}
           />
           <small role="status">{active?cameraLabels[camera.facing!] + " · Preview on this device":"Opening camera…"}</small>
-          {move && active && <LocalPoseCoach video={ref} move={move} />}
+          {move && active && <LocalPoseCoach key={camera.facing} video={ref} move={move} setNumber={setNumber} />}
         </>
       )}
       <div className="dw-actions">

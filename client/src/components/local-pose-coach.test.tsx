@@ -14,6 +14,8 @@ vi.mock("@mediapipe/tasks-vision", () => ({
 let tick: FrameRequestCallback;
 let time: number;
 let video: HTMLVideoElement;
+let reference: {current: HTMLVideoElement};
+let view: ReturnType<typeof render>;
 const model = vi.fn(async () => new Response(new Uint8Array([1])));
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -22,7 +24,9 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", model);
   video = document.createElement("video");
   Object.defineProperty(video, "readyState", { value: 3 });
-  render(<LocalPoseCoach video={{ current: video }} move="curl" />);
+  Object.defineProperties(video, { videoWidth:{value:480}, videoHeight:{value:600} });
+  reference = {current:video};
+  view = render(<LocalPoseCoach video={reference} move="curl" />);
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("stay in frame"));
   expect(model).toHaveBeenCalledWith(poseRuntimePath + "/pose.task", expect.objectContaining({ credentials: "omit" }));
   time = performance.now();
@@ -41,7 +45,8 @@ function frames(kind: "straight" | "bent" | "pair" | "missing", right = false) {
     for (const i of [11,13,15]) [points[i],points[i+1]] = [points[i+1],points[i]];
   }
   const worldLandmarks = kind === "pair" ? [points, points] : kind === "missing" ? [] : [points];
-  detector.detectForVideo.mockReturnValue({ worldLandmarks });
+  const landmarks = worldLandmarks.map(pts=>pts.map(p=>({...p,x:.5+p.x*.2,y:.5+p.y*.2})));
+  detector.detectForVideo.mockReturnValue({ worldLandmarks, landmarks });
   for (let i = 0; i < 2; i++) {
     video.currentTime += 0.2;
     act(() => tick(time += 200));
@@ -97,7 +102,8 @@ it("keeps a missing model local until the user requests a download", async () =>
   cleanup();
   model.mockClear();
   model.mockResolvedValueOnce(new Response("missing", {status:404}));
-  render(<LocalPoseCoach video={{current:video}} move="curl" />);
+  Object.defineProperties(video, { videoWidth:{value:480}, videoHeight:{value:600} });
+  view = render(<LocalPoseCoach video={{current:video}} move="curl" />);
   const download = await screen.findByRole("button",{name:/Download motion model/});
   expect(model).toHaveBeenCalledTimes(1);
   model.mockResolvedValueOnce(new Response("<html>",{headers:{"Content-Type":"text/html"}}));
@@ -110,8 +116,18 @@ it("keeps a missing model local until the user requests a download", async () =>
 
 it("does not show a measured zero while waiting for a usable starting position", () => {
   frames("bent");
-  expect(screen.getByRole("status")).toHaveTextContent("log reps manually");
+  expect(screen.getByRole("status")).toHaveTextContent("enter reps manually");
   expect(screen.queryByText(/Estimated reps/)).toBeNull();
   frames("straight");
   expect(screen.getByText("0")).toBeVisible();
+});
+
+it("starts a new estimate on manual set confirmation without reopening the detector", () => {
+  frames("straight"); frames("bent"); frames("straight"); frames("bent");
+  expect(screen.getByText("1")).toBeVisible();
+  view.rerender(<LocalPoseCoach video={reference} move="curl" setNumber={1} />);
+  frames("straight");
+  expect(screen.getByText("0")).toBeVisible();
+  expect(detector.close).not.toHaveBeenCalled();
+  expect(model).toHaveBeenCalledOnce();
 });

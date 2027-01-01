@@ -353,10 +353,15 @@ try {
   const learn=async()=>{await page.goto(origin.origin+"/my-plan?view=learning");await visible(page.getByTestId("transformation-entry-plan"))};
   await learn();await buttons("Practice here ›").tap();
   const level=page.getByLabel("How much help today?");
+  await page.waitForFunction(() => document.activeElement?.tagName === "SELECT" && document.activeElement.closest(".dw-plan-step"));
   await visible(page.getByText(/putting my keys by the door/));
   await level.selectOption("I know the basics");await visible(page.getByText("Start with a situation you know.",{exact:true}));
   await level.selectOption("Give me a challenge");await page.getByRole("textbox",{name:"My notes",exact:true}).fill("I make my lunch after dinner");
   await buttons("Reflect on what happened").tap();await capture("09-lesson");
+  await page.waitForFunction(() => document.activeElement?.matches(".dw-plan-step strong"));
+  await buttons("Clear this draft").tap();
+  await buttons("Keep draft").tap();
+  assert.equal(await page.getByRole("textbox",{name:"My notes",exact:true}).inputValue(),"I make my lunch after dinner");
   await say("Pause my journey");
   await setClock("08:05","2027-01-04");await learn();
   assert.equal((await api("/api/transformation")).status,"paused");

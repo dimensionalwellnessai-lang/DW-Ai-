@@ -1,10 +1,11 @@
 import { isBundledIOS } from "@/lib/bundled-ios";
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import {
-  initialRepEstimate, poseModelUrl, poseRuntimePath, visibleBend, trackRep, type CoachedMove,
+  createPoseTracker, poseModelUrl, poseRuntimePath, type CoachedMove,
 } from "@/lib/local-pose";
 
-export default function LocalPoseCoach({ video, move }: {
+export default function LocalPoseCoach({ video, move, setNumber }: {
+  setNumber?: number;
   video: RefObject<HTMLVideoElement>;
   move: CoachedMove;
 }) {
@@ -15,6 +16,15 @@ export default function LocalPoseCoach({ video, move }: {
   const [missing, setMissing] = useState(false);
   const [retry,reset] = useState(0);
 
+  const trackerRef = useRef<ReturnType<typeof createPoseTracker>>();
+  // Logging a set is always a manual action. Clear only the estimate, never
+  // reacquire the camera or redownload a model between sets.
+  useEffect(() => {
+    trackerRef.current = createPoseTracker(move);
+    setReps(0);
+    track(false);
+  }, [move, setNumber, retry, download]);
+
   useEffect(() => {
     setMissing(false);setReps(0);track(false);setStatus("Loading the on-device coach…");
     const abort = new AbortController();
@@ -24,8 +34,7 @@ export default function LocalPoseCoach({ video, move }: {
     let lastRun = -Infinity;
     let lastFrame = 0;
     let stalled = false;
-    let side: number | undefined;
-    let estimate = initialRepEstimate;
+
 
     function inspect(now: number) {
       if (abort.signal.aborted || !detector) return;
@@ -34,7 +43,7 @@ export default function LocalPoseCoach({ video, move }: {
       // movement across the gap, even after a suspended animation loop resumes.
       if (!stalled && now - lastFrame > 1500) {
         stalled = true;
-        estimate = trackRep(move, estimate, null);
+        trackerRef.current?.reset();
         track(false);
         setStatus("Video paused. Check the preview or reopen the camera. Rep counting will resume with a new movement.");
       }
@@ -43,18 +52,14 @@ export default function LocalPoseCoach({ video, move }: {
         stalled = false;
         lastTime = input.currentTime;
         try {
-          const poses = detector.detectForVideo(input, now).worldLandmarks;
-          const bend = visibleBend(move, poses.length === 1 ? poses[0] : undefined, side);
-          if (side !== undefined && side !== bend?.side) estimate = trackRep(move, estimate, null);
-          side = bend?.side;
-          const angle = bend?.angle ?? null;
-          estimate = trackRep(move, estimate, angle);
+          const result = detector.detectForVideo(input, now);
+          const estimate = trackerRef.current!.frame(result, input.videoWidth, input.videoHeight);
           track(estimate.phase !== "waiting");
           setReps(estimate.reps);
-          setStatus(poses.length>1 ? "More than one person is visible. Rep counting is paused." : angle === null
-            ? "Step back or turn sideways so the camera can see the joints."
+          setStatus(result.worldLandmarks.length>1 ? "More than one person is visible. Rep counting is paused." : !estimate.visible
+            ? "Step back until the full movement is visible. Hold still at the start."
             : estimate.phase === "waiting"
-              ? "Waiting for a clear starting position. Adjust the camera angle or log reps manually."
+              ? "Hold your starting position for a moment. Adjust the camera or enter reps manually."
             : estimate.phase === "bent"
               ? "Return to your starting position when comfortable."
               : "Move at your own pace.");
@@ -123,7 +128,7 @@ export default function LocalPoseCoach({ video, move }: {
       )}
       {status.includes("unavailable")&&<button type="button" className="dw-chip" onClick={()=>reset(n=>n+1)}>Retry coaching</button>}
       <p className="mt-1 text-xs text-muted-foreground">
-        Use the estimate as a cue. It cannot judge form or tell whether a movement is safe for you.
+        Estimates are never saved automatically. Enter your own count to log a set. DW can’t judge form or safety.
       </p>
     </div>
   );

@@ -1,5 +1,5 @@
 import { practiceExample } from "./practice-examples";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useDevice } from "./data";
 import { ReadAloud } from "./Scene";
 import { homeChatIntentHref } from "@/features/home/home-chat-intent";
@@ -22,6 +22,10 @@ export function LessonPractice({ lesson }: { lesson: JourneyLesson }) {
     phase: "practice",
   });
   const [show, open] = useState(!!draft.date);
+  const [confirmClear, askClear] = useState(false);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const prompt = useRef<HTMLElement>(null);
+  const help = useRef<HTMLSelectElement>(null);
   const reflecting = draft.phase === "reflect";
   const focus = reflecting ? lesson.reflection : lesson.practice;
   const preface =
@@ -34,7 +38,10 @@ export function LessonPractice({ lesson }: { lesson: JourneyLesson }) {
   const update = (change: Partial<Try>) => set({ ...draft, ...change, date: today });
   if (!show)
     return (
-      <button className="text-primary min-h-11" onClick={() => open(true)}>
+      <button ref={openButton} className="text-primary min-h-11" onClick={() => {
+        open(true);
+        requestAnimationFrame(() => help.current?.focus());
+      }}>
         Practice here ›
       </button>
     );
@@ -47,7 +54,7 @@ export function LessonPractice({ lesson }: { lesson: JourneyLesson }) {
       )}
       <label>
         How much help today?
-        <select value={draft.level} onChange={(e) => update({ level: e.target.value as Level })}>
+        <select ref={help} value={draft.level} onChange={(e) => update({ level: e.target.value as Level })}>
           {pace.map((p) => (
             <option key={p}>{p}</option>
           ))}
@@ -55,7 +62,7 @@ export function LessonPractice({ lesson }: { lesson: JourneyLesson }) {
       </label>
       <p>{preface}</p>
       {example && <p className="border-l pl-3 text-sm">Example · {example}</p>}
-      <strong>{focus}</strong>
+      <strong tabIndex={-1} ref={prompt}>{focus}</strong>
       <ReadAloud
         key={focus + draft.level}
         label="Hear this step"
@@ -66,7 +73,7 @@ export function LessonPractice({ lesson }: { lesson: JourneyLesson }) {
         <textarea
           value={draft.note}
           maxLength={1800}
-          onChange={(e) => update({ note: e.target.value })}
+          onChange={(e) => { askClear(false); update({ note: e.target.value }); }}
         />
       </label>
       <small>
@@ -74,7 +81,10 @@ export function LessonPractice({ lesson }: { lesson: JourneyLesson }) {
           ? "Device storage unavailable. Keep this open."
           : "Notes stay in this browser. Only sharing a draft puts them into chat."}
       </small>
-      <button onClick={() => update({ phase: reflecting ? "practice" : "reflect" })}>
+      <button onClick={() => {
+        update({ phase: reflecting ? "practice" : "reflect" });
+        requestAnimationFrame(() => prompt.current?.focus());
+      }}>
         {reflecting ? "Return to practice" : "Reflect on what happened"}
       </button>
       <button
@@ -90,14 +100,19 @@ export function LessonPractice({ lesson }: { lesson: JourneyLesson }) {
         Review a chat draft ›
       </button>
       <small>When you’ve done the practice, tell DW “I completed day {lesson.day}”.</small>
+      {confirmClear && <p role="alert">Clear these notes and your place in this lesson?</p>}
       <button
         onClick={() => {
+          if (draft.note && !confirmClear) { askClear(true); return; }
+          askClear(false);
           set({ level: pace[0], note: "", date: "", phase: "practice" });
           open(false);
+          requestAnimationFrame(() => openButton.current?.focus());
         }}
       >
-        Clear this draft
+        {confirmClear ? "Yes, clear draft" : "Clear this draft"}
       </button>
+      {confirmClear && <button onClick={() => askClear(false)}>Keep draft</button>}
     </section>
   );
 }

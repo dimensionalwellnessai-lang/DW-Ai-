@@ -16,7 +16,18 @@ import { bundledAPI } from "./bundled-ios";
 let csrfToken: string | null = null;
 let tokenPromise: Promise<string> | null = null;
 
-const nativeFetch = window.fetch.bind(window);
+const transport = window.fetch.bind(window);
+
+// Session requests, including token minting, must never follow a redirect
+// with private payloads or treat a redirected HTML page as an API response.
+function nativeFetch(input: RequestInfo | URL, init?: RequestInit) {
+  const value = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const url = new URL(value, window.location.href);
+  if (url.origin === window.location.origin && (url.pathname === "/api" || url.pathname.startsWith("/api/"))) {
+    return transport(input, { ...init, mode: "same-origin", redirect: "error" });
+  }
+  return transport(input, init);
+}
 
 async function fetchToken(): Promise<string> {
   const res = await nativeFetch("/api/csrf-token", { credentials: "include" });

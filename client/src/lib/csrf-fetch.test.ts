@@ -47,4 +47,13 @@ describe("CSRF interceptor mutation retries", () => {
     expect((await write()).status).toBe(403);
     expect(requested).toHaveBeenCalledTimes(2);
   });
+  it("keeps API reads, token minting and writes on the original origin", async () => {
+    requested.mockResolvedValueOnce(reply({})).mockResolvedValueOnce(reply({ token: "test" })).mockResolvedValueOnce(reply({}));
+    await window.fetch("/api/user", { redirect: "follow" });
+    await write();
+    expect(requested.mock.calls).toHaveLength(3);
+    for (const [,init] of requested.mock.calls) {
+      expect(init).toMatchObject({ mode:"same-origin", redirect:"error" });
+    }
+  });
 });

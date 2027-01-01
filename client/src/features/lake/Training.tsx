@@ -396,6 +396,7 @@ function Practice({
         </button>
       </div>
       <progress
+        aria-label="Exercises with a logged set"
         className="w-full"
         max={draft.sequence.length}
         value={draft.sequence.filter((key) => draft.logs.some((l) => l.move === key)).length}
@@ -423,7 +424,7 @@ function Practice({
               ? "Optional on-device rep estimates. Video stays here. Check counts before logging."
               : "Camera mirror only. DW can’t assess this machine’s setup or your form."}
           </small>
-          <CameraView key={m} move={m === "mini" || m === "curl" ? m : undefined} />
+          <CameraView key={m} setNumber={draft.logs.length} move={m === "mini" || m === "curl" ? m : undefined} />
         </>
       )}
       <div className="dw-panel">

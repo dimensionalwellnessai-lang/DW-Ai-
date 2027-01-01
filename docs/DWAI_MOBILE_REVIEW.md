@@ -1,8 +1,22 @@
 # DWAI mobile review · Draft #327
 
+## Connected builds and camera calibration · follows 559f8cdc
+
+**Keep the phone trial on hold.** No server is selected by default. A connected build requires both `DWAI_TRUSTED_ORIGIN` (independently reviewed) and `DWAI_CONNECTED_ORIGIN` (requested) in the Xcode build settings. These are public build values. Supply the same lowercase HTTPS origin with a DNS name, no path, trailing slash, explicit default port, credentials, wildcard or query. The only numeric host allowed is 127.0.0.1 in a Debug simulator. A missing or mismatched pair starts with separate device-only tools. The Capacitor server URL cannot override the policy. Run `bash scripts/verify-dwai-origin.sh` on a Mac to exercise the production resolver without contacting any site.
+
+The exact host serves both the current compiled assets and the account APIs. Protect that whole origin as privileged app code. Keep standard WebKit TLS trust and use secure cookies and a fresh CSRF token. Main navigation stays on this origin. New windows and subframes cannot become the app. A user-activated external HTTPS resource needs an additional confirmation to open separately. The API fetch path refuses redirects. A connection failure offers a retry or separate guest mode. No redirect-based third-party sign-in or wearable integration has been validated for this mode. Verify the actual host and the privacy and security of its served assets before any device build.
+
+### Local inference
+
+With the pinned model documented below, run `node --import tsx scripts/verify-dwai-pose.mjs` four times, first without a selector and then with one of `DWAI_POSE_SHIFTED=1`, `DWAI_POSE_VARIANTS=1` and `DWAI_POSE_HELD=1`. Set `DWAI_POSE_MODEL_PATH` to the verified file and `DWAI_CHROMIUM_PATH` to an isolated local Chromium. The app and test use the same tracker.
+
+A stable upright start now requires agreement between the visible leg in the frame and a plausible depth estimate. An interrupted movement loses its baseline. One user-entered set clears the estimate. A successful count cannot commit a set or record a video. The original shifted sequence missed two squats before calibration. The four runs now matched 28 intended reps in 31 sequences (898 frames) with no extra reps. Eleven of these were added after choosing the calibration. Cases include different sizes, tempo, reflection, crop, missing joints, two figures, partial bends and camera drift. They share an artificial figure generator. This gives no estimate of accuracy for real people, lenses or rooms. The temporary test model is not a bundled release asset. Preserve manual entry and a clear unavailable state.
+
+## Historical evidence · 559f8cdc
+
 **Hold the phone trial.** This pass starts at 84113647. The isolated HTTPS route worked in native WebKit. The shipping configuration still serves local device tools. There is no live backend URL or test certificate in this change. No physical installation, provider request, personal input, release or purchase was made.
 
-## Current evidence
+### Prior evidence
 
 | Area | Observation | Remaining check |
 | --- | --- | --- |

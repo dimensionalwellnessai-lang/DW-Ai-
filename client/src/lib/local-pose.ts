@@ -92,3 +92,99 @@ export function trackRep(move: CoachedMove, value: RepEstimate, angle: number | 
     stableFrames: 0,
   };
 }
+
+// Combine camera framing with the model's depth estimate. Never carry a half
+// rep across a change of lens, orientation, limb, subject count or lost video.
+export function createPoseTracker(move: CoachedMove) {
+  let current = initialRepEstimate;
+  let side: number | undefined;
+  let size = "";
+  let samples: number[] = [];
+  let baseline: number | undefined;
+  function reset() {
+    side = baseline = undefined;
+    samples = [];
+    current = trackRep(move, current, null);
+    return { ...current, visible: false };
+  }
+
+  function frame(
+    result: { landmarks: readonly Joint[][]; worldLandmarks: readonly Joint[][] },
+    width: number,
+    height: number
+  ) {
+    const { landmarks, worldLandmarks } = result;
+    if (
+      landmarks.length !== 1 ||
+      worldLandmarks.length !== 1 ||
+      !(width > 0 && height > 0) ||
+      !Number.isFinite(width / height)
+    )
+      return reset();
+    const resolution = width + "x" + height;
+    if (resolution !== size) reset();
+    size = resolution;
+    const bend = visibleBend(move, worldLandmarks[0], side);
+    if (!bend) return reset();
+    if (side !== undefined && side !== bend.side) reset();
+    side = bend.side;
+    const image = landmarks[0];
+    const limb = jointGroups[move][side].map((i) => image[i]);
+    if (
+      limb.some(
+        (p) =>
+          !p ||
+          !(p.x > 0.02 && p.x < 0.98 && p.y > 0.02 && p.y < 0.98 && (p.visibility ?? 0) >= 0.65)
+      )
+    )
+      return reset();
+    const projected = visibleBend(
+      move,
+      image.map((p) => ({ ...p, x: (p.x * width) / height, z: 0 })),
+      side
+    );
+    if (!projected || projected.side !== side) return reset();
+
+    if (move === "curl") {
+      current = trackRep(move, current, bend.angle);
+    } else {
+      // Anchor a squat to a stable, upright leg. Depth bias is only tolerated
+      // when the image independently shows extension. Require real travel in
+      // both projections and a return to the same baseline before counting.
+      const [hip, knee, ankle] = limb;
+      const extended =
+        projected.angle >= 165 &&
+        knee.y - hip.y > 0.06 &&
+        ankle.y - knee.y > 0.06 &&
+        (Math.abs(ankle.x - hip.x) * width) / height < (ankle.y - hip.y) * 0.55;
+      if (baseline === undefined) {
+        if (!extended || bend.angle < 143 || Math.min(bend.visible, projected.visible) < 0.85) {
+          samples = [];
+          return { ...current, visible: true };
+        }
+        if (samples.some((x) => Math.abs(x - bend.angle) > 4)) samples = [];
+        samples.push(bend.angle);
+        if (samples.length === 3) {
+          baseline = samples.sort((a, b) => a - b)[1];
+          current = { ...current, phase: "ready" };
+        }
+      } else {
+        const returning = current.phase === "bent";
+        const target = returning
+          ? extended && bend.angle >= baseline - 4
+          : projected.angle <= 150 && bend.angle <= Math.min(140, baseline - 22);
+        const stableFrames = target ? current.stableFrames + 1 : 0;
+        current =
+          stableFrames < (returning ? 3 : 2)
+            ? { ...current, stableFrames }
+            : {
+                phase: returning ? "ready" : "bent",
+                stableFrames: 0,
+                reps: current.reps + Number(returning),
+              };
+      }
+    }
+    return { ...current, visible: true };
+  }
+  return { frame, reset };
+}
