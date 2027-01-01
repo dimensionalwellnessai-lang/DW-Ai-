@@ -10,6 +10,7 @@
  * DO NOT add new code here. Import directly from @/../../shared/lifeSystemTaxonomy
  * or use the LEGACY_TO_PILLAR_MAP for reading old assessment rows.
  */
+import { PILLAR_BY_ID, LEGACY_TO_PILLAR_MAP, isValidPillarId } from "../../../shared/lifeSystemTaxonomy";
 export {
   PILLARS as LIFE_DIMENSIONS,
   PILLAR_BY_ID,
@@ -29,5 +30,6 @@ export const ASSESSMENT_QUESTIONS: Record<string, string[]> = {};
 
 /** @deprecated Use PILLAR_BY_ID from shared/lifeSystemTaxonomy. */
 export function getDimensionById(id: string) {
-  return PILLAR_BY_ID[id as import("../../../shared/lifeSystemTaxonomy").LifeSystemPillarId] ?? undefined;
+  const key = isValidPillarId(id) ? id : LEGACY_TO_PILLAR_MAP[id];
+  return key ? PILLAR_BY_ID[key] : undefined;
 }

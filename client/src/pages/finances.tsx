@@ -1,3 +1,9 @@
+import {JourneyLink,useJourneyNavigation} from "@/lib/journey-navigation";
+import {homeChatIntentHref} from "@/features/home/home-chat-intent";
+import {DimensionPlan} from "@/features/lake/DimensionPlan";
+import { useAuth } from "@/hooks/use-auth";
+import { TogetherButton } from "@/components/together";
+import { cue } from "@shared/together";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -73,14 +79,14 @@ const accountFormSchema = z.object({
   name: z.string().min(1, "Name required"),
   type: z.enum(["checking", "savings", "credit", "loan", "investment", "other"]),
   institution: z.string().optional(),
-  currentBalance: z.coerce.number().finite().default(0),
+  currentBalance: z.preprocess(v=>v===""||v==null?null:Number(v), z.number().finite().nullable()),
 });
 type AccountFormValues = z.infer<typeof accountFormSchema>;
 
 const transactionFormSchema = z.object({
   sign: z.enum(["expense", "income"]),
   amount: z.coerce.number().positive("Enter a positive amount"),
-  category: z.enum(SPEND_CATEGORIES),
+  category: z.string().trim().min(1).max(80),
   merchant: z.string().optional(),
   date: z.string().min(10, "Date required"),
   accountId: z.string().optional(),
@@ -90,7 +96,7 @@ const transactionFormSchema = z.object({
 type TransactionFormValues = z.infer<typeof transactionFormSchema>;
 
 const budgetFormSchema = z.object({
-  category: z.enum(SPEND_CATEGORIES),
+  category: z.string().trim().min(1).max(80),
   monthlyLimit: z.coerce.number().positive("Enter a positive limit"),
 });
 type BudgetFormValues = z.infer<typeof budgetFormSchema>;
@@ -115,7 +121,8 @@ const holdingFormSchema = z.object({
 type HoldingFormValues = z.infer<typeof holdingFormSchema>;
 
 function fmtMoney(n: number | null | undefined): string {
-  const v = Number(n ?? 0);
+  if(n==null||!Number.isFinite(Number(n)))return "—";
+  const v = Number(n);
   return v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2 });
 }
 
@@ -148,8 +155,9 @@ interface SavingsGoalRule {
 }
 interface NetWorthPoint { date: string; assets: number; liabilities: number; netWorth: number; }
 interface Summary {
-  netWorth: number; assets: number; liabilities: number;
-  monthSpend: number; monthIncome: number;
+  sources:{missing:number; manualAccounts:number; linkedAccounts:number; manualEntries:number; importedEntries:number;pending:number};
+  netWorth: number|null; assets: number|null; liabilities: number|null;
+  monthSpend: number|null; monthIncome: number|null;
   spendByCategory: Record<string, number>;
   budgets: Budget[];
   accounts: Account[];
@@ -193,15 +201,25 @@ interface ChatMessage { role: "user" | "assistant"; content: string; }
 // ══════════════════════════════════════════════════════════════════════
 
 export default function FinancesPage() {
+  const ownerId=useAuth().user?.id;
   usePageMeta("Finances", "Track your budget, manage spending, and build financial wellness.");
-  const queryClient = useQueryClient();
+  const {data:status}=useQuery<{conversationLocalOnly:boolean}>({queryKey:["/api/ai/status"],retry:false});
   const [profileOpen, setProfileOpen] = useState(false);
-  const [financeProfile, setFinanceProfile] = useState<FinanceProfile | null>(getFinanceProfile());
-  const [activeTab, setActiveTab] = useState("overview");
-  const financeSummary = queryClient.getQueryData<Summary>(["/api/finance/summary"]);
+  const [financeProfile, setFinanceProfile] = useState<FinanceProfile | null>(getFinanceProfile(ownerId));
+  const [activeTab, selectTab] = useState(()=>{
+    const tab=new URLSearchParams(location.search).get("tab");
+    return tab&&["transactions","budgets","goals","investments"].includes(tab)?tab:"overview";
+  });
+  function setActiveTab(tab:string){
+    selectTab(tab);
+    const url=new URL(location.href);
+    if(tab==="overview")url.searchParams.delete("tab");
+    else url.searchParams.set("tab",tab);
+    history.replaceState(history.state,"",url);
+  }
 
   return (
-    <div className="container max-w-7xl pt-6 pb-32 space-y-6">
+    <div className="dw-money container max-w-3xl pt-6 pb-32 space-y-5">
       <PageHeader
         title={<span className="flex items-center gap-2"><Wallet className="w-6 h-6" /> Finances</span>}
         rightContent={
@@ -210,15 +228,6 @@ export default function FinancesPage() {
           </Button>
         }
       />
-
-      {/* DW opening line */}
-      <p className="text-sm text-muted-foreground italic -mt-2" data-testid="text-dw-line-finances">
-        {financeSummary
-          ? financeSummary.budgets.some((budget) => budget.spent > budget.monthlyLimit)
-            ? "A few budgets are over — awareness is the first move toward change."
-            : "Your money shows you what you value — let's make sure they match."
-          : "Financial clarity is a form of self-respect."}
-      </p>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <TabsList className="grid w-full grid-cols-5" data-testid="tabs-finance">
@@ -236,12 +245,17 @@ export default function FinancesPage() {
         <TabsContent value="investments" className="mt-6"><InvestmentsTab /></TabsContent>
       </Tabs>
 
-      <FinanceCoachChat />
+      <div className="dw-money-foot">
+        <TogetherButton kind="budget" label="Budget with DW"/>
+        <JourneyLink href="/my-life?view=areas">Master Life Plan ›</JourneyLink>
+      </div>
+      {ownerId&&<DimensionPlan key={ownerId} area="financial"/>}
+      {status?.conversationLocalOnly===false&&<FinanceCoachChat key={ownerId}/>}
 
       <FinanceProfileDialog
         open={profileOpen}
         onClose={() => setProfileOpen(false)}
-        onComplete={() => { setFinanceProfile(getFinanceProfile()); setProfileOpen(false); }}
+        onComplete={() => { setFinanceProfile(getFinanceProfile(ownerId)); setProfileOpen(false); }}
       />
     </div>
   );
@@ -252,9 +266,12 @@ export default function FinancesPage() {
 // ══════════════════════════════════════════════════════════════════════
 
 function OverviewTab({ profile, onViewAllGoals }: { profile: FinanceProfile | null; onViewAllGoals: () => void }) {
-  const { data: summary, isLoading } = useQuery<Summary>({ queryKey: ["/api/finance/summary"] });
+  const nav=useJourneyNavigation();
+  const owner=useAuth().user?.id;
+  const { data: summary, isLoading, isError: loadError, refetch: retryLoad, fetchStatus } = useQuery<Summary>({ retry: false, queryKey: ["/api/finance/summary"] });
   const { data: netWorthSeries } = useQuery<NetWorthPoint[]>({ queryKey: ["/api/finance/net-worth"] });
 
+  if (loadError || fetchStatus==="paused") return <div className="p-4 space-y-2" role="alert"><p>Finances unavailable. Check your connection.</p><button className="text-primary underline py-2" onClick={()=>void retryLoad()}>Retry finances</button></div>;
   if (isLoading || !summary) {
     return <div className="grid gap-4 md:grid-cols-3"><Skeleton className="h-32" /><Skeleton className="h-32" /><Skeleton className="h-32" /></div>;
   }
@@ -269,12 +286,35 @@ function OverviewTab({ profile, onViewAllGoals }: { profile: FinanceProfile | nu
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 md:grid-cols-3">
+      <section data-testid="finance-sources" aria-live="polite" className="dw-money-intro">
+        <h2>{summary.sources.missing?"A few values are missing":summary.netWorth==null && !summary.sources.manualEntries && !summary.sources.importedEntries?"Start with what you know":overBudgets.length?"A category to review":"Your month so far"}</h2>
+        <p>{summary.sources.linkedAccounts?summary.sources.linkedAccounts+" linked accounts. See last sync under Accounts.":"No linked bank balances."} {summary.sources.manualAccounts>0 && (summary.sources.manualAccounts+" manual "+(summary.sources.manualAccounts===1?"balance.":"balances."))} {summary.holdings.length>0&&summary.holdings.length+" saved holdings."}</p>
+        <p>{summary.sources.missing?"Add missing balances or prices to see net worth. ":null}
+        {summary.sources.manualEntries||summary.sources.importedEntries?
+          "This month · "+summary.sources.manualEntries+" manual · "+summary.sources.importedEntries+" imported"+(summary.sources.pending?" · includes "+summary.sources.pending+" pending":"")
+          :"Add income or an expense by hand. You can keep your bank separate."}</p>
+        <small>— means no figure yet. {summary.sources.manualAccounts?"Entries don’t update manual balances.":"Totals use recorded data only."}</small>
+      </section>
+      <div className="dw-money-stats">
         <StatCard title="Net worth" value={fmtMoney(summary.netWorth)} icon={<DollarSign className="w-4 h-4" />} testId="stat-net-worth" />
         <StatCard title="Income this month" value={fmtMoney(summary.monthIncome)} icon={<ArrowUpRight className="w-4 h-4 text-emerald-500" />} testId="stat-income" />
         <StatCard title="Spend this month" value={fmtMoney(summary.monthSpend)} icon={<ArrowDownRight className="w-4 h-4 text-rose-500" />} testId="stat-spend" />
       </div>
 
+      <div className="dw-money-foot">
+        <button type="button" data-testid="money-draft" onClick={()=>{
+          const goal=activeGoals[0],b=overBudgets[0]??summary.budgets[0];
+          const context=[goal?"My goal is "+goal.name+" ("+fmtMoney(goal.currentAmount)+" of "+fmtMoney(goal.targetAmount)+").":"",
+            b?"I set a "+fmtMoney(b.monthlyLimit)+" monthly "+b.category+" budget. "+(b.spent?fmtMoney(b.spent)+" recorded.":"No spending recorded there."):""].filter(Boolean);
+          nav.open(homeChatIntentHref(owner,[...context,"Help me choose one step for this week. Ask about anything missing first."].join(" ")));
+        }}>Draft a question for DW ›</button>
+        <small>Review before sending</small>
+      </div>
+      {summary.budgets.length>0&&<TogetherButton label="Review saved categories with DW" plan={{kind:"budget",title:"My saved budgets",steps:[
+        cue("Check the period and verify the balances. Starting saves the amounts shown in this session."),
+        ...summary.budgets.map(b=>cue(b.category+" · "+(b.spent?fmtMoney(b.spent)+" recorded":"No spending recorded")+" • limit "+fmtMoney(b.monthlyLimit)+". What is still due in this category?")),
+        cue("Choose one category to revisit. No money has moved.")
+      ]}}/>}
       {overBudgets.length > 0 && (
         <Alert variant="destructive" data-testid="alert-budget-overage">
           <AlertTriangle className="h-4 w-4" />
@@ -313,8 +353,8 @@ function OverviewTab({ profile, onViewAllGoals }: { profile: FinanceProfile | nu
         </Card>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
+      {(!!netWorthSeries?.length||categoryData.length>0)&&<div className="grid gap-6 lg:grid-cols-2">
+        {!!netWorthSeries?.length&&<Card>
           <CardHeader><CardTitle>Net worth trend</CardTitle></CardHeader>
           <CardContent>
             {netWorthSeries && netWorthSeries.length > 1 ? (
@@ -328,12 +368,12 @@ function OverviewTab({ profile, onViewAllGoals }: { profile: FinanceProfile | nu
                 </LineChart>
               </ResponsiveContainer>
             ) : (
-              <p className="text-sm text-muted-foreground py-12 text-center">Not enough history yet. Check back tomorrow.</p>
+              <p className="text-sm text-muted-foreground py-12 text-center">One saved balance so far. A trend needs at least two dates.</p>
             )}
           </CardContent>
-        </Card>
+        </Card>}
 
-        <Card>
+        {!!categoryData.length&&<Card>
           <CardHeader><CardTitle>Spending this month</CardTitle></CardHeader>
           <CardContent>
             {categoryData.length ? (
@@ -349,12 +389,12 @@ function OverviewTab({ profile, onViewAllGoals }: { profile: FinanceProfile | nu
               <p className="text-sm text-muted-foreground py-12 text-center">No spending recorded yet this month.</p>
             )}
           </CardContent>
-        </Card>
-      </div>
+        </Card>}
+      </div>}
 
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between flex-wrap gap-2">
             <CardTitle>Accounts</CardTitle>
             <PlaidConnect />
           </div>
@@ -403,7 +443,7 @@ function AccountsList({ accounts }: { accounts: Account[] }) {
 
   const form = useForm<AccountFormValues>({
     resolver: zodResolver(accountFormSchema),
-    defaultValues: { name: "", type: "checking", institution: "", currentBalance: 0 },
+    defaultValues: { name: "", type: "checking", institution: "", currentBalance: null },
   });
 
   const createMut = useMutation({
@@ -421,7 +461,7 @@ function AccountsList({ accounts }: { accounts: Account[] }) {
       queryClient.invalidateQueries({ queryKey: ["/api/finance/summary"] });
       queryClient.invalidateQueries({ queryKey: ["/api/finance/accounts"] });
       setOpen(false);
-      form.reset({ name: "", type: "checking", institution: "", currentBalance: 0 });
+      form.reset({ name: "", type: "checking", institution: "", currentBalance: null });
     },
   });
 
@@ -432,7 +472,7 @@ function AccountsList({ accounts }: { accounts: Account[] }) {
 
   return (
     <div className="space-y-2">
-      {accounts.length === 0 && <p className="text-sm text-muted-foreground">No accounts yet. Add one below or connect your bank.</p>}
+      {accounts.length === 0 && <p className="text-sm text-muted-foreground">Add a balance manually. Update it when it changes.</p>}
       {accounts.map(a => (
         <div key={a.id} className="flex items-center justify-between p-3 border rounded-md" data-testid={`row-account-${a.id}`}>
           <div className="flex items-center gap-3">
@@ -445,7 +485,7 @@ function AccountsList({ accounts }: { accounts: Account[] }) {
           <div className="flex items-center gap-2">
             <span className="font-medium" data-testid={`text-balance-${a.id}`}>{fmtMoney(a.currentBalance)}</span>
             {a.isManual && (
-              <Button variant="ghost" size="icon" onClick={() => deleteMut.mutate(a.id)} data-testid={`button-delete-account-${a.id}`}>
+              <Button variant="ghost" size="icon" onClick={() => deleteMut.mutate(a.id)} aria-label={"Delete "+(a.name)} data-testid={`button-delete-account-${a.id}`}>
                 <Trash2 className="w-4 h-4" />
               </Button>
             )}
@@ -492,7 +532,7 @@ function AccountsList({ accounts }: { accounts: Account[] }) {
               <FormField control={form.control} name="currentBalance" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Current balance (USD)</FormLabel>
-                  <FormControl><Input type="number" step="0.01" {...field} data-testid="input-account-balance" /></FormControl>
+                  <FormControl><Input type="number" step="0.01" {...field} value={field.value??""} placeholder="Unknown" data-testid="input-account-balance" /></FormControl>
                   <FormMessage />
                 </FormItem>
               )} />
@@ -678,6 +718,7 @@ function TransactionsTab() {
 }
 
 function TransactionList({ txns }: { txns: Transaction[] }) {
+  const {data:summary}=useQuery<Summary>({queryKey:["/api/finance/summary"]});
   const { data: goals } = useQuery<SavingsGoal[]>({ queryKey: ["/api/finance/goals"] });
   const { toast } = useToast();
   const goalById = useMemo(() => {
@@ -774,8 +815,9 @@ function TransactionList({ txns }: { txns: Transaction[] }) {
             <span className={`font-medium ${t.amount < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`} data-testid={`text-amount-${t.id}`}>
               {t.amount < 0 ? "-" : "+"}{fmtMoney(Math.abs(t.amount))}
             </span>
+            {t.source==="manual" && <AddTransactionButton editing={t} accounts={summary?.accounts??[]} goals={goals??[]}/>}
             {t.source === "manual" && (
-              <Button variant="ghost" size="icon" onClick={() => deleteMut.mutate(t.id)} data-testid={`button-delete-txn-${t.id}`}>
+              <Button variant="ghost" size="icon" onClick={() => deleteMut.mutate(t.id)} aria-label={"Delete "+(t.merchant||t.category)} data-testid={`button-delete-txn-${t.id}`}>
                 <Trash2 className="w-3.5 h-3.5" />
               </Button>
             )}
@@ -787,7 +829,7 @@ function TransactionList({ txns }: { txns: Transaction[] }) {
   );
 }
 
-function AddTransactionButton({ accounts, goals }: { accounts: Account[]; goals: SavingsGoal[] }) {
+function AddTransactionButton({ accounts, goals,editing }: { accounts: Account[]; goals: SavingsGoal[];editing?:Transaction }) {
   const [open, setOpen] = useState(false);
   const form = useForm<TransactionFormValues>({
     resolver: zodResolver(transactionFormSchema),
@@ -808,7 +850,7 @@ function AddTransactionButton({ accounts, goals }: { accounts: Account[]; goals:
   const createMut = useMutation({
     mutationFn: async (values: TransactionFormValues) => {
       const amt = Math.abs(values.amount) * (values.sign === "expense" ? -1 : 1);
-      const res = await apiRequest("POST", "/api/finance/transactions", {
+      const res = await apiRequest(editing?"PATCH":"POST", "/api/finance/transactions"+(editing?"/"+editing.id:""), {
         amount: amt,
         category: values.category,
         merchant: values.merchant || null,
@@ -816,7 +858,7 @@ function AddTransactionButton({ accounts, goals }: { accounts: Account[]; goals:
         date: values.date,
         accountId: values.accountId && values.accountId !== "none" ? values.accountId : null,
         goalId: values.sign === "income" && values.goalId && values.goalId !== "none" ? values.goalId : null,
-        currency: "USD",
+        ...(!editing?{currency:"USD"}:{}),
       });
       return await res.json();
     },
@@ -835,19 +877,33 @@ function AddTransactionButton({ accounts, goals }: { accounts: Account[]; goals:
   });
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={show=>{
+      if(show){
+        createMut.reset();
+        if(editing) form.reset({sign:editing.amount>0?"income":"expense",amount:Math.abs(editing.amount),category:editing.category,
+          merchant:editing.merchant??"",note:editing.note??"",date:editing.date,accountId:editing.accountId??"none",goalId:editing.goalId??"none"});
+      }
+      setOpen(show)
+    }}>
       <DialogTrigger asChild>
-        <Button size="sm" data-testid="button-add-transaction"><Plus className="w-4 h-4 mr-1" />Add</Button>
+        {editing?<Button variant="ghost" size="sm" aria-label={"Edit "+(editing.merchant||editing.category)} data-testid={"button-edit-txn-"+editing.id}>Edit</Button>:
+        <Button size="sm" data-testid="button-add-transaction"><Plus className="w-4 h-4 mr-1" />Add</Button>}
       </DialogTrigger>
-      <DialogContent>
-        <DialogHeader><DialogTitle>Add transaction</DialogTitle></DialogHeader>
+      <DialogContent className="max-h-[88dvh] overflow-y-auto">
+        <DialogHeader><DialogTitle>{editing?"Edit transaction":"Add transaction"}</DialogTitle></DialogHeader>
+        {createMut.isError&&<p role="alert">Couldn’t confirm the change. Check your connection and records before retrying.</p>}
         <Form {...form}>
           <form onSubmit={form.handleSubmit((v) => createMut.mutate(v))} className="space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <FormField control={form.control} name="sign" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Type</FormLabel>
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select value={field.value} onValueChange={v=>{
+                    const old=form.getValues("category");
+                    if(v==="income"&&old==="Food")form.setValue("category","Income");
+                    if(v==="expense"&&old==="Income")form.setValue("category","Food");
+                    field.onChange(v);
+                  }}>
                     <FormControl><SelectTrigger data-testid="select-txn-type"><SelectValue /></SelectTrigger></FormControl>
                     <SelectContent>
                       <SelectItem value="expense">Expense</SelectItem>
@@ -969,7 +1025,10 @@ function BudgetsTab() {
 
   const deleteMut = useMutation({
     mutationFn: async (id: string) => { await apiRequest("DELETE", `/api/finance/budgets/${id}`); },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/finance/budgets"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({queryKey:["/api/finance/budgets"]});
+      queryClient.invalidateQueries({queryKey:["/api/finance/summary"]});
+    },
   });
 
   const chartData = (budgets || []).map(b => ({
@@ -1017,12 +1076,12 @@ function BudgetsTab() {
                 return (
                   <div key={b.id} className="space-y-1" data-testid={`row-budget-${b.id}`}>
                     <div className="flex items-center justify-between text-sm">
-                      <span className="font-medium">{b.category}</span>
+                      <button type="button" data-testid={"edit-budget-"+b.id} onClick={()=>{form.reset({category:b.category,monthlyLimit:b.monthlyLimit});form.setFocus("monthlyLimit")}}>{b.category} · Edit</button>
                       <div className="flex items-center gap-2">
                         <span className={isOver ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground"} data-testid={`text-budget-spent-${b.id}`}>
                           {fmtMoney(b.spent)} / {fmtMoney(b.monthlyLimit)}
                         </span>
-                        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => deleteMut.mutate(b.id)} data-testid={`button-delete-budget-${b.id}`}>
+                        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => deleteMut.mutate(b.id)} aria-label={"Delete "+(b.category)} data-testid={`button-delete-budget-${b.id}`}>
                           <Trash2 className="w-3.5 h-3.5" />
                         </Button>
                       </div>
@@ -1361,7 +1420,7 @@ function GoalsTab() {
                         <Button variant="ghost" size="sm" onClick={() => openEdit(g)} data-testid={`button-edit-goal-${g.id}`}>
                           Edit
                         </Button>
-                        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => deleteMut.mutate(g.id)} data-testid={`button-delete-goal-${g.id}`}>
+                        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => deleteMut.mutate(g.id)} aria-label={"Delete "+(g.name)} data-testid={`button-delete-goal-${g.id}`}>
                           <Trash2 className="w-4 h-4" />
                         </Button>
                       </div>

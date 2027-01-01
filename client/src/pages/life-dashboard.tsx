@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { mealStorage } from "@/lib/guest-storage";
+import { useAuth } from "@/hooks/use-auth";
+import { useState, useMemo } from "react";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -422,20 +424,21 @@ function MyLifeSystemSection() {
 }
 
 export default function LifeDashboardPage() {
+  const ownerId = useAuth().user?.id;
   usePageMeta("Life Blueprint", "Your all-in-one view of wellness across all 8 life dimensions.");
-  const [bodyProfile] = useState<BodyProfile | null>(getBodyProfile());
-  const [mealPrefs] = useState<MealPrepPreferences | null>(getMealPrepPreferences());
-  const [financeProfile] = useState<FinanceProfile | null>(getFinanceProfile());
-  const [spiritualProfile] = useState<SpiritualProfile | null>(getSpiritualProfile());
+  const [bodyProfile] = useState<BodyProfile | null>(getBodyProfile(ownerId));
+  const [mealPrefs] = useState<MealPrepPreferences | null>(mealStorage(ownerId).getMealPrepPreferences());
+  const [financeProfile] = useState<FinanceProfile | null>(getFinanceProfile(ownerId));
+  const [spiritualProfile] = useState<SpiritualProfile | null>(getSpiritualProfile(ownerId));
   const [dimensionsOpen, setDimensionsOpen] = useState(false);
   const [selectedDimension, setSelectedDimension] = useState<typeof DIMENSION_CONFIGS[0] | null>(null);
   const [detailSheetOpen, setDetailSheetOpen] = useState(false);
-  const signals = getDimensionSignals();
+  const signals = getDimensionSignals(ownerId);
   
   const completedDimensions = [
-    hasCompletedBodyScan(),
-    hasCompletedFinanceProfile(),
-    hasCompletedSpiritualProfile(),
+    hasCompletedBodyScan(ownerId),
+    hasCompletedFinanceProfile(ownerId),
+    hasCompletedSpiritualProfile(ownerId),
   ].filter(Boolean).length;
   
   const totalDimensions = DIMENSION_CONFIGS.length;
@@ -623,7 +626,7 @@ export default function LifeDashboardPage() {
               The more dimensions you set up, the more personalized and connected your experience becomes.
             </p>
             <div className="flex flex-wrap justify-center gap-2">
-              {!hasCompletedBodyScan() && (
+              {!hasCompletedBodyScan(ownerId) && (
                 <Link href="/workout">
                   <Button variant="outline" size="sm" data-testid="button-setup-body">
                     <Dumbbell className="w-4 h-4 mr-1" />
@@ -639,7 +642,7 @@ export default function LifeDashboardPage() {
                   </Button>
                 </Link>
               )}
-              {!hasCompletedFinanceProfile() && (
+              {!hasCompletedFinanceProfile(ownerId) && (
                 <Link href="/finances">
                   <Button variant="outline" size="sm" data-testid="button-setup-finances">
                     <Wallet className="w-4 h-4 mr-1" />
@@ -647,7 +650,7 @@ export default function LifeDashboardPage() {
                   </Button>
                 </Link>
               )}
-              {!hasCompletedSpiritualProfile() && (
+              {!hasCompletedSpiritualProfile(ownerId) && (
                 <Link href="/spiritual">
                   <Button variant="outline" size="sm" data-testid="button-setup-spiritual">
                     <Heart className="w-4 h-4 mr-1" />

@@ -1,3 +1,4 @@
+import { TogetherButton } from "@/components/together";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -26,6 +27,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ttsService } from "@/lib/tts-service";
 import { useMeditationVoicePref } from "@/lib/meditation-voice-pref";
 import { WearableInfluenceBadge } from "@/components/wearable-influence-badge";
+import { useAuth } from "@/hooks/use-auth";
 
 // ─── Types (mirror server schema) ─────────────────────────────────────────────
 export type MeditationItem = {
@@ -77,7 +79,7 @@ type CollectiveEnergy = {
   blurb: string;
   planetaryMovements: PlanetMovement[];
   collectiveCount: number;
-  source: "perplexity" | "fallback";
+  source: "local";
 };
 
 type CosmicToday = {
@@ -173,6 +175,7 @@ export default function SpiritualPage() {
           </span>
         }
       />
+      <TogetherButton kind="pray"/>
       <p className="text-sm text-muted-foreground mt-1">
         A quiet workspace for meditation, prayer, reflection, and the wider cosmic field.
       </p>
@@ -913,8 +916,15 @@ function PrayTab() {
 function CosmicTab() {
   // Personal data is user-aware: pulls the user's stored natal placements and
   // pairs them with today's transits + a daily reading anchored to their chart.
+  const { user, isLoading: authLoading } = useAuth();
   const { data: personal, isLoading: loadingPersonal } = useQuery<CosmicPersonal>({
-    queryKey: ["/api/cosmic/personal"],
+    queryKey: ["/api/cosmic/personal", user?.id],
+    enabled: !authLoading && !!user?.id,
+    queryFn: async ({ signal }) => {
+      const response = await fetch("/api/cosmic/personal", { credentials: "include", signal });
+      if (!response.ok) throw new Error("Could not load the personal Cosmic snapshot.");
+      return response.json();
+    },
   });
 
   const { data: collective, isLoading } = useQuery<CollectiveEnergy>({
@@ -933,7 +943,7 @@ function CosmicTab() {
           <CardTitle className="text-lg flex items-center gap-2">
             <Star className="h-4 w-4" /> Personal
           </CardTitle>
-          <CardDescription>Your chart, today's transits, and a personal reading.</CardDescription>
+          <CardDescription>Approximate natal placements and transits for personal reflection.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {loadingPersonal && <Skeleton className="h-32" />}
@@ -984,7 +994,7 @@ function CosmicTab() {
 
               {!personal.hasChart && (
                 <p className="text-xs text-muted-foreground italic" data-testid="text-no-chart">
-                  Add your birth details in the Cosmic workspace for a fully personalised reading.
+                  Add your birth details in the Cosmic workspace to see estimated personal placements.
                 </p>
               )}
 
@@ -1004,7 +1014,7 @@ function CosmicTab() {
           <CardTitle className="text-lg flex items-center gap-2">
             <Users className="h-4 w-4" /> Collective
           </CardTitle>
-          <CardDescription>The shared energy of today, refreshed every 12 hours.</CardDescription>
+          <CardDescription>Shared reflection based on today’s estimated sky.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {isLoading && <Skeleton className="h-24" />}

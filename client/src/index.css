@@ -30,14 +30,14 @@
   --safe-top: var(--sat);
   --safe-bottom: var(--sab);
   /* Android status bar height fallback (24dp = ~24px at 1x density) */
-  --android-status-bar: 24px;
+  --android-status-bar: 0px;
   /* Page header height (content only, not including safe area) */
-  --dw-header-h: 52px;
+  --dw-header-h: 53px;
   /* Android nav bar height fallback */
   --android-nav-bar: 48px;
   
   /* Header dimensions */
-  --header-height: 60px; /* py-3 (24px) + Button h-9 (36px) ≈ 60px */
+  --header-height: var(--dw-header-h);
   --header-top: max(var(--sat), var(--android-status-bar)); /* Use safe area top or Android status bar fallback */
   --header-total-height: calc(var(--header-top) + var(--header-height)); /* ~84-107px depending on device */
   
@@ -46,9 +46,13 @@
   --search-bar-height: 65px; /* Approximate: input (40px) + py-3 padding (24px) + border */
   
   /* Bottom nav dimensions */
-  --bottom-nav-height: 40px; /* h-10 = 40px */
+  --bottom-nav-height: var(--tabs-height);
   --bottom-nav-padding: max(env(safe-area-inset-bottom, 0px), 14px); /* 14px minimum + safe area */
-  --bottom-nav-total-height: calc(var(--bottom-nav-height) + var(--bottom-nav-padding)); /* ~54-88px */
+  --bottom-nav-total-height: calc(var(--bottom-nav-height) + var(--bottom-nav-padding) + 1px);
+}
+
+:root[data-platform="android"] {
+  --android-status-bar: 24px;
 }
 
 html, body {
@@ -109,7 +113,7 @@ html, body {
   display: flex;
   flex-direction: column;
   /* Apply safe area padding at the shell level for both iOS (env) and Android (fallback) */
-  padding-top: max(env(safe-area-inset-top, 0px), var(--android-status-bar, 0px));
+  padding-top: var(--header-top);
   padding-left: var(--sal);
   padding-right: var(--sar);
   /* Add bottom safe-area padding to cover iOS home indicator */
@@ -138,6 +142,21 @@ html, body {
   display: flex;
   flex-direction: column;
   position: relative;
+}
+
+.app-shell-with-nav {
+  padding-bottom: 0;
+  --active-bottom-nav-height: var(--bottom-nav-total-height);
+}
+
+.app-shell-bounded {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-shell-bounded .app-content {
+  min-height: 0;
 }
 
 /* Pages that don't use PageHeader can apply this class for safe area */
@@ -221,7 +240,7 @@ summary::marker {
   --elevate-1: rgba(0,0,0, .03);
   --elevate-2: rgba(0,0,0, .08);
   --background: 240 8% 96%;
-  --foreground: 240 20% 11%;
+  --foreground: 249 22% 14%;
   --border: 240 8% 86%;
   --card: 0 0% 100%;
   --card-foreground: 240 20% 11%;
@@ -242,7 +261,7 @@ summary::marker {
   --secondary: 240 8% 90%;
   --secondary-foreground: 240 20% 11%;
   --muted: 240 6% 92%;
-  --muted-foreground: 240 8% 48%;
+  --muted-foreground: 245 12% 40%;
   --accent: 199 89% 48%;
   --accent-foreground: 0 0% 100%;
   --destructive: 0 84% 60%;
@@ -317,13 +336,12 @@ summary::marker {
   --opaque-button-border-intensity: 10;
   --elevate-1: rgba(255,255,255, .04);
   --elevate-2: rgba(255,255,255, .08);
-  /* Dark Mode Base - Deep Indigo Premium */
-  --background: 240 20% 7%;
-  --foreground: 240 6% 93%;
-  --border: 240 10% 18%;
-  --card: 240 16% 10%;
-  --card-foreground: 240 6% 93%;
-  --card-border: 240 10% 15%;
+  --background: 235 38% 6%;
+  --foreground: 256 44% 95%;
+  --border: 246 20% 23%;
+  --card: 237 30% 13%;
+  --card-foreground: var(--foreground);
+  --card-border: var(--border);
   --sidebar: 240 20% 5%;
   --sidebar-foreground: 240 6% 93%;
   --sidebar-border: 240 10% 14%;
@@ -336,14 +354,14 @@ summary::marker {
   --popover-foreground: 240 6% 93%;
   --popover-border: 240 10% 15%;
   /* Primary — Luminous Indigo-Violet */
-  --primary: 252 84% 72%;
-  --primary-foreground: 0 0% 100%;
+  --primary: 253 84% 83%;
+  --primary-foreground: 249 42% 12%;
   /* Secondary — refined neutral surface */
   --secondary: 240 14% 18%;
   --secondary-foreground: 240 6% 93%;
   /* Muted surfaces — deep and minimal */
   --muted: 240 14% 13%;
-  --muted-foreground: 240 8% 60%;
+  --muted-foreground: 235 17% 71%;
   /* Growth Green — preserved for wellness metaphor */
   --accent: 158 51% 59%;
   --accent-foreground: 240 20% 7%;
@@ -401,25 +419,24 @@ summary::marker {
     padding-bottom: max(var(--sab), var(--android-nav-bar));
   }
   
-  /* Page header that respects Dynamic Island */
+  .dw-page-header {
+    min-height: var(--dw-header-h);
+    padding-inline: max(0.625rem, var(--sal)) max(0.625rem, var(--sar));
+    background: hsl(var(--background));
+    border-bottom: 1px solid hsl(var(--border) / 0.6);
+  }
+
   .page-header-fixed {
     position: fixed;
     /* Sit right below the status bar / notch — app-shell pushes content via padding-top,
        so we mirror that same offset to align with the content start. */
-    top: max(env(safe-area-inset-top, 0px), var(--android-status-bar, 0px));
+    top: var(--header-top);
     left: 0;
     right: 0;
     z-index: 50;
-    background-color: hsl(var(--background) / 0.92);
-    backdrop-filter: blur(20px) saturate(180%);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
-    border-bottom: 1px solid hsl(var(--border) / 0.6);
-  }
-  
-  .dark .page-header-fixed {
-    background-color: hsl(240 20% 7% / 0.85);
-    border-bottom-color: hsl(240 10% 18% / 0.5);
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.02);
+    background-color: hsl(var(--background) / 0.96);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
   }
 
   /* Spacer that compensates for the fixed header — placed in flow after the header */
@@ -910,6 +927,11 @@ summary::marker {
 /* ─── iOS Modal Surface ───────────────────────────────────────────────── */
 
 @layer utilities {
+  .dw-modal-size {
+    width: min(32rem, calc(100% - 2 * max(1rem, var(--sal), var(--sar))));
+    max-height: calc(100dvh - 2 * max(1rem, var(--header-top), var(--sab)));
+  }
+
   /* Glass card surface used by iOS-styled modal overlays */
   .ios-modal-surface {
     background-color: hsl(var(--background) / 0.95);
@@ -918,6 +940,21 @@ summary::marker {
   .dark .ios-modal-surface {
     background-color: hsl(var(--background) / 0.90);
   }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dw-modal-fade[data-state="open"] { animation: dw-modal-appear 140ms ease-out; }
+  .dw-modal-fade[data-state="closed"] { animation: dw-modal-disappear 100ms ease-in; }
+}
+
+@keyframes dw-modal-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes dw-modal-disappear {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 
 @supports (backdrop-filter: blur(20px)) {

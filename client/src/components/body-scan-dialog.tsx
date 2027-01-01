@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from "react";
+import { useBodyScanAvailability } from "@/hooks/use-body-scan-availability";
+import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +27,7 @@ interface BodyScanDialogProps {
   open: boolean;
   onClose: () => void;
   onComplete: () => void;
+  ownerId?: string;
 }
 
 const BODY_GOALS: { id: BodyGoal; label: string; description: string }[] = [
@@ -60,9 +63,8 @@ const POSE_INSTRUCTIONS = [
   { pose: "back" as const, label: "Back View", instruction: "Turn to show your back" },
 ];
 
-export function BodyScanDialog({ open, onClose, onComplete }: BodyScanDialogProps) {
-  const [step, setStep] = useState(0);
-  const [profile, setProfile] = useState<BodyProfile>({
+function emptyBodyProfile(): BodyProfile {
+  return {
     currentState: "",
     bodyGoal: null,
     focusAreas: [],
@@ -71,7 +73,40 @@ export function BodyScanDialog({ open, onClose, onComplete }: BodyScanDialogProp
     notes: "",
     photos: [],
     updatedAt: Date.now(),
-  });
+  };
+}
+
+async function readLocalPhoto(file: File): Promise<string> {
+  if (!file.type.startsWith("image/") || file.size > 25_000_000) {
+    throw new Error("Choose an image under 25 MB.");
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new window.Image();
+    image.src = url;
+    await image.decode();
+    const ratio = Math.min(1, 960 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(image.naturalWidth * ratio);
+    canvas.height = Math.round(image.naturalHeight * ratio);
+    const context = canvas.getContext("2d");
+    if (!context || !canvas.width || !canvas.height) throw new Error("Unable to open image");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.78);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function BodyScanDialog({ open, onClose, onComplete, ownerId }: BodyScanDialogProps) {
+  const [step, setStep] = useState(0);
+  const [profile, setProfile] = useState(emptyBodyProfile);
+  const [message, setMessage] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const photoRequest = useRef<symbol>();
+  const ai = useBodyScanAvailability(open && step === 5 && !!ownerId);
   const [useMetric, setUseMetricLocal] = useState(() => getUseMetricUnits());
   const [heightFt, setHeightFt] = useState<string>("");
   const [heightIn, setHeightIn] = useState<string>("");
@@ -85,8 +120,8 @@ export function BodyScanDialog({ open, onClose, onComplete }: BodyScanDialogProp
 
   useEffect(() => {
     if (open) {
-      const existing = getBodyProfile();
-      const draft = getBodyScanDraft();
+      const existing = getBodyProfile(ownerId);
+      const draft = getBodyScanDraft(ownerId);
       let loadedProfile: BodyProfile | null = null;
       if (draft && draft.savedAt && (!existing?.updatedAt || draft.savedAt > existing.updatedAt)) {
         loadedProfile = {
@@ -100,9 +135,9 @@ export function BodyScanDialog({ open, onClose, onComplete }: BodyScanDialogProp
           updatedAt: draft.savedAt || Date.now(),
         };
         setProfile(loadedProfile);
-      } else if (existing) {
+      } else {
         loadedProfile = existing;
-        setProfile(existing);
+        setProfile(existing ?? emptyBodyProfile());
       }
       // Initialize ft/in from stored heightCm (imperial)
       const heightCm = loadedProfile?.measurements?.heightCm;
@@ -115,29 +150,37 @@ export function BodyScanDialog({ open, onClose, onComplete }: BodyScanDialogProp
         setHeightIn("");
       }
       setStep(0);
+      setCurrentPose("front");
+      setMessage("");
+      setFeedback("");
+      setPhotoBusy(false);
+      setConsent(false);
     }
-  }, [open]);
+    return () => { photoRequest.current = undefined; };
+  }, [open, ownerId]);
 
   // Auto-save body scan progress (debounced)
   useEffect(() => {
-    if (!open) return;
+    if (!open || step === 0) return;
     const timer = setTimeout(() => {
-      saveBodyScanDraft(profile);
+      try { saveBodyScanDraft(profile, ownerId); }
+      catch { setMessage("This device could not save your draft. Try removing a photo before saving."); }
     }, 500);
     return () => clearTimeout(timer);
-  }, [profile, open]);
+  }, [profile, open, ownerId, step]);
 
-  const handleComplete = () => {
-    saveBodyProfile(profile);
-    clearBodyScanDraft();
-    onComplete();
-  };
+  function saveProfile(afterSave: () => void) {
+    try {
+      saveBodyProfile(profile, ownerId);
+      clearBodyScanDraft(ownerId);
+      afterSave();
+    } catch {
+      setMessage("This device could not save your profile. Try removing a photo before saving.");
+    }
+  }
 
-  const handleSkipToEnd = () => {
-    saveBodyProfile(profile);
-    clearBodyScanDraft();
-    onClose();
-  };
+  const handleComplete = () => saveProfile(onComplete);
+  const handleSkipToEnd = () => saveProfile(onClose);
   
   const handleSkipPhotoStep = () => {
     setStep(6);
@@ -159,29 +202,61 @@ export function BodyScanDialog({ open, onClose, onComplete }: BodyScanDialogProp
     return (profile.photos || []).find(p => p.pose === pose);
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result as string;
-      const newPhoto: BodyPhoto = {
-        id: Date.now().toString(),
-        dataUrl,
-        pose: currentPose,
-        capturedAt: Date.now(),
-      };
-      
-      const existingPhotos = profile.photos || [];
-      const filteredPhotos = existingPhotos.filter(p => p.pose !== currentPose);
-      setProfile({ ...profile, photos: [...filteredPhotos, newPhoto] });
-    };
-    reader.readAsDataURL(file);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
+  async function handleFileUpload(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file || photoRequest.current) return;
+    const request = Symbol("local-photo");
+    photoRequest.current = request;
+    setPhotoBusy(true);
+    setFeedback("");
+    setMessage("");
+    setConsent(false);
+    try {
+      const dataUrl = await readLocalPhoto(file);
+      if (photoRequest.current !== request) return;
+      setProfile((previous) => ({
+        ...previous,
+        photos: [...(previous.photos ?? []).filter((photo) => photo.pose !== currentPose),
+          { id: Date.now().toString(), dataUrl, pose: currentPose, capturedAt: Date.now() }],
+      }));
+    } catch {
+      if (photoRequest.current === request) setMessage("This photo could not be opened. Try a JPEG, PNG, or WebP image under 25 MB.");
+    } finally {
+      if (photoRequest.current === request) {
+        photoRequest.current = undefined;
+        setPhotoBusy(false);
+      }
     }
-  };
+  }
+
+  async function analyzeSelectedPhoto() {
+    const photo = getPhotoForPose(currentPose);
+    if (!ai.data?.available || !consent || !photo || photoRequest.current) return;
+    const request = Symbol("photo-analysis");
+    photoRequest.current = request;
+    setPhotoBusy(true);
+    setFeedback("");
+    setMessage("");
+    try {
+      const response = await apiRequest("POST", "/api/body-scan/analyze", {
+        photoDataUrl: photo.dataUrl,
+        photoConsent: true,
+        bodyGoal: profile.bodyGoal,
+      });
+      const result: { analysis?: unknown } = await response.json();
+      if (typeof result.analysis !== "string" || !result.analysis.trim()) throw new Error("Empty feedback");
+      if (photoRequest.current === request) setFeedback(result.analysis);
+    } catch {
+      if (photoRequest.current === request) setMessage("AI feedback is unavailable right now. Your local profile and photo are available.");
+    } finally {
+      if (photoRequest.current === request) {
+        photoRequest.current = undefined;
+        setPhotoBusy(false);
+        setConsent(false);
+      }
+    }
+  }
 
   const getDisplayHeightCm = (): string => {
     const heightCm = profile.measurements?.heightCm;
@@ -461,7 +536,7 @@ export function BodyScanDialog({ open, onClose, onComplete }: BodyScanDialogProp
               <Image className="w-8 h-8 mx-auto text-primary mb-2" />
               <h3 className="text-lg font-display font-semibold">Optional: Body Photos</h3>
               <p className="text-sm text-muted-foreground">
-                Choose photos from your gallery for personalized body type analysis. Photos are stored locally on your device only.
+                Choose optional progress photos from your device. They stay here unless you choose to send one for AI feedback.
               </p>
             </div>
             
@@ -509,7 +584,8 @@ export function BodyScanDialog({ open, onClose, onComplete }: BodyScanDialogProp
                 
                 <div className="space-y-3">
                   <Button 
-                    onClick={() => fileInputRef.current?.click()} 
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={photoBusy}
                     variant="outline" 
                     className="w-full" 
                     data-testid="button-choose-photo"
@@ -531,7 +607,12 @@ export function BodyScanDialog({ open, onClose, onComplete }: BodyScanDialogProp
                         key={poseInfo.pose}
                         variant={currentPose === poseInfo.pose ? "default" : "ghost"}
                         size="sm"
-                        onClick={() => setCurrentPose(poseInfo.pose)}
+                        onClick={() => {
+                          setCurrentPose(poseInfo.pose);
+                          setConsent(false);
+                          setFeedback("");
+                        }}
+                        disabled={photoBusy}
                         data-testid={`button-select-pose-${poseInfo.pose}`}
                       >
                         {poseInfo.label}
@@ -540,6 +621,27 @@ export function BodyScanDialog({ open, onClose, onComplete }: BodyScanDialogProp
                   </div>
                 </div>
                 
+                {ownerId && ai.isPending && <p role="status" className="text-xs">Checking AI photo feedback availability…</p>}
+                {!ai.isPending && !ai.data?.available && (
+                  <p className="text-xs text-muted-foreground">AI photo feedback is unavailable. You can still save your profile and progress photos on this device.</p>
+                )}
+                {!ownerId && (
+                  <p className="text-xs text-muted-foreground">You can save progress photos as a guest. AI photo feedback requires an account and an available service.</p>
+                )}
+                {ai.data?.available && getPhotoForPose(currentPose) && (
+                  <div className="space-y-2 rounded-md border p-3">
+                    <label className="flex min-h-11 items-center gap-2 text-sm">
+                      <input type="checkbox" checked={consent} disabled={photoBusy}
+                        onChange={(event) => setConsent(event.target.checked)} />
+                      Send the selected photo to the AI service for feedback
+                    </label>
+                    <Button type="button" variant="outline" className="min-h-11"
+                      disabled={!consent || photoBusy} onClick={() => void analyzeSelectedPhoto()}>
+                      {photoBusy ? "Working…" : "Get photo feedback"}
+                    </Button>
+                    {feedback && <p className="text-sm" role="status">{feedback}</p>}
+                  </div>
+                )}
                 <button
                   onClick={handleSkipPhotoStep}
                   className="text-sm text-muted-foreground hover:text-foreground transition-colors w-full text-center"
@@ -592,8 +694,10 @@ export function BodyScanDialog({ open, onClose, onComplete }: BodyScanDialogProp
           <svg className="h-3 w-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 11c0-1.657-1.343-3-3-3s-3 1.343-3 3 1.343 3 3 3 3-1.343 3-3zm0 0c0-1.657 1.343-3 3-3s3 1.343 3 3-1.343 3-3 3-3-1.343-3-3zm-7 8a7 7 0 0114 0H5z" />
           </svg>
-          Your body scan data is used only in this session for AI personalization and is never stored.
+          Your profile and draft are saved on this device. AI feedback is optional and sends only the selected photo and your goal when you approve it.
         </div>
+
+        {message && <p role="status" className="px-1 text-sm">{message}</p>}
 
         {showNav && (
           <div className="flex items-center justify-between gap-2 mb-2">

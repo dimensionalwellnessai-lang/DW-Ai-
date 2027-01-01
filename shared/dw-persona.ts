@@ -1,7 +1,7 @@
 // Canonical DW persona + voice modes.
 // One source of truth for how DW sounds, what it cares about, and how it adapts.
 
-export const DW_REALTIME_MODEL = "gpt-4o-realtime-preview-2024-12-17";
+export const DW_REALTIME_MODEL = "gpt-realtime-2.1-mini";
 export const DW_REALTIME_VOICE = "shimmer";
 
 export type DWMode =

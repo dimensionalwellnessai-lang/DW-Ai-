@@ -376,7 +376,7 @@ export async function sendSupportReportEmail(
         ? `<div style="margin-top:16px"><strong>${esc(label)}:</strong><pre style="background:#f0f0f0;padding:12px;border-radius:6px;font-size:13px;white-space:pre-wrap">${esc(JSON.stringify(data, null, 2))}</pre></div>`
         : '';
 
-    await client.emails.send({
+    const { data, error } = await client.emails.send({
       from: resolvedFrom,
       to: 'admin@dimensionalwellness.com',
       subject: `Support Report [${report.category}]${report.eventType ? ` – ${report.eventType}` : ''}`,
@@ -412,7 +412,7 @@ export async function sendSupportReportEmail(
       `,
     });
 
-    return true;
+    return !error && Boolean(data?.id);
   } catch (error) {
     console.error('Failed to send support report email:', error);
     return false;

@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { markOnboardingComplete } from "@/lib/onboarding";
 // /onboarding — six-act conversational onboarding that ends in the orbit
 // power-on reveal + Life System Document.
 //
@@ -57,6 +59,7 @@ const CORE = PILLARS_BY_LEVEL.core;
 const EXPRESSION = PILLARS_BY_LEVEL.expression;
 
 export default function LifeSystemOnboardingPage() {
+  const { user } = useAuth();
   usePageMeta("Build Your Life System", "DW will help you build your operating system, layer by layer.");
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -196,7 +199,7 @@ export default function LifeSystemOnboardingPage() {
   function finishOnboarding() {
     try {
       localStorage.setItem("dw:isReturning", "1");
-      localStorage.setItem("dw_onboarding_completed", "1");
+      markOnboardingComplete(user?.id);
     } catch {}
     setLocation("/life-system/document");
   }

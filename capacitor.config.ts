@@ -5,7 +5,9 @@ const config: CapacitorConfig = {
   appName: 'DW-Ai',
   webDir: 'dist/public',
   ios: {
-    contentInset: 'always'
+    // The app shell applies the viewport safe area to its own chrome.
+    contentInset: 'never',
+    zoomEnabled: true,
   },
   android: {
     // Allow mixed content for local development

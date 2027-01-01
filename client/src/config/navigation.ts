@@ -33,8 +33,8 @@ import {
   Wrench,
   Home,
   Moon,
-  Rss,
-  Zap,
+  Layers,
+  Orbit,
   type LucideIcon,
 } from "lucide-react";
 
@@ -47,8 +47,7 @@ import {
  * - shared-menu.tsx       (NAV_SECTIONS, SETTINGS_ITEMS)
  * - home/command-center-orbit.tsx (ORBIT_MODULES)
  *
- * Labels use canonical names: Dashboard, Talk to DW, Explore,
- * Calendar, Shortcuts.
+ * Approved shell: Calendar, My Life, Home, DW, Explore.
  */
 
 export interface NavMenuItem {
@@ -94,7 +93,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { id: "wearable-manager", name: "Wearables & Screen Time", path: "/wearable-manager", icon: Activity, dimension: "body" },
       { id: "meal-prep", name: "Meal Prep", path: "/meal-prep", icon: Utensils, dimension: "body" },
       { id: "shopping-list", name: "Shopping List", path: "/shopping-list", icon: CheckSquare, dimension: "body" },
-      { id: "body-scan", name: "Body Scan", path: "/recovery", icon: RefreshCw, dimension: "body" },
+      { id: "body-scan", name: "Body Scan", path: "/body-scan", icon: RefreshCw, dimension: "body" },
     ],
   },
   {
@@ -129,6 +128,7 @@ export const NAV_SECTIONS: NavSection[] = [
     dimensionKey: "identity",
     dwContextLabel: "Plan and identity",
     items: [
+      { id: "master-life-plan", name: "Master Life Plan", path: "/my-life", icon: Layers, dimension: "identity" },
       { id: "my-plan", name: "My Plan", path: "/my-plan", icon: LayoutDashboard, dimension: "identity" },
       { id: "goals", name: "Goals", path: "/goals", icon: Target, dimension: "identity" },
       { id: "challenges", name: "Challenges", path: "/challenges", icon: Award, dimension: "identity" },
@@ -182,39 +182,11 @@ export interface BottomNavItem {
 
 /** Bottom navigation tabs. Labels use canonical names. */
 export const BOTTOM_NAV_ITEMS: BottomNavItem[] = [
-  {
-    id: "dashboard",
-    path: "/command-center",
-    icon: Home,
-    label: "Dashboard",
-    aliases: ["/today", "/home"],
-  },
-  {
-    id: "talk",
-    path: "/talk",
-    icon: MessageCircle,
-    label: "Talk to DW",
-    aliases: ["/chat"],
-  },
-  {
-    id: "explore",
-    path: "/feed",
-    icon: Rss,
-    label: "Explore",
-    aliases: ["/browse"],
-  },
-  {
-    id: "calendar",
-    path: "/calendar",
-    icon: Calendar,
-    label: "Calendar",
-  },
-  {
-    id: "shortcuts",
-    path: "/zones",
-    icon: Zap,
-    label: "Shortcuts",
-  },
+  { id: "calendar", path: "/calendar", icon: Calendar, label: "Calendar", aliases: ["/daily-schedule", "/week-schedule"] },
+  { id: "shortcuts", path: "/my-life", icon: Layers, label: "My Life", aliases: ["/zones", "/my-plan", "/life-blueprint", "/life-system", "/goals", "/projects", "/plans", "/systems", "/routines"] },
+  { id: "dashboard", path: "/command-center", icon: Orbit, label: "Home", aliases: ["/today", "/home"] },
+  { id: "talk", path: "/talk", icon: MessageCircle, label: "DW", aliases: ["/chat"] },
+  { id: "explore", path: "/feed", icon: Compass, label: "Explore", aliases: ["/browse"] },
 ];
 
 export interface OrbitModule {
@@ -226,15 +198,32 @@ export interface OrbitModule {
   bg: string;
 }
 
-/**
- * Command center orbit modules. Structure (icons, colors, count) preserved
- * from the original component; only labels/routes aligned with canonical names.
- */
+/** The orbit is navigation, not a new persisted dimension taxonomy. */
 export const ORBIT_MODULES: OrbitModule[] = [
-  { id: "insights", label: "Insights", href: "/insights", icon: BarChart3, color: "text-violet-500", bg: "bg-violet-500/10" },
-  { id: "plan", label: "My Plan", href: "/my-plan", icon: Target, color: "text-amber-500", bg: "bg-amber-500/10" },
-  { id: "habits", label: "Habits", href: "/habits", icon: CheckCircle2, color: "text-emerald-500", bg: "bg-emerald-500/10" },
-  { id: "mood", label: "Mood", href: "/mood-tracker", icon: Brain, color: "text-rose-500", bg: "bg-rose-500/10" },
-  { id: "cosmic", label: "Cosmic Hub", href: "/cosmic", icon: Moon, color: "text-indigo-500", bg: "bg-indigo-500/10" },
-  { id: "blueprint", label: "Life Blueprint", href: "/life-blueprint", icon: Compass, color: "text-sky-500", bg: "bg-sky-500/10" },
+  { id: "time", label: "My Time", href: "/my-life?view=areas&area=time", icon: Clock, color: "text-amber-500", bg: "bg-amber-500/10" },
+  { id: "mind", label: "My Mind", href: "/my-life?view=areas&area=mind", icon: Brain, color: "text-violet-500", bg: "bg-violet-500/10" },
+  { id: "purpose", label: "My Purpose", href: "/my-life?view=areas&area=purpose", icon: Target, color: "text-rose-500", bg: "bg-rose-500/10" },
+  { id: "body", label: "My Body", href: "/my-life?view=areas&area=body", icon: Heart, color: "text-emerald-500", bg: "bg-emerald-500/10" },
+  { id: "habits", label: "My Habits", href: "/my-life?view=areas&area=habits", icon: CheckCircle2, color: "text-cyan-500", bg: "bg-cyan-500/10" },
+  { id: "becoming", label: "Becoming Me", href: "/my-plan?view=learning", icon: Sparkles, color: "text-violet-500", bg: "bg-violet-500/10" },
+  { id: "story", label: "My Story", href: "/my-life?view=areas&area=story", icon: Feather, color: "text-sky-500", bg: "bg-sky-500/10" },
+  { id: "identity", label: "My Identity", href: "/my-life?view=areas&area=identity", icon: Compass, color: "text-indigo-500", bg: "bg-indigo-500/10" },
+  { id: "world", label: "My World", href: "/my-life?view=areas&area=world", icon: Users, color: "text-pink-500", bg: "bg-pink-500/10" },
 ];
+
+export type LifeDestination = { label: string; href: string };
+const links = (...pairs: [string, string][]): LifeDestination[] =>
+  pairs.map(([label, href]) => ({ label, href }));
+
+/** Links into existing capabilities, keeping the original entities authoritative. */
+export const LIFE_AREA_LINKS: Record<string, LifeDestination[]> = {
+  time: links(["Calendar agenda", "/calendar?view=agenda"], ["Life plan schedule", "/my-plan?view=agenda"], ["Routines", "/my-plan?view=routines"], ["Tasks", "/tasks"], ["Weekly review", "/weekly-review"]),
+  mind: links(["Mood", "/mood-tracker"], ["Insights", "/insights"], ["Spiritual practice", "/spiritual"], ["Recovery", "/recovery"], ["Support preferences", "/my-plan?view=support"]),
+  purpose: links(["Goals", "/goals"], ["Projects", "/projects"], ["Plans", "/plans"], ["Learning", "/my-plan?view=learning"], ["DW assignments", "/my-plan?view=assignments"]),
+  body: links(["Workouts", "/workout"], ["Movement plan", "/my-plan?view=movement"], ["Health data", "/health-data"], ["Meal prep", "/meal-prep"], ["Shopping list", "/shopping-list"], ["Wearables", "/wearable-manager"]),
+  habits: links(["Habits", "/habits"], ["Routines", "/routines"], ["Systems", "/systems"], ["Challenges", "/challenges"], ["Accountability", "/accountability"]),
+  becoming: links(["Becoming Me", "/my-plan?view=learning"]),
+  story: links(["Journal", "/journal"], ["Progress", "/profile/progress"], ["Saved knowledge", "/my-plan?view=knowledge"], ["Library", "/library"]),
+  identity: links(["Life map", "/life-blueprint"], ["Life system document", "/life-system/document?from=identity"], ["Cosmic Hub", "/cosmic"], ["Guidance", "/guidance"]),
+  world: links(["Finances", "/finances"], ["Relationships", "/relationships"], ["Community", "/community"], ["Explore", "/feed"], ["Tools", "/tools"]),
+};

@@ -24,11 +24,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth, type AuthData } from "@/hooks/use-auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { writeTalkDeviceSession } from "@/lib/talk-device-storage";
 import type { ImportedConversation, Project } from "@shared/schema";
-
-const TALK_MESSAGES_KEY = "dw_talk_messages";
-const TALK_SYSTEM_OVERRIDE_KEY = "dw_talk_system_override";
 
 type ContinueResponse = {
   sessionId: string;
@@ -52,7 +51,9 @@ export function continueWithImport(
   data: ContinueResponse,
   navigate: (to: string) => void,
   toast: ReturnType<typeof useToast>["toast"],
+  ownerId: string,
 ): void {
+  if (queryClient.getQueryData<AuthData>(["/api/auth/me"])?.user?.id !== ownerId) return;
   try {
     const seeded = [
       ...data.recentMessages
@@ -60,8 +61,7 @@ export function continueWithImport(
         .map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
       { role: "assistant" as const, content: data.openingMessage },
     ];
-    localStorage.setItem(TALK_MESSAGES_KEY, JSON.stringify(seeded));
-    localStorage.setItem(TALK_SYSTEM_OVERRIDE_KEY, data.systemContext);
+    writeTalkDeviceSession(ownerId, { id: data.sessionId, messages: seeded, systemContext: data.systemContext });
     navigate(`/talk?jumpToMessageIndex=${Math.max(0, seeded.length - 1)}`);
   } catch (err) {
     console.error(err);
@@ -72,6 +72,7 @@ export function continueWithImport(
 export default function ImportsPage() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
+  const { user } = useAuth();
   const [attachTarget, setAttachTarget] = useState<ImportedConversation | null>(null);
   const [attachProjectId, setAttachProjectId] = useState<string>("");
 
@@ -85,11 +86,11 @@ export default function ImportsPage() {
   const hasPlans = !!projects && projects.length > 0;
 
   const continueMutation = useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: async ({ id }: { id: string; ownerId: string }) => {
       const res = await apiRequest("POST", `/api/imports/${id}/continue`, {});
       return (await res.json()) as ContinueResponse;
     },
-    onSuccess: (data) => continueWithImport(data, navigate, toast),
+    onSuccess: (data, { ownerId }) => continueWithImport(data, navigate, toast, ownerId),
     onError: () => toast({ title: "Couldn't continue", description: "Please try again.", variant: "destructive" }),
   });
 
@@ -245,7 +246,7 @@ export default function ImportsPage() {
                       {linkedProject ? "Change plan" : "Attach to a plan"}
                     </Button>
                     <Button
-                      onClick={() => continueMutation.mutate(imp.id)}
+                      onClick={() => { if (user) continueMutation.mutate({ id: imp.id, ownerId: user.id }); }}
                       disabled={continueMutation.isPending}
                       data-testid={`button-continue-${imp.id}`}
                     >

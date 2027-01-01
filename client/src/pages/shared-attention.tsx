@@ -6,7 +6,7 @@
  */
 
 import { useState } from "react";
-import { useLocation } from "wouter";
+import { useLocation, Link } from "wouter";
 import { ChevronLeft, Eye, MonitorPlay, Tv2, Clapperboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -141,7 +141,10 @@ export default function SharedAttentionPage() {
   if (!isFeatureEnabled("sharedAttention")) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen gap-4 p-6 text-center">
-        <p className="text-sm text-muted-foreground">This feature isn't available yet.</p>
+        <h1 className="text-lg font-semibold">Shared Attention</h1>
+        <p className="text-sm text-muted-foreground">Shared watching and broadcasting are not enabled in this configuration. You can still spend time with DW or explore The Current.</p>
+        <Link href="/talk" className="text-sm underline text-primary">Keep me company with DW</Link>
+        <Link href="/feed" className="text-sm underline text-primary">Explore The Current</Link>
       </div>
     );
   }

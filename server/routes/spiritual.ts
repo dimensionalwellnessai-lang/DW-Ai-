@@ -1,6 +1,5 @@
 // Spiritual workspace API: meditation library + sessions, prayer entries
-// (with optional collective sharing), summary, and a cached collective
-// "energy of the day" endpoint backed by Perplexity.
+// (with optional collective sharing), summary, and local Cosmic reflections.
 import type { Express, Request, Response, NextFunction } from "express";
 import { promises as fs } from "fs";
 import path from "path";
@@ -16,10 +15,10 @@ import {
   meditationThemeEnum,
   type MeditationTheme,
 } from "@shared/schema";
-import { aiCall } from "../ai-engine";
-import { openai } from "../openai";
+import { readScript } from "../lib/read-aloud";
 import { computeTodaySnapshot, computeCalendarEvents, currentTransits, moonPhaseInfo, withCache } from "../ephemeris";
 import { birthCharts } from "@shared/schema";
+import { omitUnknownChartAngles } from "@shared/cosmic-chart-limits";
 
 // In-memory cache of TTS-generated meditation audio, keyed by slug.
 // Each library item is generated once on first request, then served from
@@ -27,8 +26,9 @@ import { birthCharts } from "@shared/schema";
 // can't grow it without limit.
 const MEDITATION_AUDIO_CACHE = new Map<string, Buffer>();
 const MEDITATION_AUDIO_CACHE_MAX = 100;
+const pendingReadings = new Map<string, Promise<Buffer | null>>();
 
-// On-disk persistence for generated MP3s so OpenAI TTS is paid at most
+// On-disk persistence for generated recordings so OpenAI TTS is paid at most
 // once per slug across the lifetime of the deployment, not once per
 // process restart. Files live in a writable cache directory and are
 // hydrated into memory on boot. Override with MEDITATION_AUDIO_DIR.
@@ -36,9 +36,9 @@ const MEDITATION_AUDIO_DIR = path.resolve(
   process.env.MEDITATION_AUDIO_DIR || ".cache/meditation-audio"
 );
 
-function audioFilePath(slug: string): string {
+function audioFilePath(slug: string, ext = "wav"): string {
   // Slug is already validated as [a-z0-9-]+; safe to use as filename.
-  return path.join(MEDITATION_AUDIO_DIR, `${slug}.mp3`);
+  return path.join(MEDITATION_AUDIO_DIR, `${slug}.${ext}`);
 }
 
 async function ensureAudioDir(): Promise<void> {
@@ -46,19 +46,20 @@ async function ensureAudioDir(): Promise<void> {
 }
 
 async function readAudioFromDisk(slug: string): Promise<Buffer | null> {
-  try {
-    return await fs.readFile(audioFilePath(slug));
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return null;
-    throw err;
+  for (const ext of ["wav", "mp3"]) {
+    try {
+      return await fs.readFile(audioFilePath(slug, ext));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    }
   }
+  return null;
 }
 
 async function writeAudioToDisk(slug: string, buffer: Buffer): Promise<void> {
   await ensureAudioDir();
   // Atomic write: write to a temp file then rename so a crash mid-write
-  // never leaves a partial MP3 that would later be served as "cached".
+  // never leaves a partial recording that would later be served as "cached".
   const final = audioFilePath(slug);
   const tmp = `${final}.${process.pid}.tmp`;
   await fs.writeFile(tmp, buffer);
@@ -66,14 +67,19 @@ async function writeAudioToDisk(slug: string, buffer: Buffer): Promise<void> {
 }
 
 function rememberInMemory(slug: string, buffer: Buffer): void {
-  if (MEDITATION_AUDIO_CACHE.size >= MEDITATION_AUDIO_CACHE_MAX) {
+  // PCM is larger than legacy compressed files. Bound both count and bytes.
+  let bytes = buffer.length;
+  for (const item of MEDITATION_AUDIO_CACHE.values()) bytes += item.length;
+  while (MEDITATION_AUDIO_CACHE.size && (MEDITATION_AUDIO_CACHE.size >= MEDITATION_AUDIO_CACHE_MAX || bytes > 48 * 1024 * 1024)) {
     const firstKey = MEDITATION_AUDIO_CACHE.keys().next().value;
-    if (firstKey !== undefined) MEDITATION_AUDIO_CACHE.delete(firstKey);
+    if (firstKey === undefined) break;
+    bytes -= MEDITATION_AUDIO_CACHE.get(firstKey)!.length;
+    MEDITATION_AUDIO_CACHE.delete(firstKey);
   }
   MEDITATION_AUDIO_CACHE.set(slug, buffer);
 }
 
-// Generate (or fetch from cache) the TTS MP3 for a single library slug.
+// Generate (or fetch from cache) the TTS recording for a single library slug.
 // Lookup order: in-memory → on-disk → generate via OpenAI TTS. Centralised
 // so both the request handler and the pre-warm worker share the same code
 // path and persistence behaviour.
@@ -81,6 +87,14 @@ async function loadOrGenerateMeditationAudio(slug: string): Promise<Buffer | nul
   const cached = MEDITATION_AUDIO_CACHE.get(slug);
   if (cached) return cached;
 
+  const pending = pendingReadings.get(slug);
+  if (pending) return pending;
+  const job = fetchReading(slug).finally(() => pendingReadings.delete(slug));
+  pendingReadings.set(slug, job);
+  return job;
+}
+
+async function fetchReading(slug: string): Promise<Buffer | null> {
   const fromDisk = await readAudioFromDisk(slug);
   if (fromDisk) {
     rememberInMemory(slug, fromDisk);
@@ -94,16 +108,7 @@ async function loadOrGenerateMeditationAudio(slug: string): Promise<Buffer | nul
     .limit(1);
   if (!row) return null;
 
-  const text = row.scriptText.trim().slice(0, 4000);
-  const response = await openai.audio.speech.create({
-    model: "tts-1",
-    voice: "alloy",
-    input: text,
-    // Slightly slower than default — matches the calm cadence of a
-    // guided meditation rather than a normal prose reading.
-    speed: 0.85,
-  });
-  const buffer = Buffer.from(await response.arrayBuffer());
+  const buffer = await readScript(row.scriptText.trim(), { meditation: true, voice: "alloy" });
 
   // Persist to disk first so a crash before in-memory insert still
   // benefits the next process. Disk-write failure is non-fatal — we
@@ -117,7 +122,7 @@ async function loadOrGenerateMeditationAudio(slug: string): Promise<Buffer | nul
   return buffer;
 }
 
-// Background pre-warm: ensures every library slug has an MP3 available
+// Background pre-warm: ensures every library slug has a recording available
 // for sub-second playback. Hydrates the in-memory cache from disk first
 // (cheap, no OpenAI), then generates any still-missing slugs with bounded
 // concurrency and a small inter-call delay so a cold deploy can't spike
@@ -139,7 +144,7 @@ export function preWarmMeditationAudio(
       const slugs = rows.map((r) => r.slug).filter((s): s is string => !!s);
 
       // Phase 1: hydrate in-memory cache from disk for any slugs that
-      // already have a persisted MP3. This is what makes the very first
+      // already have a persisted recording. This is what makes the very first
       // user request after a restart serve in <1s.
       let hydrated = 0;
       for (const slug of slugs) {
@@ -151,7 +156,7 @@ export function preWarmMeditationAudio(
         }
       }
 
-      // Phase 2: generate MP3s for any slug still missing. Bounded
+      // Phase 2: generate recordings for any slug still missing. Bounded
       // concurrency + per-slot delay keeps OpenAI usage smooth.
       const toGenerate = slugs.filter((s) => !MEDITATION_AUDIO_CACHE.has(s));
       if (toGenerate.length === 0) {
@@ -225,43 +230,11 @@ interface CollectiveEnergy {
   // Cosmic tab can render a "planetary movements" line without a second call.
   planetaryMovements: PlanetaryMovement[];
   collectiveCount: number; // Anonymous count of shared prayer entries today
-  source: "perplexity" | "fallback";
+  source: "local";
 }
 
 let CACHED_ENERGY: { value: CollectiveEnergy; expiresAt: number } | null = null;
 const ENERGY_TTL_MS = 12 * 60 * 60 * 1000;
-
-async function generateEnergyBlurb(snapshot: ReturnType<typeof computeTodaySnapshot>): Promise<{ blurb: string; source: "perplexity" | "fallback" }> {
-  const prompt =
-    `Write a calm, faith-neutral 2–3 sentence "energy of the day" reading for ${snapshot.date}. ` +
-    `Moon phase: ${snapshot.moonPhase} in ${snapshot.moonSign}. Sun in ${snapshot.sunSign}. ` +
-    `Energy word: ${snapshot.energyWord}. Avoid prediction language. ` +
-    `Speak gently to a wide audience as a shared collective feeling. No emoji. Plain prose only.`;
-  try {
-    // Skip OpenAI to favour Perplexity's current/contextual tone for this feature.
-    const text = await aiCall(
-      [
-        { role: "system", content: "You are a poetic but grounded astrology writer." },
-        { role: "user", content: prompt },
-      ],
-      { maxTokens: 220, skipProviders: ["openai"] }
-    );
-    const cleaned = text.trim().replace(/\s+/g, " ");
-    // Reject the AI-engine graceful fallback string and any obviously empty reply.
-    // Match all variants of the AI engine's graceful-fallback strings.
-    const looksLikeFallback = /reconnect|pick right up|interrupted my thinking|brief delay|send that again|i'll respond|i'll pick right up/i.test(cleaned);
-    if (!cleaned || cleaned.length < 40 || looksLikeFallback) throw new Error("empty");
-    return { blurb: cleaned, source: "perplexity" };
-  } catch {
-    return {
-      blurb:
-        `Today carries a ${snapshot.energyWord.toLowerCase()} undertone, with the ${snapshot.moonPhase} ` +
-        `in ${snapshot.moonSign} colouring how we feel and the Sun in ${snapshot.sunSign} ` +
-        `shaping where we direct our attention. A good day to move slowly and listen.`,
-      source: "fallback",
-    };
-  }
-}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 // Build the short, faith-neutral "what today means for you" paragraph used by
@@ -283,69 +256,14 @@ function buildPersonalReading(
     if (moon) parts.push(`${moon} Moon`);
     if (asc) parts.push(`${asc} Rising`);
     return (
-      `For your ${parts.join(" / ")}, today's ${snapshot.moonPhase} in ${snapshot.moonSign} ` +
-      `highlights ${snapshot.energyWord.toLowerCase()} themes — pay attention to where the ` +
-      `transiting Moon meets your natal placements.`
+      `With your estimated ${parts.join(" / ")}, use today's ${snapshot.moonPhase} in ${snapshot.moonSign} ` +
+      `as a prompt to reflect on ${snapshot.energyWord.toLowerCase()} and what it means to you.`
     );
   }
   return (
-    `Today's ${snapshot.moonPhase} in ${snapshot.moonSign} brings a ` +
-    `${snapshot.energyWord.toLowerCase()} undertone. Add your birth details to make this reading personal.`
+    `Today's estimated ${snapshot.moonPhase} in ${snapshot.moonSign} offers a prompt: ` +
+    `what does ${snapshot.energyWord.toLowerCase()} mean to you today?`
   );
-}
-
-// Per-user daily cache for the AI-written personal reading. Keyed by
-// `${userId}:${date}` so each user gets one fresh generation per day; falls
-// back to the deterministic template above whenever the AI call fails so the
-// card always renders something real.
-const PERSONAL_READING_CACHE = new Map<string, { value: string; date: string }>();
-
-async function generatePersonalReading(
-  userId: string,
-  snapshot: ReturnType<typeof computeTodaySnapshot>,
-  placements: NatalPlacement[] | null,
-): Promise<string> {
-  const cacheKey = `${userId}:${snapshot.date}`;
-  const cached = PERSONAL_READING_CACHE.get(cacheKey);
-  if (cached && cached.date === snapshot.date) return cached.value;
-
-  const sun = placements?.find((p) => p.planet === "Sun")?.sign ?? null;
-  const moon = placements?.find((p) => p.planet === "Moon")?.sign ?? null;
-  const asc = placements?.find((p) => p.planet === "Ascendant")?.sign ?? null;
-  const chartBits = [sun && `${sun} Sun`, moon && `${moon} Moon`, asc && `${asc} Rising`]
-    .filter(Boolean)
-    .join(", ");
-
-  const prompt =
-    `Write a calm, faith-neutral, personal "what today means for you" reading in 2–3 sentences for ${snapshot.date}. ` +
-    `Today's sky: ${snapshot.moonPhase} in ${snapshot.moonSign}, Sun in ${snapshot.sunSign}, energy word "${snapshot.energyWord}". ` +
-    (chartBits
-      ? `The person's natal chart: ${chartBits}. Speak directly to them ("you") and connect today's transits to their placements. `
-      : `The person has not shared birth details, so keep it gently universal and invite them to add birth details for a more personal reading. `) +
-    `Avoid deterministic prediction and any medical claims. No emoji. Plain prose only.`;
-
-  try {
-    const text = await aiCall(
-      [
-        { role: "system", content: "You are a poetic but grounded astrology writer who speaks warmly and personally." },
-        { role: "user", content: prompt },
-      ],
-      { maxTokens: 220 },
-    );
-    const cleaned = text.trim().replace(/\s+/g, " ");
-    const looksLikeFallback = /reconnect|pick right up|interrupted my thinking|brief delay|send that again|i'll respond|i'll pick right up/i.test(cleaned);
-    if (!cleaned || cleaned.length < 40 || looksLikeFallback) throw new Error("empty");
-    // Light pruning: drop stale-date entries before growing the map.
-    if (PERSONAL_READING_CACHE.size > 1000) {
-      for (const [k, v] of Array.from(PERSONAL_READING_CACHE.entries())) {
-        if (v.date !== snapshot.date) PERSONAL_READING_CACHE.delete(k);
-      }
-    }
-    PERSONAL_READING_CACHE.set(cacheKey, { value: cleaned, date: snapshot.date });
-    return cleaned;
-  } catch {
-    return buildPersonalReading(snapshot, placements);
-  }
 }
 
 async function loadUserPlacements(userId: string): Promise<NatalPlacement[] | null> {
@@ -354,7 +272,9 @@ async function loadUserPlacements(userId: string): Promise<NatalPlacement[] | nu
     .from(birthCharts)
     .where(eq(birthCharts.userId, userId))
     .limit(1);
-  return (chart?.placements ?? null) as NatalPlacement[] | null;
+  if (!chart || !Array.isArray(chart.placements)) return null;
+  const birthPlace = [chart.birthCity, chart.birthState, chart.birthCountry].filter(Boolean).join(", ");
+  return omitUnknownChartAngles(chart.placements as NatalPlacement[], chart.birthTime, birthPlace);
 }
 
 function startOfTodayUtc(): Date {
@@ -423,7 +343,7 @@ export function registerSpiritualRoutes(app: Express): void {
   });
 
   // ─── Guided meditation audio (TTS, cached per slug) ─────────────────────────
-  // Generates an MP3 from the script via OpenAI TTS the first time a slug is
+  // Generates a recording from the script via OpenAI TTS the first time a slug is
   // requested, then serves the cached buffer for subsequent requests. The
   // browser also caches via the long Cache-Control header. Public so the
   // <audio> element can stream it without auth headers.
@@ -438,7 +358,7 @@ export function registerSpiritualRoutes(app: Express): void {
       if (!buffer) return res.status(404).json({ error: "Not found" });
 
       res.set({
-        "Content-Type": "audio/mpeg",
+        "Content-Type": buffer.toString("ascii", 0, 4) === "RIFF" ? "audio/wav" : "audio/mpeg",
         "Content-Length": buffer.length.toString(),
         // Library content is stable per slug, so allow long browser caching.
         "Cache-Control": "public, max-age=86400, immutable",
@@ -614,6 +534,7 @@ export function registerSpiritualRoutes(app: Express): void {
   // so the spiritual page can render real personalized chart data, not just a
   // global ephemeris snapshot.
   app.get("/api/cosmic/personal", requireAuth, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     try {
       const userId = req.session.userId!;
       const placements = await loadUserPlacements(userId);
@@ -627,7 +548,7 @@ export function registerSpiritualRoutes(app: Express): void {
         retrograde: t.retrograde,
       }));
 
-      const personal = await generatePersonalReading(userId, snapshot, placements);
+      const personal = buildPersonalReading(snapshot, placements);
 
       res.json({
         hasChart: !!placements && placements.length > 0,
@@ -659,6 +580,7 @@ export function registerSpiritualRoutes(app: Express): void {
   // anchored to their Sun/Moon/Rising so the Cosmic page can render something
   // tailored instead of the same generic energy word for everyone.
   app.get("/api/cosmic/today", async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     try {
       const snapshot = computeTodaySnapshot("tropical");
 
@@ -677,7 +599,7 @@ export function registerSpiritualRoutes(app: Express): void {
           );
           if (placements && hasAnchor) {
             hasChart = true;
-            personalReading = await generatePersonalReading(userId, snapshot, placements);
+            personalReading = buildPersonalReading(snapshot, placements);
           }
         } catch (err) {
           // Personalisation failure must not break the public snapshot.
@@ -778,7 +700,7 @@ export function registerSpiritualRoutes(app: Express): void {
       const now = Date.now();
       if (!CACHED_ENERGY || CACHED_ENERGY.expiresAt < now) {
         const snapshot = computeTodaySnapshot("tropical");
-        const { blurb, source } = await generateEnergyBlurb(snapshot);
+        const blurb = buildPersonalReading(snapshot, null);
 
         // Anonymous collective count from shared prayer entries today.
         const since = startOfTodayUtc();
@@ -806,7 +728,7 @@ export function registerSpiritualRoutes(app: Express): void {
               longitude: Number(p.longitude.toFixed(2)),
             })),
             collectiveCount,
-            source,
+            source: "local",
           },
           expiresAt: now + ENERGY_TTL_MS,
         };

@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { isBundledIOS } from "@/lib/bundled-ios";
 import { STALE_TIME } from "@/lib/queryClient";
+import { reconcileAccountCache } from "@/lib/auth-cache";
 
 export interface AuthUser {
   id: string;
@@ -35,30 +37,36 @@ export interface AuthData {
 export function useAuth() {
   const queryClient = useQueryClient();
 
-  const { data, isLoading, error, refetch } = useQuery<AuthData | null>({
+  const { data, isLoading, isError, isFetching, error, refetch } = useQuery<AuthData | null>({
     queryKey: ["/api/auth/me"],
     retry: false,
     staleTime: STALE_TIME.AUTH,
     refetchOnWindowFocus: true,
-    queryFn: async (): Promise<AuthData | null> => {
-      try {
-        const response = await fetch("/api/auth/me", {
-          credentials: "include",
-        });
-
-        if (response.status === 401) {
-          return null;
-        }
-
-        if (!response.ok) {
-          return null;
-        }
-
-        const data: AuthData = await response.json();
-        return data;
-      } catch {
+    refetchOnReconnect: "always",
+    networkMode: "always",
+    queryFn: async ({ signal }): Promise<AuthData | null> => {
+      if (isBundledIOS()) {
+        signal.throwIfAborted();
+        await reconcileAccountCache(queryClient, null);
         return null;
       }
+      const response = await fetch("/api/auth/me", { credentials: "include", signal });
+
+      if (response.status === 401) {
+        signal.throwIfAborted();
+        await reconcileAccountCache(queryClient, null);
+        return null;
+      }
+
+      if (!response.ok) {
+        throw new Error("Could not verify your session. Try again when connected.");
+      }
+
+      const session: AuthData = await response.json();
+      signal.throwIfAborted();
+      if (!session.user?.id) throw new Error("The server returned an invalid session.");
+      await reconcileAccountCache(queryClient, session.user.id);
+      return session;
     },
   });
 
@@ -77,7 +85,8 @@ export function useAuth() {
         throw new Error(`Logout request failed with status ${res.status} ${res.statusText}`);
       }
       
-      // Clear auth cache and redirect
+      // Clear all previous account projections and redirect.
+      await reconcileAccountCache(queryClient,null);
       queryClient.setQueryData(["/api/auth/me"], null);
       invalidateAuth();
       
@@ -93,6 +102,9 @@ export function useAuth() {
     user: data?.user ?? null,
     isAuthenticated: !!data?.user,
     isLoading,
+    isFetching,
+    sessionUnavailable: isError,
+    hasKnownSession: data !== undefined,
     error,
     refetch,
     invalidateAuth,

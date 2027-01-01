@@ -15,7 +15,7 @@ import {
 import type { Conversation } from "@shared/schema";
 
 interface UseConversationsOptions {
-  userId?: string;
+  userId?: string | null;
 }
 
 interface ConversationMessage {
@@ -31,6 +31,7 @@ export function useConversations({ userId }: UseConversationsOptions = {}) {
     queryKey: ["/api/conversations"],
     enabled: isAuthenticated,
     staleTime: 30000,
+    select: (records) => records.filter((record) => record.userId === userId),
   });
 
   const createConversationMutation = useMutation({
@@ -92,7 +93,7 @@ export function useConversations({ userId }: UseConversationsOptions = {}) {
     if (isAuthenticated) {
       return dbConversations;
     }
-    return getGuestConversations();
+    return userId === null ? getGuestConversations() : [];
   };
 
   const getConversationsByCategory = (): Record<string, (Conversation | GuestConversation)[]> => {
@@ -105,7 +106,7 @@ export function useConversations({ userId }: UseConversationsOptions = {}) {
       }
       return grouped;
     }
-    return getGuestConversationsByCategory();
+    return userId === null ? getGuestConversationsByCategory() : {};
   };
 
   const createConversation = async (title = "New conversation", category = "general"): Promise<string> => {
@@ -144,10 +145,7 @@ export function useConversations({ userId }: UseConversationsOptions = {}) {
   };
 
   const getActiveConvo = (): Conversation | GuestConversation | null => {
-    if (isAuthenticated && dbConversations.length > 0) {
-      return dbConversations[0];
-    }
-    return getActiveConversation();
+    return userId === null ? getActiveConversation() : dbConversations[0] ?? null;
   };
 
   return {

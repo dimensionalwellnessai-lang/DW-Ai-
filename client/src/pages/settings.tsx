@@ -1,4 +1,9 @@
-import { useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
+import { onboardingStorageKey, ownerStorageKey } from "@/lib/onboarding";
+import { useState,useLayoutEffect } from "react";
+import { useSearch } from "wouter";
+import { settingIndex } from "@/features/home/components/HomeSearch";
+import { JourneyLink,useJourneyScroll } from "@/lib/journey-navigation";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -9,7 +14,7 @@ import {
 } from "@/hooks/use-accountability-prefs-sync";
 import { usePrefSync } from "@/hooks/use-pref-sync";
 import { ensurePushSubscription, unsubscribePushSubscription } from "@/lib/push-subscription";
-import { cancelAllNativeReminders, isCapacitor, scheduleNativeTestReminder } from "@/lib/capacitor-notifications";
+import { cancelAllNativeReminders, ensureNativePermission, isCapacitor, scheduleNativeTestReminder } from "@/lib/capacitor-notifications";
 import type { NotificationPreferences } from "@shared/schema";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,6 +38,7 @@ import { WearableManager } from "@/components/wearable-manager";
 import { VoiceSettings } from "@/components/voice-settings";
 import { usePushNotifications } from "@/hooks/use-push-notifications";
 import { PageHeader } from "@/components/page-header";
+import { WhatsNewModal } from "@/components/whats-new-modal";
 import { ProfileSetupModal } from "@/components/profile-setup-modal";
 import { MobilityCapabilitiesModal } from "@/components/mobility-capabilities-modal";
 import { AnalyticsDebugPanel } from "@/components/analytics-debug-panel";
@@ -113,8 +119,25 @@ const LABS_FLAGS: LabsFlagConfig[] = [
 ];
 
 export function SettingsPage() {
+  const { user } = useAuth();
+  const search = useSearch();
+  const setting = new URLSearchParams(search).get("section");
+  const [filter,setFilter] = useState("");
+  const [missing,setMissing] = useState(false);
+  useJourneyScroll("settings:"+(user?.id??"guest")+search);
+  useLayoutEffect(()=>{
+    if(!setting){setMissing(false);return;}
+    const target=document.getElementById("setting-"+setting);
+    setMissing(!target);
+    if(!target) return;
+    const frame=requestAnimationFrame(()=>{
+      target.tabIndex=-1;
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"start"});
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[setting]);
   usePageMeta("Settings", "Customize your DW.ai preferences and account settings.");
-  useTutorialStart("settings", 1000);
   const { resetAllTutorials } = useTutorial();
   const { permission, isSupported, requestPermission, sendTestNotification } = usePushNotifications();
   const [showProfileSetup, setShowProfileSetup] = useState(false);
@@ -135,7 +158,12 @@ export function SettingsPage() {
   const coachModesEnabled = isFeatureEnabled("COACH_MODES");
   const { isEnabled: learningEnabled, updateProfile: updateLearningProfile } = useLearningProfile();
   const { coachMode, setCoachModeAsync, isUpdating: isCoachModeUpdating } = useCoachMode();
-  const { consent: cosmicConsent, update: updateCosmicConsent } = useCosmicConsent();
+  const {
+    consent: cosmicConsent,
+    update: updateCosmicConsent,
+    disabled: cosmicConsentDisabled,
+    unavailable: cosmicConsentUnavailable,
+  } = useCosmicConsent();
 
   // Per-field save status driving the inline `<SyncIndicator />`s on this
   // page. Mirrors the pattern used by accountability preferences so users get
@@ -169,10 +197,10 @@ export function SettingsPage() {
       setShowRedoOnboardingDialog(false);
       // Clear local onboarding flags so the onboarding flow runs again.
       try {
-        localStorage.removeItem("dw_onboarding_completed");
-        localStorage.removeItem("dw_voice_onboarding_completed");
-        localStorage.removeItem("dw_voice_onboarding_skipped");
-        const guestData = localStorage.getItem("dw_guest_data");
+        localStorage.removeItem(onboardingStorageKey(user?.id));
+        localStorage.removeItem(ownerStorageKey("dw_voice_onboarding_completed", user?.id));
+        localStorage.removeItem(ownerStorageKey("dw_voice_onboarding_skipped", user?.id));
+        const guestData = !user && localStorage.getItem("dw_guest_data");
         if (guestData) {
           const parsed = JSON.parse(guestData);
           if (parsed.profileSetup) {
@@ -332,7 +360,19 @@ export function SettingsPage() {
 
       <div className="flex-1 overflow-auto">
         <main className="p-4 pb-24 max-w-2xl mx-auto space-y-4 page-enter" data-tour="settings">
-        <Card>
+        <section className="dw-local">
+          <label htmlFor="setting-search">Find a setting</label>
+          <input id="setting-search" type="search" value={filter} placeholder="Privacy, reminders, appearance…" onChange={e=>setFilter(e.target.value)} />
+          {missing && <p role="status">That setting isn’t available in this profile. You can still browse the other options here.</p>}
+          {filter.trim() && <div aria-live="polite">
+            {settingIndex.filter(x=>(x.name+" "+x.terms).toLowerCase().includes(filter.trim().toLowerCase())).map(x=>
+              <JourneyLink key={x.id} href={x.path} onClick={()=>{setFilter("");if(setting===x.id) requestAnimationFrame(()=>document.getElementById("setting-"+x.id)?.scrollIntoView());}}>{x.name}</JourneyLink>)}
+            {!settingIndex.some(x=>(x.name+" "+x.terms).toLowerCase().includes(filter.trim().toLowerCase())) && <p>No setting matched. Try a shorter phrase or search DWAI.</p>}
+          </div>}
+          <JourneyLink href="/voice-onboarding?resume=1">Continue setup</JourneyLink>
+        </section>
+        {user && <Card><CardHeader><CardTitle className="text-base">Support preferences &amp; quiet mode</CardTitle><CardDescription>Choose how DW supports you, including when you need space.</CardDescription></CardHeader><CardContent><Button variant="outline" onClick={()=>setLocation("/my-plan?view=support")}>Manage DW support</Button></CardContent></Card>}
+        <Card id="setting-quick">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Settings2 className="h-5 w-5 text-muted-foreground" />
@@ -353,7 +393,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id="setting-practice">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Activity className="h-5 w-5 text-muted-foreground" />
@@ -374,7 +414,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id="setting-values">
           <CardHeader>
             <div className="flex items-center gap-3">
               <BookHeart className="h-5 w-5 text-muted-foreground" />
@@ -394,7 +434,7 @@ export function SettingsPage() {
         </Card>
 
         {/* ── Life Check-in — keep DW in sync as life changes ──────────────── */}
-        <Card data-testid="card-life-checkin">
+        <Card id="setting-checkin" data-testid="card-life-checkin">
           <CardHeader>
             <div className="flex items-center gap-3">
               <RefreshCw className="h-5 w-5 text-muted-foreground" />
@@ -423,7 +463,7 @@ export function SettingsPage() {
         </Card>
 
         {/* ── Cosmic Guidance Consent ───────────────────────────────────────── */}
-        <Card>
+        <Card id="setting-cosmic">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Star className="h-5 w-5 text-muted-foreground" />
@@ -447,6 +487,7 @@ export function SettingsPage() {
                 <Switch
                   id="cosmic-astrology-toggle"
                   checked={cosmicConsent.useAstrologyInGuidance}
+                  disabled={cosmicConsentDisabled}
                   onCheckedChange={v => handleCosmicConsentToggle("useAstrologyInGuidance", v)}
                   aria-label="Use cosmic insights in guidance"
                   data-testid="switch-cosmic-astrology"
@@ -465,6 +506,7 @@ export function SettingsPage() {
                 <Switch
                   id="cosmic-numerology-toggle"
                   checked={cosmicConsent.useNumerologyInGuidance}
+                  disabled={cosmicConsentDisabled}
                   onCheckedChange={v => handleCosmicConsentToggle("useNumerologyInGuidance", v)}
                   aria-label="Use numerology in guidance"
                   data-testid="switch-cosmic-numerology"
@@ -475,10 +517,11 @@ export function SettingsPage() {
             <p className="text-xs text-muted-foreground">
               When enabled, DW may reference your chart or numbers where relevant — always alongside practical guidance, never as a replacement.
             </p>
+            {cosmicConsentUnavailable && <p role="status" className="text-xs text-muted-foreground">Guidance preferences are unavailable. Reload to try again.</p>}
           </CardContent>
         </Card>
 
-        <Card className="card-modern">
+        <Card id="setting-premium" className="card-modern">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Sparkles className="h-5 w-5 text-accent" />
@@ -503,7 +546,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id="setting-account">
           <CardHeader>
             <div className="flex items-center gap-3">
               <User className="h-5 w-5 text-muted-foreground" />
@@ -515,13 +558,13 @@ export function SettingsPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex items-center justify-between">
-              <Label>Email notifications</Label>
-              <Switch data-testid="switch-email-notifications" />
+              <Label>Email notifications · unavailable</Label>
+              <Switch data-testid="switch-email-notifications" disabled aria-label="Email notifications unavailable" />
             </div>
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id="setting-notifications">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Bell className="h-5 w-5 text-muted-foreground" />
@@ -570,7 +613,7 @@ export function SettingsPage() {
 
         {/* ── Reminders (PR #7) ──────────────────────────────────────────── */}
         {remindersEnabled && (
-          <Card>
+          <Card id="setting-reminders">
             <CardHeader>
               <div className="flex items-center gap-3">
                 <BellRing className="h-5 w-5 text-muted-foreground" />
@@ -652,9 +695,9 @@ export function SettingsPage() {
         <ThemeSelector />
 
         {/* Wearable Device Manager */}
-        <WearableManager />
+        <div id="setting-devices"><WearableManager /></div>
 
-        <Card>
+        <Card id="setting-appearance">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Moon className="h-5 w-5 text-muted-foreground" />
@@ -677,7 +720,7 @@ export function SettingsPage() {
         {/* Voice Settings */}
         <VoiceSettings />
 
-        <Card>
+        <Card id="setting-tours">
           <CardHeader>
             <div className="flex items-center gap-3">
               <HelpCircle className="h-5 w-5 text-muted-foreground" />
@@ -733,7 +776,7 @@ export function SettingsPage() {
           requestPermission={requestPermission}
         />
 
-        <Card>
+        <Card id="setting-support">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Flag className="h-5 w-5 text-muted-foreground" />
@@ -753,6 +796,7 @@ export function SettingsPage() {
                 <ChevronRight className="h-4 w-4 text-muted-foreground" />
               </div>
             </Link>
+            <WhatsNewModal />
           </CardContent>
         </Card>
 
@@ -855,7 +899,7 @@ export function SettingsPage() {
           </Card>
         )}
 
-        <Card data-testid="card-labs-flags">
+        <Card id="setting-labs" data-testid="card-labs-flags">
           <CardHeader>
             <div className="flex items-center gap-3">
               <TestTube className="h-5 w-5 text-muted-foreground" />
@@ -886,7 +930,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id="setting-privacy">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Shield className="h-5 w-5 text-muted-foreground" />
@@ -1052,7 +1096,7 @@ export function SettingsPage() {
           </Card>
         )}
 
-        <Card>
+        <Card id="setting-demo">
           <CardHeader>
             <div className="flex items-center gap-3">
               <TestTube className="h-5 w-5 text-muted-foreground" />
@@ -1178,7 +1222,15 @@ function AccountabilityRemindersSection({
 
   const handleMasterToggle = async (checked: boolean) => {
     if (checked) {
-      // Going from off → on: make sure we have permission + a push sub.
+      if (native && !await ensureNativePermission()) {
+        toast({
+          title: "Device permission needed",
+          description: "Allow notifications for DWAI in your device settings to receive reminders.",
+          variant: "destructive",
+        });
+        return;
+      }
+      // Web delivery also needs a subscription for this browser.
       if (!native) {
         if (!isSupported) {
           toast({

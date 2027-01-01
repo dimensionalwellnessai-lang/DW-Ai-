@@ -20,7 +20,7 @@
  */
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // ─── Mocks ──────────────────────────────────────────────────────────────────
@@ -29,6 +29,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 // initialization" error.
 const hoisted = vi.hoisted(() => ({
   apiRequest: vi.fn(),
+}));
+
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ user: { id: "cosmic-calendar-fixture" } }),
 }));
 
 vi.mock("@/lib/queryClient", () => ({
@@ -59,13 +63,12 @@ vi.mock("@/lib/queryClient", () => ({
 // Import AFTER the mock so cosmic.tsx picks it up.
 import { CalendarTab, type CosmicCalendarEvent } from "./cosmic";
 
-// Pick event dates relative to "today" so the default "week" view (which
-// shows events <= now+7 days) renders them. The component derives "now"
-// from `new Date()`, so we compute these the same way at test load time.
+// Use distinct dates in the current month so the month view always includes
+// both fixtures, even when a test runs near the end of the month.
 const NOW = new Date();
 const PAD = (n: number) => String(n).padStart(2, "0");
 const DATE_PLUS = (days: number) => {
-  const d = new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() + days);
+  const d = new Date(NOW.getFullYear(), NOW.getMonth(), days + 1);
   return `${d.getFullYear()}-${PAD(d.getMonth() + 1)}-${PAD(d.getDate())}`;
 };
 
@@ -146,104 +149,34 @@ function renderCalendarWith(
 describe("CalendarTab", () => {
   it("renders calendar events from /api/cosmic/calendar without falling back to a placeholder", async () => {
     renderCalendar();
-
-    // Loading skeleton renders before the query resolves.
-    // (Look for the events-list role being absent.)
-    expect(screen.queryByRole("list", { name: /planetary events/i })).toBeNull();
-
-    // Once the calendar query resolves, the events list should appear.
-    await waitFor(() => {
-      expect(
-        screen.getByRole("list", { name: /planetary events/i }),
-      ).toBeInTheDocument();
-    });
-
-    // Every event label is rendered.
-    for (const evt of CALENDAR_EVENTS) {
-      expect(screen.getByText(evt.label)).toBeInTheDocument();
-    }
-
-    // Badge label for the retrograde event is mapped to "retrograde",
-    // proving the real UI render path ran (not a static placeholder).
+    expect(screen.queryByTestId(`cosmic-cal-day-${CALENDAR_EVENTS[0].date}`)).toBeNull();
+    const day=await screen.findByTestId(`cosmic-cal-day-${CALENDAR_EVENTS[0].date}`);
+    fireEvent.click(day);
+    expect(await screen.findByText(CALENDAR_EVENTS[0].label)).toBeInTheDocument();
+    expect(screen.queryByText(/No major celestial events this day/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Close"}));
+    fireEvent.click(await screen.findByTestId(`cosmic-cal-day-${CALENDAR_EVENTS[1].date}`));
+    expect(await screen.findByText(CALENDAR_EVENTS[1].label)).toBeInTheDocument();
     expect(screen.getByText("retrograde")).toBeInTheDocument();
-
-    // Negative assertions: the empty / error fallback copy must NOT appear.
-    expect(
-      screen.queryByText(/No major events in this window/i),
-    ).toBeNull();
-    expect(
-      screen.queryByText(/Could not load celestial events/i),
-    ).toBeNull();
-
-    // The mocked apiRequest was called with a calendar URL carrying the
-    // ISO date params the route requires.
-    const callArgs = hoisted.apiRequest.mock.calls.map(
-      ([, url]: [string, string]) => url,
-    );
-    expect(
-      callArgs.some(
-        (u) => u.startsWith("/api/cosmic/calendar?start=") && u.includes("&end="),
-      ),
-    ).toBe(true);
+    expect(hoisted.apiRequest.mock.calls.some(([,url]) => url.startsWith("/api/cosmic/calendar?start=")&&url.includes("&end=")&&url.includes("&tz="))).toBe(true);
   });
 
   it("shows the error fallback when /api/cosmic/calendar fails", async () => {
     renderCalendarWith(async (_method, url) => {
-      if (url.startsWith("/api/cosmic/calendar")) {
-        throw new Error("network down");
-      }
+      if (url.startsWith("/api/cosmic/calendar")) throw new Error("network down");
       return { json: async () => ({}) };
     });
-
-    // The error copy + Try-again button should appear once the query
-    // (plus its 2 retries, with delay squashed to 0ms) settles.
-    await waitFor(
-      () => {
-        expect(
-          screen.getByText(/Could not load celestial events\./i),
-        ).toBeInTheDocument();
-      },
-      { timeout: 5000 },
-    );
-    expect(
-      screen.getByRole("button", { name: /Try again/i }),
-    ).toBeInTheDocument();
-
-    // The events list and the empty-window copy must NOT also render.
-    expect(
-      screen.queryByRole("list", { name: /planetary events/i }),
-    ).toBeNull();
-    expect(
-      screen.queryByText(/No major events in this window/i),
-    ).toBeNull();
+    await waitFor(()=>expect(screen.getByText(/Could not load the cosmic calendar/i)).toBeInTheDocument(),{timeout:5000});
+    expect(screen.getByRole("button",{name:/Try again/i})).toBeInTheDocument();
+    expect(screen.queryByTestId(`cosmic-cal-day-${CALENDAR_EVENTS[0].date}`)).toBeNull();
   });
 
-  it("shows the empty-state copy when the chosen window has no events", async () => {
-    renderCalendarWith(async (_method, url) => {
-      if (url.startsWith("/api/cosmic/calendar")) {
-        return {
-          json: async () => ({
-            start: "2026-05-01",
-            end: "2026-06-30",
-            events: [],
-          }),
-        };
-      }
-      return { json: async () => ({}) };
-    });
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/No major events in this window\./i),
-      ).toBeInTheDocument();
-    });
-
-    // The error copy and the events list must NOT also render.
-    expect(
-      screen.queryByText(/Could not load celestial events/i),
-    ).toBeNull();
-    expect(
-      screen.queryByRole("list", { name: /planetary events/i }),
-    ).toBeNull();
+  it("shows the empty-state copy for a date with no events", async () => {
+    renderCalendarWith(async (_method,url) => ({
+      json:async()=>url.startsWith("/api/cosmic/calendar")?{start:"2026-05-01",end:"2026-06-30",events:[]}: {},
+    }));
+    fireEvent.click(await screen.findByTestId(`cosmic-cal-day-${CALENDAR_EVENTS[0].date}`));
+    expect(await screen.findByText(/No major celestial events this day/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load the cosmic calendar/i)).toBeNull();
   });
 });

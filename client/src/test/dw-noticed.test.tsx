@@ -27,7 +27,7 @@ Object.defineProperty(globalThis, "localStorage", { value: mockLocalStorage, wri
 
 // ── Feature flags mock ────────────────────────────────────────────────────────
 
-const flagState: Record<string, boolean> = { dwProactiveNotices: false };
+const flagState = vi.hoisted((): Record<string, boolean> => ({ dwProactiveNotices: false }));
 
 vi.mock("@/config/featureFlags", () => ({
   isFeatureEnabled: (flag: string) => flagState[flag] ?? false,
@@ -125,7 +125,7 @@ describe("DwNoticed", () => {
   it("navigates on CTA click", () => {
     flagState.dwProactiveNotices = true;
     render(<DwNoticed />);
-    const ctaBtn = screen.getByText(/Quick check-in/i);
+    const ctaBtn = screen.getByRole("button", { name: "Quick check-in" });
     fireEvent.click(ctaBtn);
     expect(mockNavigate).toHaveBeenCalled();
   });

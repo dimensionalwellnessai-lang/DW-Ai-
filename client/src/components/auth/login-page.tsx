@@ -1,3 +1,4 @@
+import { Brand } from "@/features/lake/Brand";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -8,15 +9,17 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sparkles, ArrowLeft, Loader2, Mail, TestTube, Eye, EyeOff } from "lucide-react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { getGuestData, clearGuestData, getGuestMessageCount } from "@/lib/guest-storage";
+import { copySelectedGuestWork, guestChoices, type GuestGroup } from "@/features/lake/guest-work";
+import { getGuestMessageCount } from "@/lib/guest-storage";
 import { initializeDemoMode, DEMO_CREDENTIALS } from "@/lib/demo-mode";
 import { BRAND } from "@/config/brand";
 import { usePageMeta } from "@/hooks/use-page-meta";
+import { getAuthReturnPath } from "@/lib/onboarding";
 
 const TERMS_OF_USE = `
 Terms of Use & Disclaimer
@@ -66,14 +69,7 @@ By creating an account, you confirm that you have read, understood, and agree to
 export function LoginPage() {
   usePageMeta("Sign In", "Sign in to your DW.ai account to continue your wellness journey.");
   const [, setLocation] = useLocation();
-  const requestedReturnTo =
-    typeof window !== "undefined"
-      ? new URLSearchParams(window.location.search).get("returnTo")
-      : null;
-  const safeReturnTo =
-    requestedReturnTo?.startsWith("/") && !requestedReturnTo.startsWith("//")
-      ? requestedReturnTo
-      : null;
+  const safeReturnTo = getAuthReturnPath(useSearch());
   const { toast } = useToast();
   const [loginData, setLoginData] = useState({ email: "", password: "", rememberMe: false });
   const [registerData, setRegisterData] = useState({ email: "", password: "", confirmPassword: "" });
@@ -88,7 +84,10 @@ export function LoginPage() {
   const [showRegisterPassword, setShowRegisterPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
+  const [registering,setRegistering] = useState(false);
   const guestMessageCount = getGuestMessageCount();
+  const [availableGuestWork] = useState(guestChoices);
+  const [selection, select] = useState<GuestGroup[]>([]);
 
   const loginMutation = useMutation({
     mutationFn: async (data: { email: string; password: string; rememberMe?: boolean }) => {
@@ -99,12 +98,10 @@ export function LoginPage() {
       }
       return res.json() as Promise<{ user: { onboardingCompleted: boolean } }>;
     },
-    onSuccess: async (data) => {
-      // Invalidate auth data so all components refetch the full user from /api/auth/me
-      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
       setShowDemoFallback(false);
-      toast({ title: "Welcome back!" });
-      setLocation(safeReturnTo || "/");
+      setLocation(safeReturnTo ?? "/", { replace: !!safeReturnTo });
     },
     onError: (error: Error) => {
       if (import.meta.env.DEV) {
@@ -143,23 +140,23 @@ export function LoginPage() {
         const errorData = await res.json();
         throw new Error(errorData.error || "Registration failed");
       }
-      return res.json();
+      return res.json() as Promise<{ user: { id: string } }>;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries();
+    onSuccess: async (created) => {
+      await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      const current = queryClient.getQueryData<{ user?: { id: string } }>(["/api/auth/me"]);
+      const copied = current?.user?.id && current.user.id === created.user?.id
+        ? copySelectedGuestWork(current.user.id, selection) : [];
       setShowDemoFallback(false);
-      const guestData = getGuestData();
-      const messageCount = guestData?.conversations.reduce((sum, conv) => sum + conv.messages.length, 0) || 0;
-      if (messageCount > 0) {
-        toast({ 
-          title: "Account created!", 
-          description: `Your ${messageCount} messages have been saved to your account.` 
-        });
-        clearGuestData();
-      } else {
-        toast({ title: "Account created successfully!" });
-      }
-      setLocation("/welcome");
+      // Keep transfer notices. A generic confirmation covered first-use controls.
+      if (selection.length || guestMessageCount || availableGuestWork.length) toast({
+        title: "Account created",
+        description: copied.length < selection.length
+          ? "Some work couldn’t be copied. Your guest originals are still in this tab."
+          : copied.length ? "Your selections are available on this device. Guest chats stay separate."
+          : guestMessageCount || availableGuestWork.length ? "Guest work stays separate. Sign out in this tab to return to it." : undefined,
+      });
+      setLocation(safeReturnTo ?? "/welcome", { replace: !!safeReturnTo });
     },
     onError: (error: Error) => {
       if (import.meta.env.DEV) {
@@ -230,68 +227,19 @@ export function LoginPage() {
 
   return (
     <div className="min-h-screen bg-background flex flex-col font-body">
-      <header className="p-4 sm:p-6 flex items-center justify-between">
-        <Link href="/">
-          <Button variant="ghost" data-testid="link-back-home">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to Chat
-          </Button>
-        </Link>
-        <ThemeToggle />
+      <header className="dw-entry-sky">
+        <nav>
+          <Link href="/" data-testid="link-back-home" className="inline-flex gap-1 items-center"><ArrowLeft size={18}/>Back</Link>
+          <Brand /><ThemeToggle />
+        </nav>
+        <h1>{registering ? "Create an account" : "Welcome back"}</h1>
       </header>
-
-      <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
-        <Card className="w-full max-w-md sm:max-w-lg">
-          <CardHeader className="text-center space-y-4">
-            <div className="flex flex-col items-center">
-              <div className="flex items-center gap-2 mb-1">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center">
-                  <Sparkles className="h-5 w-5 sm:h-6 sm:w-6 text-primary-foreground" />
-                </div>
-                <span className="font-display font-bold text-2xl sm:text-3xl tracking-tight">{BRAND.appName}</span>
-              </div>
-              <span className="text-xs text-muted-foreground tracking-wide uppercase">{BRAND.descriptor}</span>
-            </div>
-            <CardTitle className="text-2xl sm:text-3xl font-display">Welcome</CardTitle>
-            <CardDescription className="font-body text-sm sm:text-base">
-              {guestMessageCount > 0 
-                ? `Sign up to save your ${guestMessageCount} messages and sync across devices`
-                : "Sign in to your account or create a new one"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {/* Demo Mode Banner for Reviewers - Enhanced for iPad visibility */}
-            <div className="p-4 sm:p-5 bg-primary/10 border-2 border-primary/30 rounded-xl space-y-3 shadow-sm">
-              <div className="flex items-center gap-2">
-                <TestTube className="h-5 w-5 sm:h-6 sm:w-6 text-primary" />
-                <h3 className="font-semibold text-sm sm:text-base">App Reviewers & Testers</h3>
-              </div>
-              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                Explore the full app with pre-populated wellness data - no account needed!
-              </p>
-              <div className="flex gap-2 sm:gap-3">
-                <Button 
-                  variant="outline" 
-                  size="default"
-                  onClick={handleDemoMode}
-                  className="flex-1 h-10 sm:h-11 text-sm sm:text-base font-semibold"
-                  data-testid="button-demo-mode"
-                >
-                  <TestTube className="h-4 w-4 sm:h-5 sm:w-5 mr-2" />
-                  Try Demo Mode
-                </Button>
-                <Button 
-                  variant="ghost" 
-                  size="default"
-                  onClick={() => setShowDemoInfo(true)}
-                  className="h-10 sm:h-11"
-                  data-testid="button-demo-info"
-                >
-                  Info
-                </Button>
-              </div>
-            </div>
-            <Tabs defaultValue="login" className="w-full">
+      <div className="dw-entry-form">
+        <p className="text-sm text-muted-foreground">
+          {registering ? "Choose what to keep with your account." : "Sign in to return to your plans and saved chats."}
+          {" "}Guest tasks, routines, journal and chats stay separate. Sign out here to return to them. You can review device events in Calendar.
+        </p>
+            <Tabs onValueChange={value => setRegistering(value === "register")} defaultValue="login" className="w-full">
               <TabsList className="grid w-full grid-cols-2 h-11 sm:h-12">
                 <TabsTrigger value="login" data-testid="tab-login" className="text-sm sm:text-base">Log In</TabsTrigger>
                 <TabsTrigger value="register" data-testid="tab-register" className="text-sm sm:text-base">Sign Up</TabsTrigger>
@@ -389,13 +337,15 @@ export function LoginPage() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="register-password" className="text-sm sm:text-base">Password</Label>
+                    <p id="password-length" className="text-sm text-muted-foreground">Use at least 6 characters.</p>
                     <div className="relative">
                       <Input
                         id="register-password"
                         type={showRegisterPassword ? "text" : "password"}
                         value={registerData.password}
                         onChange={(e) => setRegisterData({ ...registerData, password: e.target.value })}
-                        placeholder="Choose a password (min 6 characters)"
+                        aria-describedby="password-length"
+                        placeholder="Choose a password"
                         required
                         className="h-10 sm:h-11 text-base pr-11"
                         data-testid="input-register-password"
@@ -435,6 +385,20 @@ export function LoginPage() {
                       </button>
                     </div>
                   </div>
+                  {!!availableGuestWork.length && (
+                    <fieldset className="space-y-2 rounded-xl border p-3 text-sm" disabled={registerMutation.isPending}>
+                      <legend className="px-1 font-medium">Keep guest work on this device?</legend>
+                      <p>Choose what to copy to your new profile here. Only select your own work. Guest originals stay in this tab until you close it.</p>
+                      {availableGuestWork.map(({ group, label }) => (
+                        <label key={group} className="flex items-center gap-3 min-h-11">
+                          <input type="checkbox" className="size-5 shrink-0" checked={selection.includes(group)}
+                            onChange={e => select(e.target.checked ? [...selection, group] : selection.filter(key => key !== group))}/>
+                          {label}
+                        </label>
+                      ))}
+                      <p className="text-muted-foreground">No upload. Chats, photos and timers stay separate.</p>
+                    </fieldset>
+                  )}
                   <div className="flex items-start gap-2 min-h-[44px]">
                     <Checkbox
                       id="terms"
@@ -489,9 +453,40 @@ export function LoginPage() {
                 </Button>
               </div>
             )}
-          </CardContent>
-        </Card>
-      </main>
+        <Link className="dw-guest-link" href="/">Continue as guest</Link>
+        <details><summary className="cursor-pointer py-3">Explore with demo data</summary>
+            <div className="p-4 sm:p-5 bg-primary/10 border-2 border-primary/30 rounded-xl space-y-3 shadow-sm">
+              <div className="flex items-center gap-2">
+                <TestTube className="h-5 w-5 sm:h-6 sm:w-6 text-primary" />
+                <h3 className="font-semibold text-sm sm:text-base">App Reviewers & Testers</h3>
+              </div>
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                Explore the full app with pre-populated wellness data - no account needed!
+              </p>
+              <div className="flex gap-2 sm:gap-3">
+                <Button
+                  variant="outline"
+                  size="default"
+                  onClick={handleDemoMode}
+                  className="flex-1 h-10 sm:h-11 text-sm sm:text-base font-semibold"
+                  data-testid="button-demo-mode"
+                >
+                  <TestTube className="h-4 w-4 sm:h-5 sm:w-5 mr-2" />
+                  Try Demo Mode
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="default"
+                  onClick={() => setShowDemoInfo(true)}
+                  className="h-10 sm:h-11"
+                  data-testid="button-demo-info"
+                >
+                  Info
+                </Button>
+              </div>
+            </div>
+        </details>
+      </div>
       
       <Dialog open={showTerms} onOpenChange={setShowTerms}>
         <DialogContent className="max-w-lg max-h-[80vh]">

@@ -18,8 +18,9 @@ import type { Server } from "http";
 process.env.DATABASE_URL ||= "postgres://test:test@localhost:5432/test";
 
 // ─── Mocks ──────────────────────────────────────────────────────────────────
+const chartRows = vi.fn<() => unknown[]>(() => []);
 vi.mock("../db", () => ({
-  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }) },
+  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => chartRows() }) }) }) },
   pool: {},
 }));
 
@@ -28,7 +29,7 @@ vi.mock("../openai", () => ({
 }));
 
 vi.mock("../ai-engine", () => ({
-  aiCall: vi.fn(async () => "stub"),
+  aiCall: vi.fn(async (messages: { content: string }[]) => messages[1]?.content ?? ""),
 }));
 
 const computeCalendarEvents = vi.fn(
@@ -46,9 +47,13 @@ const computeCalendarEvents = vi.fn(
 );
 
 vi.mock("../ephemeris", () => ({
-  computeTodaySnapshot: vi.fn(),
+  computeTodaySnapshot: vi.fn(() => ({
+    date: "2026-05-10", moonPhase: "Full Moon", moonPhaseEmoji: "🌕", moonSign: "Scorpio",
+    sunSign: "Taurus", energyWord: "calm", events: [], planetPositions: [],
+  })),
   computeCalendarEvents,
-  currentTransits: vi.fn(),
+  currentTransits: vi.fn(() => []),
+  moonPhaseInfo: vi.fn(() => ({name:"Full Moon",emoji:"🌕",illumination:1})),
   // Pass-through cache so the test exercises the real call path on every
   // request without sharing state across tests.
   withCache: vi.fn((_k: string, _ttl: number, fn: () => unknown) => fn()),
@@ -61,6 +66,10 @@ let baseUrl: string;
 beforeAll(async () => {
   const { registerSpiritualRoutes } = await import("../routes/spiritual");
   const app = express();
+  app.use((req, _res, next) => {
+    req.session = { userId: req.header("x-test-user") } as typeof req.session;
+    next();
+  });
   registerSpiritualRoutes(app);
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => resolve());
@@ -90,6 +99,8 @@ describe("GET /api/cosmic/calendar", () => {
     });
     expect(Array.isArray(body.events)).toBe(true);
     expect(body.events.length).toBeGreaterThan(0);
+    expect(body.days).toHaveLength(31);
+    expect(body.days[0]).toMatchObject({date:"2026-05-01",phase:"Full Moon",illumination:1});
     expect(body.events[0]).toMatchObject({
       type: "full_moon",
       label: "Full Moon in Scorpio",
@@ -142,4 +153,36 @@ describe("GET /api/cosmic/calendar", () => {
     expect(res.status).toBe(200);
     expect(computeCalendarEvents).toHaveBeenCalledTimes(1);
   });
+});
+
+it("refreshes private local readings when the chart changes and never calls a provider on passive reads", async () => {
+  const { aiCall } = await import("../ai-engine");
+  vi.mocked(aiCall).mockClear();
+  const read = () => fetch(`${baseUrl}/api/cosmic/today`, { headers: { "x-test-user": "fixture-owner" } });
+  chartRows.mockReturnValueOnce([{
+    birthTime: "",
+    placements: [{ planet: "Sun", sign: "Aries" }],
+  }]);
+  const first = await read();
+  expect(first.status).toBe(200);
+  expect(first.headers.get("cache-control")).toContain("no-store");
+  expect((await first.json()).personalReading).toContain("Aries Sun");
+
+  chartRows.mockReturnValueOnce([{
+    birthTime: "",
+    placements: [{ planet: "Sun", sign: "Gemini" }],
+  }]);
+  const changed = await read();
+  expect((await changed.json()).personalReading).toContain("Gemini Sun");
+
+  chartRows.mockReturnValueOnce([{ birthTime: "", placements: [{ planet: "Sun", sign: "Aries" }] }]);
+  const personal = await fetch(`${baseUrl}/api/cosmic/personal`, { headers: { "x-test-user": "fixture-owner" } });
+  expect(personal.status).toBe(200);
+  expect(await personal.json()).toMatchObject({ hasChart: true, personalReading: expect.stringContaining("Aries Sun") });
+  expect((await fetch(`${baseUrl}/api/cosmic/personal`)).status).toBe(401);
+
+  const collective = await fetch(`${baseUrl}/api/cosmic/collective`);
+  expect(collective.status).toBe(200);
+  expect(await collective.json()).toMatchObject({ source: "local", blurb: expect.stringContaining("estimated Full Moon") });
+  expect(aiCall).not.toHaveBeenCalled();
 });

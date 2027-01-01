@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 /**
  * FollowUpCard – shows the AI-generated follow-up prompt when available,
  * or falls back to a context-aware prompt from the DW Prompt Kit.
@@ -35,13 +36,14 @@ export function buildFollowUpPrefill(
 }
 
 export function FollowUpCard({ summary }: FollowUpCardProps) {
+  const ownerId = useAuth().user?.id;
   const [, navigate] = useLocation();
   const hasAiFollowUp = Boolean(summary.activeFollowUp);
 
   let contextPrompt: ReturnType<typeof getDailyPrompt> | null = null;
   try {
     const statuses = getSwitchStatuses();
-    const { energy } = getCurrentEnergyContext();
+    const { energy } = getCurrentEnergyContext(ownerId);
     contextPrompt = getDailyPrompt(statuses, energy);
   } catch {
     // localStorage unavailable – fall through to null

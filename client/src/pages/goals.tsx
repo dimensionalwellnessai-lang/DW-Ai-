@@ -1,3 +1,4 @@
+import {GoalAction} from "@/features/lake/GoalAction";
 import { useState } from "react";
 import * as React from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -371,14 +372,14 @@ export default function GoalsPage() {
           {activeGoals.length > 0 && (
             <Card
               className="border-primary/20 bg-primary/5 cursor-pointer hover:bg-primary/10 transition-colors"
-              onClick={() => setLocation("/my-plan")}
+              onClick={() => setLocation("/my-life?view=plan")}
               data-testid="card-my-plan-shortcut"
             >
               <CardContent className="p-3 flex items-center gap-3">
                 <CalendarDays className="h-5 w-5 text-primary shrink-0" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold">This Week's Plan</p>
-                  <p className="text-xs text-muted-foreground">See all activities serving your {activeGoals.length} active goal{activeGoals.length !== 1 ? "s" : ""}</p>
+                  <p className="text-xs text-muted-foreground">See this week’s scheduled activities and goal steps</p>
                 </div>
                 <ChevronDown className="h-4 w-4 text-muted-foreground rotate-[-90deg]" />
               </CardContent>
@@ -550,14 +551,14 @@ function GoalCard({ goal, expanded, editing, completed, isPending, linkedHabits 
           </div>
           <div className="flex items-center gap-1 shrink-0">
             {!completed && (
-              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onEdit} data-testid={`button-edit-goal-${goal.id}`}>
+              <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={"Edit "+goal.title} onClick={onEdit} data-testid={`button-edit-goal-${goal.id}`}>
                 <Edit2 className="h-3.5 w-3.5" />
               </Button>
             )}
-            <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive/70 hover:text-destructive" onClick={onDelete} data-testid={`button-delete-goal-${goal.id}`}>
+            <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive/70 hover:text-destructive" aria-label={"Delete "+goal.title} onClick={onDelete} data-testid={`button-delete-goal-${goal.id}`}>
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
-            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onToggleExpand}>
+            <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={"Details for "+goal.title} onClick={onToggleExpand}>
               {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             </Button>
           </div>
@@ -581,6 +582,7 @@ function GoalCard({ goal, expanded, editing, completed, isPending, linkedHabits 
           </div>
         )}
 
+        {!completed&&<GoalAction id={goal.id} area={goal.wellnessDimension}/>}
         {/* Contributing Data — always visible on active goals */}
         {!completed && contributingData && (
           <div className="mt-3 pt-2.5 border-t border-dashed">

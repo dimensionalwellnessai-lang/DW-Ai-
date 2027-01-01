@@ -78,6 +78,20 @@ process.env.SESSION_SECRET ||= "test-secret";
 
 // ─── Mocks (declared with hoisted spy refs so we can assert on them) ─────────
 
+const journeyRead = vi.fn();
+const journeyStart = vi.fn();
+const journeyComplete = vi.fn();
+const journeyStatus = vi.fn();
+const customPlanRead = vi.fn();
+vi.mock("../lib/journey", () => ({ readJourneyView: customPlanRead }));
+vi.mock("../lib/transformation-store", () => ({
+  transformationStore: { read: journeyRead, start: journeyStart, complete: journeyComplete, setStatus: journeyStatus },
+}));
+
+vi.mock("../lib/recovery-cycle", async () => {
+  const {defaultInteraction}=await import("@shared/support-modes");
+  return {readSupport:vi.fn(async()=>({interaction:defaultInteraction})),updateInteraction:vi.fn(async(_id,fn)=>({interaction:fn(defaultInteraction)}))};
+});
 const generateChatResponse = vi.fn();
 const detectIntentAndRespond = vi.fn();
 const enforceOneQuestion = vi.fn((s: string) => s);
@@ -251,7 +265,12 @@ beforeEach(() => {
     interests: { deepDives: [], currentObsessions: [], popCulture: [] },
   });
   serializeCompanionContext.mockReturnValue("");
-  getAiConfigStatus.mockReturnValue({ configured: true });
+  getAiConfigStatus.mockReset().mockReturnValue({ configured: true });
+  journeyRead.mockReset().mockResolvedValue(null);
+  journeyStart.mockReset();
+  journeyComplete.mockReset();
+  journeyStatus.mockReset();
+  customPlanRead.mockReset();
 });
 
 afterEach(() => {
@@ -400,6 +419,24 @@ describe("POST /api/chat/smart — request validation", () => {
 });
 
 describe("POST /api/chat/smart — adaptive DW mode integration", () => {
+  it("does not let a request grant Cosmic consent absent from the account", async () => {
+    const r = await fetch(`${baseUrl}/api/chat/smart`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        message: "I need a calm moment",
+        cosmicConsent: { useAstrologyInGuidance: true, useNumerologyInGuidance: true },
+      }),
+    });
+
+    expect(r.status).toBe(200);
+    expect(buildCompanionContext).toHaveBeenCalledWith(TEST_USER_ID, { useAstrologyInGuidance: false });
+    expect(detectIntentAndRespond.mock.calls[0][2].cosmicConsent).toEqual({
+      useAstrologyInGuidance: false,
+      useNumerologyInGuidance: false,
+    });
+  });
+
   it("returns a real DW response for a signed-out guest without loading account data", async () => {
     mockUserId = undefined;
     const r = await fetch(`${baseUrl}/api/chat/smart`, {
@@ -461,5 +498,53 @@ describe("POST /api/chat/smart — adaptive DW mode integration", () => {
       surface: "smart",
       message: "hello smart",
     });
+  });
+});
+
+
+describe("90-day journey within the existing DW conversation", () => {
+  it("starts in chat without paying for a model call", async () => {
+    journeyRead.mockResolvedValueOnce(null).mockResolvedValueOnce({ status: "active", completedDays: 0 });
+    getAiConfigStatus.mockReturnValueOnce({ configured: false });
+    const r = await fetch(`${baseUrl}/api/chat/smart`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "Start my 90-day transformation" }),
+    });
+    expect(r.status).toBe(200);
+    const body = await r.json();
+    expect(body.journey.lesson.day).toBe(1);
+    expect(journeyStart).toHaveBeenCalledWith(mockUserId);
+    expect(detectIntentAndRespond).not.toHaveBeenCalled();
+  });
+  it("uses verified progress and learning guidance in ordinary chat without advancing", async () => {
+    journeyRead.mockResolvedValue({ status: "active", completedDays: 3 });
+    const r = await fetch(`${baseUrl}/api/chat/smart`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "Help me understand values with an example." }),
+    });
+    expect(r.status).toBe(200);
+    expect(detectIntentAndRespond.mock.calls[0][3]).toContain("current day 4");
+    expect(detectIntentAndRespond.mock.calls[0][3]).toContain("everyday learning partner");
+    expect(journeyComplete).not.toHaveBeenCalled();
+  });
+});
+
+describe("reconciled plan / transformation command routing", () => {
+  it("teaches the current guided lesson without reading the custom plan or calling AI", async () => {
+    journeyRead.mockResolvedValue({ status: "active", completedDays: 1 });
+    const response = await fetch(`${baseUrl}/api/chat/smart`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: "Teach me today’s lesson" }) });
+    const data = await response.json();
+    expect(data.journey.lesson.day).toBe(2);
+    expect(customPlanRead).not.toHaveBeenCalled();
+    expect(detectIntentAndRespond).not.toHaveBeenCalled();
+  });
+  it("reads the approved custom plan with /plan; never advances guided progress", async () => {
+    customPlanRead.mockResolvedValue({ connected:false, available:false, day:1, away:false, suggestions:[], plan:{position:0,steps:[{title:"Practice design",instructions:"Sketch"}]} });
+    const response = await fetch(`${baseUrl}/api/chat/smart`, { method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({message:"/plan"}) });
+    const data = await response.json();
+    expect(data.response).toContain("Practice design");
+    expect(customPlanRead).toHaveBeenCalledWith(mockUserId);
+    expect(journeyComplete).not.toHaveBeenCalled();
+    expect(detectIntentAndRespond).not.toHaveBeenCalled();
   });
 });

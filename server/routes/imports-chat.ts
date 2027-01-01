@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express, Request, Response } from "express";
 import multer from "multer";
 import { z } from "zod";
@@ -186,7 +187,7 @@ async function generateOpeningMessage(record: ImportedConversation): Promise<str
   const topics = (record.topics || []).slice(0, 3).join(", ");
   try {
     const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [
         {
           role: "system",

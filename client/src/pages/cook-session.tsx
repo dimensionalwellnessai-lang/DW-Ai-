@@ -1,3 +1,10 @@
+import { useAuth } from "@/hooks/use-auth";
+import {
+  mealStorage,
+  cookingHistory
+} from "@/lib/guest-storage";
+import { TogetherButton } from "@/components/together";
+import { cue } from "@shared/together";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
 import { useMutation } from "@tanstack/react-query";
@@ -39,15 +46,10 @@ import {
   Utensils,
 } from "lucide-react";
 import {
-  getMealPrepPreferences,
-  getActiveCookSession,
-  getCookSessionHistory,
-  upsertCookSessionHistoryEntry,
-  deleteCookSessionHistoryEntry,
   type CookSessionRecipe,
   type CookSessionHistoryEntry,
   type CookMismatchReport,
-  type CookSessionIngredient,
+  type CookSessionIngredient
 } from "@/lib/guest-storage";
 import { usePageMeta } from "@/hooks/use-page-meta";
 
@@ -276,7 +278,9 @@ export default function CookSessionPage() {
   const [history, setHistory] = useState<CookSessionHistoryEntry[]>([]);
 
   // ── preferences (for AI context)
-  const prefs = getMealPrepPreferences();
+  const ownerId = useAuth().user?.id;
+  const prefs = mealStorage(ownerId).getMealPrepPreferences();
+  const { getCookSessionHistory, upsertCookSessionHistoryEntry, deleteCookSessionHistoryEntry, getActiveCookSession } = cookingHistory(ownerId);
 
   // Load history and check for active session
   useEffect(() => {
@@ -735,6 +739,11 @@ export default function CookSessionPage() {
       />
 
       <div className="px-4 pt-1 space-y-4">
+        <TogetherButton label="Cook with DW" plan={{kind:"cook",title:recipe.title,steps:[
+          cue("Check the ingredients and dietary needs. Use one timer per step. "+recipe.ingredients.map(i=>[i.amount,i.unit,i.name].filter(Boolean).join(" ")).join(", ")),
+          ...recipe.steps.slice(currentStep).map(s=>cue(s.instruction,s.timerSeconds??0)),
+          cue("Check the recipe’s doneness guidance and turn off appliances. Return to the recipe to update its own record.")
+        ]}}/>
         {/* Recipe meta */}
         <div className="flex flex-wrap gap-2 items-center">
           <span className="flex items-center gap-1 text-xs text-muted-foreground">

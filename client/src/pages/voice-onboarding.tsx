@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Mic,
@@ -22,10 +22,12 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { VOICE_SCRIPTS } from "@/config/voiceScripts";
+import { Brand } from "@/features/lake/Brand";
 import { OnboardingValuePreview } from "@/components/onboarding-value-preview";
 import { isFeatureEnabled } from "@/config/featureFlags";
 import { usePageMeta } from "@/hooks/use-page-meta";
-import { markOnboardingComplete } from "@/lib/onboarding";
+import { useAuth } from "@/hooks/use-auth";
+import { getOnboardingReturnPath, markOnboardingComplete, ownerStorageKey } from "@/lib/onboarding";
 import { EVENTS, trackEvent } from "@/lib/analytics";
 import {
   ONBOARDING_INTENTS,
@@ -85,34 +87,8 @@ const SUGGESTION_TYPE_COLORS: Record<OnboardingSuggestion["type"], string> = {
 
 // ─── Speech recognition shims ────────────────────────────────────────────────
 
-interface SpeechRecognitionEvent {
-  results: SpeechRecognitionResultList;
-}
-interface SpeechRecognitionErrorEvent {
-  error: string;
-}
-interface SpeechRecognitionInstance {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  maxAlternatives: number;
-  onstart: (() => void) | null;
-  onresult: ((event: SpeechRecognitionEvent) => void) | null;
-  onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-}
-interface SpeechRecognitionConstructor {
-  new (): SpeechRecognitionInstance;
-}
-declare global {
-  interface Window {
-    SpeechRecognition?: SpeechRecognitionConstructor;
-    webkitSpeechRecognition?: SpeechRecognitionConstructor;
-  }
-}
+import type { SpeechRecognitionEvent, SpeechRecognitionErrorEvent, SpeechRecognitionInstance, SpeechRecognitionConstructor } from "@/lib/speech-recognition";
+
 
 // Synthetic message used to trigger the AI's opening greeting without any real
 // user input. The backend treats it as a normal user turn; the system prompt
@@ -1083,9 +1059,20 @@ function PrioritizationPanel({ draft, onChange, disabled }: PrioritizationPanelP
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function VoiceOnboardingPage() {
+  const { user } = useAuth();
+  return <VoiceOnboardingFlow key={user ? `owner:${user.id}` : "guest"} ownerId={user?.id} />;
+}
+
+function VoiceOnboardingFlow({ ownerId }: { ownerId?: string }) {
   usePageMeta("Voice Onboarding", "Set up your voice-guided onboarding.");
   const [, setLocation] = useLocation();
+  const search = useSearch();
+  const returnAfterSetup = ownerId ? getOnboardingReturnPath(search) : null;
   const { toast } = useToast();
+  const finishOnboarding = useCallback((fallback: string) => {
+    markOnboardingComplete(ownerId);
+    setLocation(returnAfterSetup ?? fallback, { replace: !!returnAfterSetup });
+  }, [returnAfterSetup, setLocation, ownerId]);
 
   // Re-entry modes for the ongoing Life Check-in system (read once on mount):
   //  - resume=1  : a skipper returns to finish setting up their Life Blueprint.
@@ -1115,9 +1102,21 @@ export default function VoiceOnboardingPage() {
   const [inputMode, setInputMode] = useState<InputMode>("voice");
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [liveTranscript, setLiveTranscript] = useState("");
-  const [textInput, setTextInput] = useState("");
+  const draftKey = ownerStorageKey("dw:setup-draft:" + (entryMode === "refresh" ? "refresh" : "setup"), ownerId);
+  const [textInput, setTextInput] = useState(() => {
+    try { return sessionStorage.getItem(draftKey) ?? ""; } catch { return ""; }
+  });
+  const [draftBlocked,setDraftBlocked]=useState(false);
+  useEffect(()=>{
+    try {
+      if(textInput) sessionStorage.setItem(draftKey,textInput);
+      else sessionStorage.removeItem(draftKey);
+      setDraftBlocked(false);
+    } catch {setDraftBlocked(true);}
+  },[draftKey,textInput]);
   const [thread, setThread] = useState<ThreadMessage[]>([]);
   const [isReplying, setIsReplying] = useState(false);
+  const [setupSaveError, setSetupSaveError] = useState<string | null>(null);
   const [voiceSupported, setVoiceSupported] = useState(true);
   const [micPermissionDenied, setMicPermissionDenied] = useState(false);
   const [summaryText, setSummaryText] = useState<string | null>(null);
@@ -1146,6 +1145,13 @@ export default function VoiceOnboardingPage() {
   const voiceStateRef = useRef<VoiceState>("idle"); // Ref mirror to avoid stale closures in event handlers
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const activeRef = useRef(false);
+  const savingSetupRef = useRef(false);
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => { activeRef.current = false; };
+  }, []);
 
   // Helper: keep both state and ref in sync
   const updateVoiceState = useCallback((next: VoiceState) => {
@@ -1175,13 +1181,16 @@ export default function VoiceOnboardingPage() {
     } | null;
   }>({
     queryKey: ["/api/onboarding/profile"],
+    enabled: !!ownerId,
     retry: false,
   });
   const { data: lifestylePreferences } = useQuery<Record<string, string>>({
     queryKey: ["/api/profile/lifestyle-preferences"],
+    enabled: !!ownerId,
     retry: false,
   });
   useEffect(() => {
+    if (!ownerId) return;
     if (phase !== "intro" && phase !== "thread") return;
     // resume/refresh re-entries run a fresh conversation — never hijack them into
     // the saved-summary view even if the user already has stored suggestions.
@@ -1201,7 +1210,7 @@ export default function VoiceOnboardingPage() {
       setSuggestions(profile.suggestedStructure ?? []);
       setPhase("summary");
     }
-  }, [profileData, phase, suggestions.length, entryMode]);
+  }, [ownerId, profileData, phase, suggestions.length, entryMode]);
 
   useEffect(() => {
     if (!prioritizationEnabled) return;
@@ -1271,9 +1280,11 @@ export default function VoiceOnboardingPage() {
   // The server derives the onboarding system prompt from `context: "voice-onboarding"`,
   // so it is applied on every turn without needing to pass text from the client.
   const chatMutation = useMutation({
+    networkMode:"always",
     mutationFn: async (history: ThreadMessage[]) => {
       const latestMessage = history[history.length - 1];
 
+      if (!navigator.onLine) throw new Error("Offline");
       const response = await apiRequest("POST", "/api/chat/smart", {
         message: latestMessage.content,
         context: "voice-onboarding",
@@ -1293,12 +1304,17 @@ export default function VoiceOnboardingPage() {
       setThread((prev) => [...prev, reply]);
       setIsReplying(false);
     },
-    onError: () => {
+    onError: (_error, history) => {
+      const last = history.at(-1);
+      if(last?.role === "user" && last.content !== START_ONBOARDING_TRIGGER) {
+        setTextInput(current => current || last.content);
+        setThread(previous => previous.filter(message => message.id !== last.id));
+      }
       const fallback: ThreadMessage = {
         id: `a-${Date.now()}`,
         role: "assistant",
         content:
-          "I'm having a small moment on my end — nothing to worry about. Take a breath and share that again whenever you're ready.",
+          "I couldn’t connect. You can retry your message or leave setup and come back later.",
       };
       setThread((prev) => [...prev, fallback]);
       setIsReplying(false);
@@ -1484,15 +1500,14 @@ export default function VoiceOnboardingPage() {
   }, [chatMutation, entryMode]);
 
   // ── Skip to app (persist skip flag so entry point isn't shown repeatedly) ──
-  const handleSkip = () => {
+  const handleSkip = useCallback(() => {
     try {
-      localStorage.setItem(LS_VOICE_ONBOARDING_SKIPPED, "true");
+      localStorage.setItem(ownerStorageKey(LS_VOICE_ONBOARDING_SKIPPED, ownerId), "true");
     } catch {
       // Ignore storage errors to avoid blocking navigation
     }
-    markOnboardingComplete();
-    setLocation("/");
-  };
+    finishOnboarding("/");
+  }, [finishOnboarding, ownerId]);
 
   // ── Mark the conversational onboarding fully complete ──
   // Sets the completed flag and clears any lingering "skipped" flag so the
@@ -1500,18 +1515,26 @@ export default function VoiceOnboardingPage() {
   // skipper has actually finished the flow (resume mode) or completed a refresh.
   const markConversationalComplete = useCallback(() => {
     try {
-      localStorage.setItem(LS_VOICE_ONBOARDING_COMPLETED, "true");
-      localStorage.removeItem(LS_VOICE_ONBOARDING_SKIPPED);
+      localStorage.setItem(ownerStorageKey(LS_VOICE_ONBOARDING_COMPLETED, ownerId), "true");
+      localStorage.removeItem(ownerStorageKey(LS_VOICE_ONBOARDING_SKIPPED, ownerId));
     } catch {
       // Ignore storage errors
     }
-  }, []);
+  }, [ownerId]);
 
   // ── Done: extract profile from conversation, then show summary ──
   const handleDone = useCallback(async () => {
+    if (!ownerId) {
+      handleSkip();
+      return;
+    }
+    if (savingSetupRef.current) return;
+    savingSetupRef.current = true;
+    setSetupSaveError(null);
     setIsReplying(true);
     try {
       const response = await apiRequest("POST", "/api/onboarding/voice-complete", {
+        expectedOwner: ownerId,
         messages: thread.map((m) => ({ role: m.role, content: m.content })),
         onboardingVersion: currentOnboardingVersion,
         // "refresh" tells the server to merge-preserve the existing profile
@@ -1519,6 +1542,8 @@ export default function VoiceOnboardingPage() {
         ...(entryMode === "refresh" ? { mode: "refresh" } : {}),
       });
       const data = await response.json();
+      if (!activeRef.current) return;
+      if (data?.success !== true) throw new Error("Missing setup receipt");
       markConversationalComplete();
       // Keep Command Center's cached profile (staleness card) in sync.
       queryClient.invalidateQueries({ queryKey: ["/api/onboarding/profile"] });
@@ -1526,26 +1551,25 @@ export default function VoiceOnboardingPage() {
         setSummaryText(data.summary ?? null);
         setDirectionText(data.direction ?? null);
         setSuggestions(data.suggestions ?? []);
-        setIsReplying(false);
         setPhase("summary");
       } else {
-        setIsReplying(false);
-        markOnboardingComplete();
-        setLocation("/");
+        finishOnboarding("/");
       }
     } catch {
-      // Non-fatal — navigate home even if save fails
-      markOnboardingComplete();
-      setIsReplying(false);
-      setLocation("/");
+      if (activeRef.current) setSetupSaveError("We couldn't confirm your setup was saved. Your conversation is still here. Tap Done to try again.");
+    } finally {
+      savingSetupRef.current = false;
+      if (activeRef.current) setIsReplying(false);
     }
   }, [
     thread,
-    setLocation,
+    finishOnboarding,
     markConversationalComplete,
     currentOnboardingVersion,
     entryMode,
     prioritizationEnabled,
+    ownerId,
+    handleSkip,
   ]);
 
   const persistFoundationSnapshot = useCallback(async () => {
@@ -1687,9 +1711,8 @@ export default function VoiceOnboardingPage() {
     queryClient.invalidateQueries({ queryKey: ["/api/schedule"] });
     queryClient.invalidateQueries({ queryKey: ["/api/routines"] });
     setIsSubmittingSuggestions(false);
-    markOnboardingComplete();
-    setLocation("/command-center");
-  }, [persistFoundationSnapshot, persistPrioritization, suggestions, setLocation]);
+    finishOnboarding("/command-center");
+  }, [persistFoundationSnapshot, persistPrioritization, suggestions, finishOnboarding]);
 
   // ── Update a single suggestion status ──
   const updateSuggestion = useCallback((id: string, patch: Partial<OnboardingSuggestion>) => {
@@ -1732,9 +1755,8 @@ export default function VoiceOnboardingPage() {
     queryClient.invalidateQueries({ queryKey: ["/api/schedule"] });
     queryClient.invalidateQueries({ queryKey: ["/api/routines"] });
     setIsSubmittingSuggestions(false);
-    markOnboardingComplete();
-    setLocation("/command-center");
-  }, [persistFoundationSnapshot, persistPrioritization, suggestions, setLocation]);
+    finishOnboarding("/command-center");
+  }, [persistFoundationSnapshot, persistPrioritization, suggestions, finishOnboarding]);
 
   // ─────────────────────────────────────────────────────────────────────────
   // Render: Summary phase — "What I'm hearing" + editable AI suggestions
@@ -1760,8 +1782,7 @@ export default function VoiceOnboardingPage() {
                 .then(() => persistPrioritization(false))
                 .then((saved) => {
                   if (saved === false) return;
-                  markOnboardingComplete();
-                  setLocation("/command-center");
+                  finishOnboarding("/command-center");
                 });
             }}
             className="text-muted-foreground text-xs"
@@ -1977,6 +1998,7 @@ export default function VoiceOnboardingPage() {
         className="min-h-screen bg-background flex flex-col items-center justify-center gap-8 px-6 relative"
         data-testid="voice-onboarding-intro"
       >
+        <div className="dw-entry-sky"><nav><span/><Brand/><span/></nav></div>
         <Button
           variant="ghost"
           size="sm"
@@ -1997,18 +2019,16 @@ export default function VoiceOnboardingPage() {
               ? "Life refresh"
               : entryMode === "resume"
                 ? "Finish your setup"
-                : "Meet DW"}
+                : "Hey, I’m DW."}
           </h1>
           <p className="text-muted-foreground text-sm max-w-xs mx-auto">
             {entryMode === "refresh"
               ? "Let's take stock of what's changed and re-sync your Life Blueprint."
               : entryMode === "resume"
                 ? "Pick up where you left off — a short conversation shapes your Life Blueprint."
-                : "Your dimensional wellness companion. Let\u2019s start with a quick conversation."}
+                : "I’m here to help you understand yourself, take care of your life and become whoever you want to be."}
           </p>
         </motion.div>
-
-        <AvatarOrb voiceState={voiceState} phase={phase} />
 
         <motion.div
           initial={{ opacity: 0, y: 8 }}
@@ -2016,6 +2036,7 @@ export default function VoiceOnboardingPage() {
           transition={{ delay: 0.3 }}
           className="flex flex-col items-center gap-4 w-full max-w-xs"
         >
+          <p className="text-lg text-center">{entryMode ? "How would you like to continue?" : "Where would you like to begin?"}</p>
           <Button
             size="lg"
             className="w-full"
@@ -2036,8 +2057,10 @@ export default function VoiceOnboardingPage() {
             data-testid="button-use-text-instead"
           >
             <Keyboard className="w-4 h-4 mr-1.5" />
-            Use text instead
+            {textInput ? "Resume my text draft" : "Use text instead"}
           </Button>
+          <Button variant="outline" className="w-full" onClick={()=>{markOnboardingComplete(ownerId);setLocation(returnAfterSetup ?? "/command-center",{replace:true});}}>{returnAfterSetup ? "Continue without setup" : "Let me look around"}</Button>
+          {!ownerId && <Button variant="ghost" className="underline" onClick={()=>setLocation("/login")}>I already have an account</Button>}
         </motion.div>
       </div>
     );
@@ -2067,12 +2090,15 @@ export default function VoiceOnboardingPage() {
           className="text-muted-foreground text-xs"
           data-testid="button-finish-onboarding"
         >
-          {isReplying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Done"}
+          {isReplying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : ownerId ? "Done" : "Continue as guest"}
         </Button>
       </header>
 
       {/* Step progress */}
       <StepProgressBar currentStep={currentStep} />
+      {setupSaveError && <p role="alert" className="px-4 py-2 text-sm text-destructive">{setupSaveError}</p>}
+      {draftBlocked && <p role="status">Draft storage is unavailable. Keep this page open while you write.</p>}
+      {!ownerId && <p className="px-4 py-2 text-sm text-muted-foreground">Sign in before starting to save this setup to your account.</p>}
       {/* Thread */}
       <div className="flex-1 overflow-auto">
         <div className="max-w-2xl mx-auto py-6 px-4 space-y-6">

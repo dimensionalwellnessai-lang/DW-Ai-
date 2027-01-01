@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 import { and, or } from "drizzle-orm";
 import { z } from "zod";
@@ -18,12 +19,12 @@ export function registerContentFeedRoutes(app: Express): void {
         storage.getOnboardingProfile(userId),
       ]);
 
-      const activeGoals = goals.filter((g: any) => g.status === "active").slice(0, 5);
+      const activeGoals = goals.filter(g => g.isActive !== false && (g.progress ?? 0) < (g.targetValue ?? 100)).slice(0, 5);
       const activeHabits = habits.filter((h: any) => h.isActive !== false).slice(0, 8);
 
       const context = [
-        user?.name && `User: ${user.name}`,
-        profile?.fitnessGoal && `Fitness goal: ${profile.fitnessGoal}`,
+        user?.firstName && `User: ${user.firstName}`,
+        profile?.shortTermGoals && `Near-term goals: ${profile.shortTermGoals}`,
         activeGoals.length && `Active goals: ${activeGoals.map((g: any) => g.title).join(", ")}`,
         activeHabits.length && `Daily habits: ${activeHabits.map((h: any) => h.title).join(", ")}`,
       ].filter(Boolean).join("\n");
@@ -49,7 +50,7 @@ Return ONLY valid JSON in this exact shape:
 }`;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: `Create my personalized 7-day plan based on:\n${context || "General wellness and balance"}` },

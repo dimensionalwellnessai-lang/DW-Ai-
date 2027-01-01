@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
+import { useCosmicConsent, type CosmicConsent } from "@/hooks/use-cosmic-consent";
 import { loadBirthDataFor, saveBirthDataFor } from "@/lib/birth-data-storage";
 import { persistBirthData } from "@/lib/birth-data-sync";
 import { useMutation } from "@tanstack/react-query";
@@ -35,6 +36,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { CosmicCalendarView } from "@/components/cosmic-calendar-view";
+import { cosmicStorageKey } from "@/lib/cosmic-profile-storage";
+import {
+  APPROXIMATE_CHART_NOTE,
+  APPROXIMATE_SIDEREAL_NOTE,
+  hasBirthTime,
+  hasChartAngleInputs,
+  missingChartAngleNote,
+} from "@shared/cosmic-chart-limits";
 
 interface AstrologyNote {
   id: string;
@@ -71,19 +80,21 @@ interface CosmicEvent {
 
 const NOTES_KEY = "dw_astrology_notes";
 
-function getStoredNotes(): AstrologyNote[] {
+function getStoredNotes(ownerId: string | null): AstrologyNote[] {
   try {
-    const stored = localStorage.getItem(NOTES_KEY);
-    return stored ? JSON.parse(stored) : [];
+    const stored = JSON.parse(localStorage.getItem(cosmicStorageKey(NOTES_KEY, ownerId)) ?? "null");
+    return Array.isArray(stored) ? stored : [];
   } catch {
     return [];
   }
 }
 
-function saveNote(note: AstrologyNote): void {
-  const notes = getStoredNotes();
+function saveNote(ownerId: string | null, note: AstrologyNote): AstrologyNote[] {
+  const notes = getStoredNotes(ownerId);
   notes.unshift(note);
-  localStorage.setItem(NOTES_KEY, JSON.stringify(notes.slice(0, 30)));
+  const recent = notes.slice(0, 30);
+  localStorage.setItem(cosmicStorageKey(NOTES_KEY, ownerId), JSON.stringify(recent));
+  return recent;
 }
 
 function getMoonPhase(): string {
@@ -186,11 +197,11 @@ interface Aspect {
   orb: number;
 }
 
-function calculatePlacements(birthDate: string, birthTime: string, system: ZodiacSystem): PlanetPlacement[] {
-  const date = new Date(birthDate);
+function calculatePlacements(birthDate: string, birthTime: string, birthPlace: string, system: ZodiacSystem): PlanetPlacement[] {
+  const date = new Date(birthDate + "T00:00");
   const dayOfYear = Math.floor((date.getTime() - new Date(date.getFullYear(), 0, 0).getTime()) / (1000 * 60 * 60 * 24));
-  const hour = birthTime ? parseInt(birthTime.split(":")[0]) : 12;
-  const minute = birthTime ? parseInt(birthTime.split(":")[1]) : 0;
+  const hour = hasBirthTime(birthTime) ? parseInt(birthTime.split(":")[0]) : 12;
+  const minute = hasBirthTime(birthTime) ? parseInt(birthTime.split(":")[1]) : 0;
   const hourDecimal = hour + minute / 60;
   
   const getSign = (degree: number): string => {
@@ -224,11 +235,13 @@ function calculatePlacements(birthDate: string, birthTime: string, system: Zodia
   return [
     { planet: "Sun", sign: getSign(sunDegree), degree: Math.round(sunDegree % 30) },
     { planet: "Moon", sign: getSign(moonDegree), degree: Math.round(moonDegree % 30) },
-    { planet: "Ascendant", sign: getSign(risingDegree), degree: Math.round(risingDegree % 30) },
-    { planet: "Descendant", sign: getSign(descendantDegree), degree: Math.round(descendantDegree % 30) },
-    { planet: "Midheaven", sign: getSign(midheavenDegree), degree: Math.round(midheavenDegree % 30) },
-    { planet: "Imum Coeli", sign: getSign(imumCoeliDegree), degree: Math.round(imumCoeliDegree % 30) },
-    { planet: "Vertex", sign: getSign(vertexDegree), degree: Math.round(vertexDegree % 30) },
+    ...(hasChartAngleInputs(birthTime, birthPlace) ? [
+      { planet: "Ascendant", sign: getSign(risingDegree), degree: Math.round(risingDegree % 30) },
+      { planet: "Descendant", sign: getSign(descendantDegree), degree: Math.round(descendantDegree % 30) },
+      { planet: "Midheaven", sign: getSign(midheavenDegree), degree: Math.round(midheavenDegree % 30) },
+      { planet: "Imum Coeli", sign: getSign(imumCoeliDegree), degree: Math.round(imumCoeliDegree % 30) },
+      { planet: "Vertex", sign: getSign(vertexDegree), degree: Math.round(vertexDegree % 30) },
+    ] : []),
     { planet: "Mercury", sign: getSign(mercuryDegree), degree: Math.round(mercuryDegree % 30) },
     { planet: "Venus", sign: getSign(venusDegree), degree: Math.round(venusDegree % 30) },
     { planet: "Mars", sign: getSign(marsDegree), degree: Math.round(marsDegree % 30) },
@@ -688,12 +701,18 @@ const HOROSCOPE_READINGS: Record<string, { daily: string; weekly: string; monthl
 };
 
 export default function AstrologyPage() {
+  const { user, isLoading: authLoading } = useAuth();
+  const { consent } = useCosmicConsent();
+  const userId = user?.id ?? null;
+  return <AstrologyPageContent key={authLoading ? "loading" : cosmicStorageKey("astrology", userId)} userId={userId} authLoading={authLoading} consent={consent} />;
+}
+
+function AstrologyPageContent({ userId, authLoading, consent }: { userId: string | null; authLoading: boolean; consent: CosmicConsent }) {
   usePageMeta("Cosmic Insights", "Explore your birth chart, lunar cycles, and cosmic transits.");
   useTutorialStart("astrology", 1000);
-  const [notes, setNotes] = useState<AstrologyNote[]>(getStoredNotes);
+  const [notes, setNotes] = useState(() => authLoading ? [] : getStoredNotes(userId));
   const [newNote, setNewNote] = useState("");
-  const { user, isLoading: authLoading } = useAuth();
-  const userId = user?.id ?? null;
+  const [noteError, setNoteError] = useState(false);
   // Identity-bound chart state: the record is kept alongside its owner and
   // only rendered when the owner matches the current identity, so one
   // account's (or a guest's) details never show for anyone else.
@@ -713,7 +732,10 @@ export default function AstrologyPage() {
     if (authLoading) return;
     const local = loadBirthDataFor(userId) as BirthChart | null;
     if (local?.birthDate) {
-      setOwnedChart({ ownerId: userId, chart: local });
+      setOwnedChart({
+        ownerId: userId,
+        chart: { ...local, placements: calculatePlacements(local.birthDate, local.birthTime ?? "", local.birthPlace ?? "", local.zodiacSystem) },
+      });
       if (local.zodiacSystem) setZodiacSystem(local.zodiacSystem);
       return;
     }
@@ -728,14 +750,14 @@ export default function AstrologyPage() {
         const server = await res.json();
         if (!server?.birthDate || cancelled) return;
         const zs: ZodiacSystem = server.zodiacSystem === "sidereal" ? "sidereal" : "tropical";
+        const place = [server.birthCity, server.birthState, server.birthCountry].filter(Boolean).join(", ");
         const chart: BirthChart = {
           birthDate: server.birthDate,
           birthTime: server.birthTime ?? "",
-          birthPlace: [server.birthCity, server.birthState, server.birthCountry]
-            .filter(Boolean).join(", "),
+          birthPlace: place,
           zodiacSystem: zs,
           sunSign: getSunSign(server.birthDate, zs),
-          placements: calculatePlacements(server.birthDate, server.birthTime ?? "", zs),
+          placements: calculatePlacements(server.birthDate, server.birthTime ?? "", place, zs),
         };
         saveBirthDataFor(chart, userId);
         setOwnedChart({ ownerId: userId, chart });
@@ -750,12 +772,16 @@ export default function AstrologyPage() {
   const aiReadingMutation = useMutation({
     mutationFn: async (type: "day" | "chart" | "pattern") => {
       const moonPhaseNow = getMoonPhase();
-      const lifePathNum = birthChart?.birthDate ? calculateLifePathNumber(birthChart.birthDate) : null;
+      const lifePathNum = consent.useNumerologyInGuidance && birthChart?.birthDate ? calculateLifePathNumber(birthChart.birthDate) : null;
       const lifePathMeaning = lifePathNum ? LIFE_PATH_MEANINGS[lifePathNum] : null;
-      
-      const placementsSummary = birthChart?.placements?.map(p => 
+      const placementsSummary = consent.useAstrologyInGuidance ? birthChart?.placements?.map(p =>
         `${p.planet} in ${p.sign} at ${p.degree} degrees`
-      ).join(", ") || "";
+      ).join(", ") : undefined;
+      const reflectionContext = [
+        `Estimated moon phase: ${moonPhaseNow}`,
+        placementsSummary ? `Approximate chart placements: ${placementsSummary}` : undefined,
+        lifePathNum ? `Life Path Number ${lifePathNum} (${lifePathMeaning?.title ?? ""})` : undefined,
+      ].filter(Boolean).join(". ");
       
       const voiceRules = `Follow this 4-step response structure strictly:
 1. GROUND: Start with "Pause for a second." or similar grounding phrase
@@ -767,23 +793,23 @@ Rules: Max 80 words total. Use words like "notice", "shift", "steady", "grounded
 
       let prompt = "";
       if (type === "day") {
-        prompt = `You are a gentle cosmic guide speaking in a warm, grounded voice. Given today's moon phase (${moonPhaseNow}) and these birth chart placements: ${placementsSummary}, provide a daily cosmic reading.
+        prompt = `Offer a daily cosmic reflection using the context below.
 
 ${voiceRules}`;
       } else if (type === "chart") {
-        prompt = `You are a gentle astrologer speaking in a warm, grounded voice. Given these birth chart placements: ${placementsSummary}, provide an interpretation of this person's core cosmic blueprint.
+        prompt = `Offer prompts for reflecting on chart themes. Use the saved placements if included below.
 
 ${voiceRules}`;
       } else {
-        const lpTitle = lifePathMeaning?.title || "unknown";
-        prompt = `You are a gentle cosmic guide speaking in a warm, grounded voice. This person has Life Path Number ${lifePathNum} (${lpTitle}) and these placements: ${placementsSummary}. Provide a reading about their life patterns and soul purpose.
+        prompt = `Offer prompts for reflecting on life patterns. Use only the cosmic context below.
 
 ${voiceRules}`;
       }
       
       const response = await apiRequest("POST", "/api/chat/smart", {
-        message: prompt,
+        message: `${prompt}\n\n${reflectionContext}`,
         conversationHistory: [],
+        cosmicConsent: consent,
       });
       return response.json();
     },
@@ -802,7 +828,7 @@ ${voiceRules}`;
   const handleSystemChange = (system: ZodiacSystem) => {
     setZodiacSystem(system);
     if (birthChart) {
-      const placements = calculatePlacements(birthChart.birthDate, birthChart.birthTime, system);
+      const placements = calculatePlacements(birthChart.birthDate, birthChart.birthTime, birthChart.birthPlace, system);
       const updatedChart: BirthChart = {
         ...birthChart,
         zodiacSystem: system,
@@ -819,11 +845,12 @@ ${voiceRules}`;
   const today = new Date().toISOString().split("T")[0];
   const cosmicEvents = getUpcomingCosmicEvents();
   
-  const sunSign = birthChart?.birthDate ? getSunSign(birthChart.birthDate) : null;
+  const sunSign = birthChart?.birthDate ? getSunSign(birthChart.birthDate, birthChart.zodiacSystem) : null;
   const horoscope = sunSign ? HOROSCOPE_READINGS[sunSign] : null;
+  const missingInputs = birthChart ? missingChartAngleNote(birthChart.birthTime, birthChart.birthPlace) : null;
 
   const handleAddNote = () => {
-    if (!newNote.trim()) return;
+    if (authLoading || !newNote.trim()) return;
     
     const note: AstrologyNote = {
       id: Date.now().toString(),
@@ -832,15 +859,19 @@ ${voiceRules}`;
       moonPhase,
     };
     
-    saveNote(note);
-    setNotes(getStoredNotes());
-    setNewNote("");
+    try {
+      setNotes(saveNote(userId, note));
+      setNewNote("");
+      setNoteError(false);
+    } catch {
+      setNoteError(true);
+    }
   };
   
   const handleSaveBirthChart = () => {
-    if (!birthDate) return;
+    if (authLoading || !birthDate) return;
     
-    const placements = calculatePlacements(birthDate, birthTime, zodiacSystem);
+    const placements = calculatePlacements(birthDate, birthTime, birthPlace, zodiacSystem);
     const chart: BirthChart = {
       birthDate,
       birthTime,
@@ -967,12 +998,14 @@ ${voiceRules}`;
                   <p>
                     {zodiacSystem === "tropical" 
                       ? "Western/Tropical: Based on seasons and the vernal equinox"
-                      : "Vedic/Sidereal: Based on fixed star positions (Lahiri Ayanamsa)"
+                      : "Vedic/Sidereal"
                     }
                   </p>
                   <p className="text-muted-foreground/70 italic">
-                    Note: Placements are illustrative estimates. For precise calculations, consult a professional astrologer.
+                    {APPROXIMATE_CHART_NOTE}
                   </p>
+                  {zodiacSystem === "sidereal" && <p>{APPROXIMATE_SIDEREAL_NOTE}</p>}
+                  {missingInputs && <p>{missingInputs}</p>}
                 </div>
                 
                 {birthChart.placements && birthChart.placements.length > 0 && (
@@ -1220,7 +1253,7 @@ ${voiceRules}`;
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base font-medium">
                 <Moon className="h-4 w-4" />
-                Current Moon Phase
+                Estimated Moon Phase
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -1305,11 +1338,12 @@ ${voiceRules}`;
               />
               <Button 
                 onClick={handleAddNote} 
-                disabled={!newNote.trim()}
+                disabled={authLoading || !newNote.trim()}
                 data-testid="button-add-note"
               >
                 Save Note
               </Button>
+              {noteError && <p role="alert" className="text-sm text-destructive">Could not save this note on your device. Try again.</p>}
             </CardContent>
           </Card>
 
@@ -1426,22 +1460,21 @@ ${voiceRules}`;
             </div>
             
             <div className="space-y-2">
-              <Label htmlFor="birthTime">Birth Time (optional)</Label>
+              <Label htmlFor="birthTime">Birth Time (leave blank if unknown)</Label>
               <Input
                 id="birthTime"
                 type="time"
                 value={birthTime}
                 onChange={(e) => setBirthTime(e.target.value)}
-                placeholder="For more accurate readings"
                 data-testid="input-birth-time"
               />
               <p className="text-xs text-muted-foreground">
-                For more accurate rising sign and moon sign calculations
+                Enter a known time and place to include approximate birth angles.
               </p>
             </div>
             
             <div className="space-y-2">
-              <Label htmlFor="birthPlace">Birth Place (optional)</Label>
+              <Label htmlFor="birthPlace">Birth Place (leave blank if unknown)</Label>
               <Input
                 id="birthPlace"
                 type="text"
@@ -1454,7 +1487,7 @@ ${voiceRules}`;
             
             <Button 
               onClick={handleSaveBirthChart} 
-              disabled={!birthDate}
+              disabled={authLoading || !birthDate}
               className="w-full"
               data-testid="button-save-birth-chart"
             >

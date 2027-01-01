@@ -1,3 +1,7 @@
+import { recoverySteps } from "@/lib/recovery-steps";
+import { scheduleDeviceActivity } from "@/lib/calendar-records";
+import { JourneyLink } from "@/lib/journey-navigation";
+import { useAuth } from "@/hooks/use-auth";
 import { useState, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -22,17 +26,17 @@ import {
   Bed,
   Droplets
 } from "lucide-react";
-import { 
-  getSavedRoutinesByType, 
-  saveRoutine, 
-  saveCalendarEvent,
-  type SavedRoutine 
+import {
+  getSavedRoutinesByType,
+  saveRoutine,
+  type SavedRoutine,
+  resourceStorage
 } from "@/lib/guest-storage";
 import { getCurrentEnergyContext, type EnergyLevel } from "@/lib/energy-context";
 import { InAppSearch, type SearchResult } from "@/components/in-app-search";
 import { AlternativesDialog } from "@/components/alternatives-dialog";
 import { ExclusionsButton } from "@/components/exclusions-manager";
-import { getDomainExclusions } from "@/lib/guest-storage";
+
 import { ArrowRightLeft } from "lucide-react";
 
 interface RecoveryItem {
@@ -66,7 +70,7 @@ const ENERGY_ADAPTIVE_PICKS: Record<EnergyLevel, EnergyAdaptivePick[]> = {
       title: "Evening Wind-Down",
       duration: 10,
       tag: "Wind-Down",
-      why: "Notice if you need nervous system balance. You can shorten or skip if needed."
+      why: "Dim distractions and settle into a comfortable position."
     },
     {
       id: "low-3",
@@ -82,7 +86,7 @@ const ENERGY_ADAPTIVE_PICKS: Record<EnergyLevel, EnergyAdaptivePick[]> = {
       title: "Active Recovery Stretch",
       duration: 15,
       tag: "Stretch",
-      why: "Notice that you have enough energy for gentle movement. This keeps things balanced."
+      why: "Try seated shoulder circles and a gentle leg stretch. Pause whenever you need to."
     },
     {
       id: "med-2",
@@ -105,14 +109,14 @@ const ENERGY_ADAPTIVE_PICKS: Record<EnergyLevel, EnergyAdaptivePick[]> = {
       title: "Deep Tissue Self-Massage",
       duration: 20,
       tag: "Massage",
-      why: "Notice that your energy is up. Use some of it to release tension and support recovery."
+      why: "Explore light pressure on your forearm. Stop if it feels uncomfortable."
     },
     {
       id: "high-2",
       title: "Mobility Flow",
       duration: 15,
       tag: "Stretch",
-      why: "Notice if you want to support long-term recovery. This prevents tightness."
+      why: "Move slowly and stay within a comfortable range."
     },
     {
       id: "high-3",
@@ -258,6 +262,7 @@ const getTagIcon = (tag: string) => {
 };
 
 export function RecoveryPage() {
+  const ownerId = useAuth().user?.id;
   usePageMeta("Recovery", "Rest, restore, and optimize your recovery between workouts.");
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -278,11 +283,11 @@ export function RecoveryPage() {
     setAlternativesOpen(true);
   };
   
-  const energyContext = getCurrentEnergyContext();
+  const energyContext = getCurrentEnergyContext(ownerId);
   const currentEnergy = energyContext?.energy || "medium";
 
   useEffect(() => {
-    const saved = getSavedRoutinesByType("workout").filter(r => 
+    const saved = getSavedRoutinesByType("workout", ownerId).filter(r =>
       r.tags?.some(t => ["recovery", "rest", "stretch", "massage"].includes(t.toLowerCase()))
     );
     setSavedRecovery(saved);
@@ -293,13 +298,13 @@ export function RecoveryPage() {
       type: "workout",
       title: item.title,
       description: item.why,
-      data: { duration: item.duration, tag: item.tag },
+      data: { duration: item.duration, tag: item.tag, steps: recoverySteps(item.title) },
       tags: [item.tag.toLowerCase(), "recovery"],
-    });
+    }, ownerId);
     setSavedRecovery([saved, ...savedRecovery]);
     toast({
       title: "Added to your system.",
-      description: `"${item.title}" (${item.duration} min). Notice how this matches your current energy and supports recovery.`,
+      description: `"${item.title}" (${item.duration} min). Find it in Routines.`,
     });
   };
 
@@ -308,9 +313,9 @@ export function RecoveryPage() {
       type: "workout",
       title: item.title,
       description: item.description,
-      data: { duration: item.duration, category: item.category },
+      data: { duration: item.duration, category: item.category, steps: recoverySteps(item.title) },
       tags: [item.tag.toLowerCase(), "recovery"],
-    });
+    }, ownerId);
     setSavedRecovery([saved, ...savedRecovery]);
     toast({
       title: "Saved.",
@@ -323,7 +328,7 @@ export function RecoveryPage() {
     setCalendarConfirmOpen(true);
   };
 
-  const confirmAddToCalendar = () => {
+  const confirmAddToCalendar = async () => {
     if (!pendingCalendarItem) return;
     
     const today = new Date();
@@ -339,7 +344,8 @@ export function RecoveryPage() {
       ? [pendingCalendarItem.tag.toLowerCase(), "recovery"]
       : [(pendingCalendarItem as RecoveryItem).category, "recovery"];
     
-    saveCalendarEvent({
+    try {
+      await scheduleDeviceActivity({
       title: pendingCalendarItem.title,
       description,
       dimension: "physical",
@@ -351,9 +357,14 @@ export function RecoveryPage() {
       reminders: [],
       recurring: false,
       recurrencePattern: null,
+      recurrenceEndDate: null,
       relatedFoundationIds: [],
       tags,
-    });
+      }, "recovery", "/recovery", recoverySteps(pendingCalendarItem.title));
+    } catch {
+      toast({ title: "Calendar couldn’t confirm the save", description: "Try again when connected.", variant: "destructive" });
+      return;
+    }
     
     toast({
       title: "Added to calendar.",
@@ -408,6 +419,7 @@ export function RecoveryPage() {
   return (
     <div className="flex flex-col h-full bg-background">
       <PageHeader title="Recovery" />
+      <nav className="dw-nearby"><JourneyLink href="/routines">Saved routines</JourneyLink><JourneyLink href="/journal">Reflect in my journal</JourneyLink></nav>
       
       <div className="flex-1 overflow-auto">
         <div className="p-4 max-w-2xl mx-auto space-y-6 pb-24">
@@ -415,11 +427,11 @@ export function RecoveryPage() {
             <div className="flex items-center gap-2 mb-1">
               <Sparkles className="h-4 w-4 text-primary" />
               <h2 className="font-display font-semibold text-sm text-foreground">
-                AI Picks
+                Recovery ideas
               </h2>
             </div>
             <p className="text-xs text-muted-foreground mb-3">
-              Recommended based on how you're feeling today.
+              {energyContext.energySource !== "default" ? "Based on your last energy check-in." : "Choose the option that feels right today."}
             </p>
             <p className="text-xs text-muted-foreground mb-2">
               {selectedSuggestionId ? "Tap Save to add this practice" : "Pick 1 option to save."}
@@ -434,6 +446,8 @@ export function RecoveryPage() {
                     key={item.id} 
                     className={`hover-elevate cursor-pointer transition-all ${isSelected ? 'ring-2 ring-primary bg-primary/5' : ''}`}
                     onClick={() => setSelectedSuggestionId(isSelected ? null : item.id)}
+                    tabIndex={0} role="button" aria-pressed={isSelected}
+                    onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();setSelectedSuggestionId(isSelected?null:item.id);}}}
                     data-testid={`card-recovery-suggested-${item.id}`}
                   >
                     <CardContent className="p-4">
@@ -527,7 +541,7 @@ export function RecoveryPage() {
                     steps: result.details || []
                   },
                   tags: [...(result.tags || []), "recovery"],
-                });
+                }, ownerId);
                 setSavedRecovery([routine, ...savedRecovery]);
                 toast({ title: "Recovery saved", description: `${result.title} added to your practices` });
               }}
@@ -720,7 +734,7 @@ export function RecoveryPage() {
         onOpenChange={setAlternativesOpen}
         domain="recovery"
         item={selectedPractice}
-        excludedItems={getDomainExclusions("recovery")}
+        excludedItems={resourceStorage(ownerId).getDomainExclusions("recovery")}
       />
     </div>
   );

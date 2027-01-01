@@ -142,7 +142,8 @@ export default function MyProgressPage() {
   });
 
   const { data: recommendation } = useQuery<RecommendationData>({
-    queryKey: ["recommendation", "today"],
+    queryKey: ["recommendation", "today", user?.id],
+    enabled: isAuthed,
     queryFn: async () => {
       const res = await fetch(`/api/recommendation/today`);
       if (!res.ok) throw new Error("Failed to fetch");
@@ -345,7 +346,7 @@ export default function MyProgressPage() {
               return (
                 <Link 
                   key={switchItem.switchId} 
-                  href={`/switch/${switchItem.switchId}`}
+                  href={`/switch/${switchItem.switchId}?from=progress`}
                   data-testid={`switch-card-${switchItem.switchId}`}
                 >
                   <Card className="card-modern hover-lift cursor-pointer h-full">
@@ -456,7 +457,7 @@ export default function MyProgressPage() {
           </motion.div>
         )}
 
-        {recommendation && (
+        {recommendation && Object.hasOwn(SWITCH_TITLES, recommendation.recommendedSwitchId) && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -466,7 +467,7 @@ export default function MyProgressPage() {
               <CardHeader className="pb-2">
                 <CardTitle className="text-base text-foreground flex items-center gap-2">
                   <Sparkles className="h-4 w-4 text-purple-400" />
-                  Next Best Move
+                  A switch to practice
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -477,33 +478,18 @@ export default function MyProgressPage() {
                   {recommendation.reasonLine}
                 </p>
                 <div className="flex gap-2">
-                  <Button 
-                    size="sm" 
-                    className="flex-1"
-                    data-testid="button-start-recommendation"
-                  >
-                    Start
-                  </Button>
-                  <Button 
-                    size="sm" 
-                    variant="outline" 
-                    className="flex-1"
-                    data-testid="button-save-recommendation"
-                  >
-                    Save for Later
+                  <Button asChild size="sm" className="min-h-11 flex-1" data-testid="button-start-recommendation">
+                    <Link href={`/switch/${recommendation.recommendedSwitchId}?from=progress`}>Open switch training</Link>
                   </Button>
                 </div>
-                <Link href={`/switch/${recommendation.alternativeSwitchId}`}>
-                  <Button 
-                    variant="ghost" 
-                    size="sm" 
-                    className="w-full mt-2 text-muted-foreground"
-                    data-testid="button-swap-recommendation"
-                  >
-                    Try {SWITCH_TITLES[recommendation.alternativeSwitchId]} instead
-                    <ChevronRight className="h-4 w-4 ml-1" />
+                {Object.hasOwn(SWITCH_TITLES, recommendation.alternativeSwitchId) && (
+                  <Button asChild variant="ghost" size="sm" className="mt-2 min-h-11 w-full text-muted-foreground" data-testid="button-swap-recommendation">
+                    <Link href={`/switch/${recommendation.alternativeSwitchId}?from=progress`}>
+                      Try {SWITCH_TITLES[recommendation.alternativeSwitchId]} instead
+                      <ChevronRight className="ml-1 size-4" aria-hidden="true" />
+                    </Link>
                   </Button>
-                </Link>
+                )}
               </CardContent>
             </Card>
           </motion.div>

@@ -77,48 +77,25 @@ export function parseCalendarCSV(csvContent: string): CSVImportResult {
         continue;
       }
       
-      // Parse start date/time
-      let startTime: Date | null = null;
-      const startDateStr = values[startDateIndex]?.trim();
-      const startTimeStr = values[startTimeIndex]?.trim();
-      
-      if (startDateStr) {
-        const dateTimeStr = startTimeStr 
-          ? `${startDateStr} ${startTimeStr}`
-          : startDateStr;
-        startTime = parseISO(dateTimeStr);
-        
-        if (!isValid(startTime)) {
-          // Try alternative date formats
-          startTime = new Date(dateTimeStr);
-          if (!isValid(startTime)) {
-            warnings.push(`Row ${i + 1}: Invalid date format for "${title}", using current date`);
-            startTime = new Date();
-          }
-        }
-      } else {
-        warnings.push(`Row ${i + 1}: No start date for "${title}", using current date`);
-        startTime = new Date();
+      const isAllDay = ["1", "yes", "true"].includes(values[allDayIndex]?.trim().toLowerCase() ?? "");
+      const startDate = values[startDateIndex]?.trim();
+      const startClock = values[startTimeIndex]?.trim();
+      const endClock = values[endTimeIndex]?.trim();
+      const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+      const clockPattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+      if (!startDate || !datePattern.test(startDate) || (!isAllDay && (!startClock || !clockPattern.test(startClock)))) {
+        errors.push(`Row ${i + 1}: Enter YYYY-MM-DD and a 24-hour start time, or mark the event all day.`);
+        continue;
       }
-      
-      // Parse end time
-      let endTime: Date | undefined;
-      const endTimeStr = values[endTimeIndex]?.trim();
-      if (endTimeStr) {
-        if (startDateStr) {
-          const endDateTimeStr = `${startDateStr} ${endTimeStr}`;
-          endTime = parseISO(endDateTimeStr);
-          if (!isValid(endTime)) {
-            endTime = new Date(endDateTimeStr);
-          }
-        }
+      const startTime = parseISO(startDate + "T" + (isAllDay ? "00:00" : startClock));
+      const endTime = isAllDay
+        ? parseISO(startDate + "T23:59:59.999")
+        : endClock ? parseISO(startDate + "T" + endClock) : undefined;
+      if (!isValid(startTime) || (endTime && (!isValid(endTime) || endTime <= startTime))) {
+        errors.push(`Row ${i + 1}: The event date or time range is invalid.`);
+        continue;
       }
-      
-      // Parse all day flag
-      const isAllDay = values[allDayIndex]?.trim().toLowerCase() === 'true' ||
-                      values[allDayIndex]?.trim().toLowerCase() === 'yes' ||
-                      values[allDayIndex]?.trim() === '1';
-      
+
       // Parse event type
       const typeStr = values[typeIndex]?.trim().toLowerCase();
       let eventType: CSVCalendarEvent['eventType'] = 'event';
@@ -137,7 +114,7 @@ export function parseCalendarCSV(csvContent: string): CSVImportResult {
         title,
         description: values[descIndex]?.trim() || undefined,
         startTime,
-        endTime: isValid(endTime) ? endTime : undefined,
+        endTime,
         isAllDay,
         location: values[locationIndex]?.trim() || undefined,
         eventType,

@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 
 import { storage } from "../storage";
@@ -98,7 +99,7 @@ export function registerDocumentsRoutes(app: Express): void {
       const analysisPrompt = generateDocumentAnalysisPrompt(doc.rawText);
       
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: "You are a document analysis AI that extracts structured data. Always respond with valid JSON only." },
           { role: "user", content: analysisPrompt }

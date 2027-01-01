@@ -1,5 +1,6 @@
+import type { ProactiveReview, ReviewKind } from "./operating-cycle-proactive";
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, boolean, timestamp, jsonb, real, numeric, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp, jsonb, real, numeric, uniqueIndex, index, check, primaryKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { relations } from "drizzle-orm";
@@ -137,7 +138,7 @@ export const onboardingProfiles = pgTable("onboarding_profiles", {
   currentCapacity: text("current_capacity"),
   tonePreference: text("tone_preference"),
   detailPreference: text("detail_preference"),
-  uncertaintyFlags: jsonb("uncertainty_flags"),
+  uncertaintyFlags: jsonb("uncertainty_flags").$type<{ barriersUnknown?: boolean; goalsUnclear?: boolean; capacityUnclear?: boolean; everythingConnected?: boolean }>(),
   suggestedStructure: jsonb("suggested_structure"),
   onboardingVersion: varchar("onboarding_version").default("v1"),
   completedAt: timestamp("completed_at"),
@@ -597,7 +598,7 @@ export const insertProjectMilestoneSchema = createInsertSchema(projectMilestones
 export type ProjectMilestone = typeof projectMilestones.$inferSelect;
 export type InsertProjectMilestone = z.infer<typeof insertProjectMilestoneSchema>;
 
-export const insertProjectArtifactSchema = createInsertSchema(projectArtifacts).omit({
+export const insertProjectArtifactSchema = createInsertSchema(projectArtifacts, { kind: () => z.enum(projectArtifactKindEnum) }).omit({
   id: true,
   addedAt: true,
 });
@@ -1616,7 +1617,7 @@ export const insertTaskSchema = createInsertSchema(tasks).omit({
   createdAt: true,
 });
 
-export const insertProjectSchema = createInsertSchema(projects).omit({
+export const insertProjectSchema = createInsertSchema(projects, { status: z.enum(projectStatusEnum).nullable().optional() }).omit({
   id: true,
   createdAt: true,
 });
@@ -1972,6 +1973,17 @@ export const insertDailyMoodCheckinSchema = createInsertSchema(dailyMoodCheckins
   id: true,
   createdAt: true,
 });
+
+// Daily reflection from Home and DW conversation. Each local day has one record.
+export const dailyCheckins = pgTable("daily_checkins", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  date: text("date").notNull(),
+  moodScore: integer("mood_score").notNull(),
+  constraintType: text("constraint_type").notNull(),
+  constraintNote: text("constraint_note"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [uniqueIndex("daily_checkins_user_date_idx").on(table.userId, table.date)]);
 
 // Activity Completions - Track whether user completed scheduled activities
 export const activityCompletions = pgTable("activity_completions", {
@@ -2672,6 +2684,27 @@ export const notificationPreferences = pgTable("notification_preferences", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
+
+/** Explicit opt-in and persisted background review for the life headquarters. */
+export const operatingCyclePreferences = pgTable("operating_cycle_preferences", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(false),
+  attentionEnabled: boolean("attention_enabled").notNull().default(true),
+  timezone: text("timezone").notNull(),
+  lastReviewedAt: timestamp("last_reviewed_at"),
+  lastReview: jsonb("last_review").$type<ProactiveReview>(),
+  lastError: text("last_error"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [index("operating_cycle_enabled_idx").on(t.enabled, t.userId)]);
+/** Independent of inbox deletion: only one notice for a given local date and kind. */
+export const operatingCycleNoticeLedger = pgTable("operating_cycle_notice_ledger", {
+  id: varchar("id").primaryKey(),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  dateKey: text("date_key").notNull(),
+  kind: text("kind").notNull().$type<ReviewKind>(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [index("operating_cycle_notice_user_idx").on(t.userId)]);
+export type OperatingCyclePreferences = typeof operatingCyclePreferences.$inferSelect;
 
 export const notificationPreferencesRelations = relations(notificationPreferences, ({ one }) => ({
   user: one(users, {
@@ -3415,7 +3448,7 @@ export const remindersRelations = relations(reminders, ({ one }) => ({
   }),
 }));
 
-export const insertReminderSchema = createInsertSchema(reminders).omit({
+export const insertReminderSchema = createInsertSchema(reminders, { type: () => z.enum(reminderTypeEnum), status: z.enum(reminderStatusEnum).optional(), responseState: z.enum(reminderResponseStateEnum).optional() }).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
@@ -3571,6 +3604,7 @@ export type InsertAccountabilityPartner = z.infer<typeof insertAccountabilityPar
 // ── In-App Notifications ──────────────────────────────────────────────────────
 export const notificationTypeEnum = [
   "dw_affirmation",
+  "operating_cycle",
   "dw_insight",
   "accountability",
   "friend_request",
@@ -3774,7 +3808,7 @@ export const triggerEvents = pgTable("trigger_events", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const insertTriggerEventSchema = createInsertSchema(triggerEvents).omit({
+export const insertTriggerEventSchema = createInsertSchema(triggerEvents, { outcome: z.enum(triggerOutcomeEnum).nullable().optional() }).omit({
   id: true,
   createdAt: true,
 });
@@ -3817,7 +3851,7 @@ export const dwRolePicks = pgTable("dw_role_picks", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const insertDwRolePickSchema = createInsertSchema(dwRolePicks).omit({
+export const insertDwRolePickSchema = createInsertSchema(dwRolePicks, { source: () => z.enum(dwRolePickSourceEnum), surface: () => z.enum(dwRolePickSurfaceEnum) }).omit({
   id: true,
   createdAt: true,
   overriddenByMode: true,
@@ -3892,7 +3926,7 @@ export const transactions = pgTable("transactions", {
   appliedRuleId: varchar("applied_rule_id"),
   createdAt: timestamp("created_at").defaultNow(),
 }, (t) => [
-  uniqueIndex("transactions_plaid_txn_idx").on(t.plaidTransactionId),
+  uniqueIndex("transactions_owner_plaid_txn_idx").on(t.userId, t.plaidTransactionId),
   index("transactions_goal_idx").on(t.goalId),
 ]);
 
@@ -4211,7 +4245,7 @@ export const importedConversations = pgTable("imported_conversations", {
   index("imported_conversations_user_idx").on(t.userId),
 ]);
 
-export const insertImportedConversationSchema = createInsertSchema(importedConversations).omit({
+export const insertImportedConversationSchema = createInsertSchema(importedConversations, { source: () => z.enum(importedConversationSourceEnum) }).omit({
   id: true,
   importedAt: true,
 });
@@ -4353,6 +4387,7 @@ export const exerciseUpdateSchema = insertExerciseSchema
 export const workoutSessionUpdateSchema = insertWorkoutSessionSchema
   .omit({ userId: true, workoutPlanId: true })
   .partial()
+  .extend({ completedAt: z.string().datetime({ offset: true }).nullable().optional() })
   .strict();
 
 export const workoutSessionStepUpdateSchema = insertWorkoutSessionStepSchema
@@ -4950,3 +4985,206 @@ export const pillarCheckinUpdateSchema = createInsertSchema(pillarCheckins)
 
 export type PillarCheckin = typeof pillarCheckins.$inferSelect;
 export type InsertPillarCheckin = z.infer<typeof insertPillarCheckinSchema>;
+
+// The 90-day spine; distinct from existing short elevation plans. No personal
+// reflections are duplicated here (saved learning threads own that content).
+export const transformationJourneys = pgTable("transformation_journeys", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  curriculumVersion: integer("curriculum_version").notNull().default(1),
+  status: text("status").notNull().default("active").$type<"active" | "paused" | "completed">(),
+  completedDays: integer("completed_days").notNull().default(0),
+  startedAt: timestamp("started_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => [
+  check("transformation_journey_days", sql`${table.completedDays} BETWEEN 0 AND 90`),
+  check("transformation_journey_status", sql`${table.status} IN ('active', 'paused', 'completed')`),
+  check("transformation_journey_completion", sql`(${table.status} = 'completed') = (${table.completedDays} = 90)`),
+]);
+
+// Owner-approved private import; existing generic curriculum remains the default.
+export const lifeOsProfiles = pgTable("life_os_profiles", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, {onDelete:"cascade"}),
+  revision: integer("revision").notNull().default(1),
+  bundle: jsonb("bundle").notNull().$type<import("./life-os").LifeOsBundle>(),
+  outcomes: jsonb("outcomes").notNull().$type<import("./life-os").LessonOutcomes>().default({}),
+  calendarCredential: text("calendar_credential"),
+  calendarSync: jsonb("calendar_sync").$type<import("./life-os").CalendarSyncState>(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+// Adaptive transitions reference existing dated tasks/events; they do not
+// create a parallel schedule or silently change a task's actual completion.
+export const adaptiveTransitionPreferences = pgTable("adaptive_transition_preferences", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(false),
+  timeZone: text("time_zone").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+export const adaptiveTransitionRecords = pgTable("adaptive_transition_records", {
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  occurrenceKey: text("occurrence_key").notNull(),
+  status: text("status").notNull().default("pending"),
+  note: text("note"),
+  revision: integer("revision").notNull().default(1),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, table => [
+  primaryKey({ columns: [table.userId, table.occurrenceKey] }),
+  check("adaptive_transition_status", sql`${table.status} IN ('pending','preparing','ready','started','completed','partial','skipped','rest')`),
+  check("adaptive_transition_note_length", sql`${table.note} IS NULL OR char_length(${table.note}) <= 500`),
+  check("adaptive_transition_revision", sql`${table.revision} > 0`),
+]);
+export const dwJourneys = pgTable("dw_journeys", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, {onDelete:"cascade"}),
+  state: jsonb("state").notNull().$type<import("./journey").Journey>(),
+  credential: text("credential"),
+});
+
+// Server-owned durable assignment lifecycle. Credentials and lease tokens are
+// never serialized to an owner response. Owner deletion cascades all records.
+export const dwExecutionPreferences=pgTable("dw_execution_preferences",{
+  userId:varchar("user_id").primaryKey().references(()=>users.id,{onDelete:"cascade"}),
+  paused:boolean("paused").notNull().default(false),
+  backgroundEnabled:boolean("background_enabled").notNull().default(false),
+  dailyReview:boolean("daily_review").notNull().default(false),
+  revision:integer("revision").notNull().default(1),
+  updatedAt:timestamp("updated_at").notNull().defaultNow()
+});
+export const dwExecutionAssignments=pgTable("dw_execution_assignments",{
+  id:varchar("id").primaryKey(),
+  userId:varchar("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  requestId:varchar("request_id").notNull(),
+  spec:jsonb("spec").notNull().$type<import("./execution").AssignmentSpec>(),
+  digest:text("digest").notNull(),
+  status:text("status").notNull().$type<import("./execution").ExecutionStatus>(),
+  revision:integer("revision").notNull().default(1),
+  approvedDigest:text("approved_digest"),
+  approvalType:text("approval_type").$type<"explicit"|"standing_local">(),
+  approvedAt:timestamp("approved_at"),
+  attempts:integer("attempts").notNull().default(0),
+  nextAttemptAt:timestamp("next_attempt_at"),
+  leaseToken:text("lease_token"),
+  leaseUntil:timestamp("lease_until"),
+  remoteStarted:boolean("remote_started").notNull().default(false),
+  cancelRequested:boolean("cancel_requested").notNull().default(false),
+  problem:text("problem"),
+  receipt:jsonb("receipt").$type<import("./execution").ExecutionReceipt>(),
+  feedback:jsonb("feedback").$type<import("./execution").ExecutionFeedback>(),
+  createdAt:timestamp("created_at").notNull().defaultNow(),
+  updatedAt:timestamp("updated_at").notNull().defaultNow(),
+},t=>[uniqueIndex("dw_execution_owner_request_idx").on(t.userId,t.requestId),index("dw_execution_owner_status_idx").on(t.userId,t.status,t.nextAttemptAt),check("dw_execution_revision_check",sql`${t.revision}>0 AND ${t.attempts}>=0`),check("dw_execution_status_check",sql`${t.status} IN ('awaiting_approval','queued','running','waiting_external','verified','blocked','failed','cancel_requested','cancelled','declined')`),check("dw_execution_receipt_check",sql`${t.status}<>'verified' OR ${t.receipt} IS NOT NULL`)]);
+export const dwExecutionEvents=pgTable("dw_execution_events",{
+  id:varchar("id").primaryKey(),
+  userId:varchar("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  assignmentId:varchar("assignment_id").notNull().references(()=>dwExecutionAssignments.id,{onDelete:"cascade"}),
+  type:text("type").notNull(),
+  detail:text("detail"),
+  at:timestamp("at").notNull().defaultNow(),
+},t=>[index("dw_execution_event_owner_idx").on(t.userId,t.assignmentId,t.at)]);
+
+// Owner-approved selected-source registry. No provider credentials or private
+// text get serialized in metadata, health summaries, or worker status.
+export const dwKnowledgeCredentials=pgTable("dw_knowledge_credentials",{
+  userId:varchar("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  provider:text("provider").notNull().$type<import("./knowledge").ConnectedProvider>(),
+  generation:varchar("generation").notNull(),
+  sealed:text("sealed"),
+  updatedAt:timestamp("updated_at").notNull().defaultNow(),
+},t=>[primaryKey({columns:[t.userId,t.provider]}),check("dw_knowledge_credential_provider",sql`${t.provider} IN ('google_drive','gmail','github')`)]);
+export const dwKnowledgeSources=pgTable("dw_knowledge_sources",{
+  id:varchar("id").primaryKey(),
+  userId:varchar("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  sourceKey:text("source_key").notNull(),
+  selector:jsonb("selector").notNull().$type<import("./knowledge").SourceSelector>(),
+  title:text("title").notNull(),
+  background:boolean("background").notNull().default(false),
+  revision:integer("revision").notNull().default(1),
+  status:text("status").notNull().$type<import("./knowledge").KnowledgeSourceStatus>(),
+  snapshot:jsonb("snapshot").$type<import("./knowledge").Snapshot>(),
+  leaseToken:varchar("lease_token"),
+  leaseUntil:timestamp("lease_until"),
+  attempts:integer("attempts").notNull().default(0),
+  lastAttemptAt:timestamp("last_attempt_at"),
+  lastSuccessAt:timestamp("last_success_at"),
+  nextAttemptAt:timestamp("next_attempt_at"),
+  problem:text("problem"),
+  createdAt:timestamp("created_at").notNull().defaultNow(),
+  updatedAt:timestamp("updated_at").notNull().defaultNow(),
+},t=>[uniqueIndex("dw_knowledge_owner_key").on(t.userId,t.sourceKey),index("dw_knowledge_due").on(t.userId,t.background,t.nextAttemptAt),check("dw_knowledge_status",sql`${t.status} IN ('awaiting_read','verified','error','disconnected','syncing')`),check("dw_knowledge_revision",sql`${t.revision}>0 AND ${t.attempts}>=0`)]);
+export const dwKnowledgeVersions=pgTable("dw_knowledge_versions",{
+  id:varchar("id").primaryKey(),
+  userId:varchar("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  sourceId:varchar("source_id").notNull().references(()=>dwKnowledgeSources.id,{onDelete:"cascade"}),
+  snapshot:jsonb("snapshot").notNull().$type<import("./knowledge").Snapshot>(),
+  createdAt:timestamp("created_at").notNull().defaultNow(),
+},t=>[index("dw_knowledge_version_owner").on(t.userId,t.sourceId,t.createdAt)]);
+export const dwKnowledgeLinks=pgTable("dw_knowledge_links",{
+  id:varchar("id").primaryKey(),
+  userId:varchar("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  sourceId:varchar("source_id").notNull().references(()=>dwKnowledgeSources.id,{onDelete:"cascade"}),
+  target:jsonb("target").notNull().$type<import("./knowledge").LinkTarget>(),
+  targetKey:text("target_key").notNull(),
+  label:text("label").notNull(),
+  createdAt:timestamp("created_at").notNull().defaultNow(),
+},t=>[uniqueIndex("dw_knowledge_link_key").on(t.userId,t.sourceId,t.targetKey)]);
+export const dwWorkerChecks=pgTable("dw_worker_checks",{
+  userId:varchar("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  provider:text("provider").notNull(),
+  operation:text("operation").notNull(),
+  check:jsonb("check").notNull().$type<import("./knowledge").WorkerCheck>(),
+  updatedAt:timestamp("updated_at").notNull().defaultNow(),
+},t=>[primaryKey({columns:[t.userId,t.provider,t.operation]})]);
+
+// One owner-scoped orchestration lease around the existing HQ review. Only
+// sanitized operational evidence is retained; no provider data or credentials.
+export const dwRecoveryCycles=pgTable("dw_recovery_cycles",{
+  userId:varchar("user_id").primaryKey().references(()=>users.id,{onDelete:"cascade"}),
+  leaseToken:varchar("lease_token"),
+  leaseUntil:timestamp("lease_until"),
+  currentRun:jsonb("current_run").$type<import("./recovery").RecoveryRun>(),
+  history:jsonb("history").notNull().$type<import("./recovery").RecoveryRun[]>().default([]),
+  updatedAt:timestamp("updated_at").notNull().defaultNow()
+});
+export const dwSupportPreferences=pgTable("dw_support_preferences",{
+  userId:varchar("user_id").primaryKey().references(()=>users.id,{onDelete:"cascade"}),
+  settings:jsonb("settings").notNull().$type<import("./recovery").SupportPreference>(),
+  updatedAt:timestamp("updated_at").notNull().defaultNow()
+});
+
+// Null choices retain the last revision after account sync is turned off.
+export const dwLearningPreferenceSync = pgTable("dw_learning_preference_sync", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  revision: integer("revision").notNull(),
+  format: text("format").$type<import("./learning-preferences").LearningFormat>(),
+  pace: text("pace").$type<import("./learning-preferences").LearningPace>(),
+  depth: text("depth").$type<import("./learning-preferences").LearningDepth>(),
+}, t => [check("dw_learning_preference_sync_choices", sql`
+  num_nonnulls(${t.format}, ${t.pace}, ${t.depth}) = 0 OR
+  (num_nonnulls(${t.format}, ${t.pace}, ${t.depth}) = 3 AND
+    ${t.format} IN ('anything', 'read', 'watch', 'listen', 'chat', 'try') AND
+    ${t.pace} IN ('flexible', 'one-step', 'steady', 'quick') AND ${t.depth} IN ('flexible', 'overview', 'detailed'))
+`)]);
+
+// One active guided activity and separately resumable records per account.
+export const togetherSessions = pgTable("dw_together_sessions", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, {onDelete:"cascade"}),
+  revision: integer("revision").notNull(),
+  session: jsonb("session").$type<import("./together").Session>(),
+  savedActivities: jsonb("saved_activities").notNull().$type<import("./together").SavedActivity[]>().default([]),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+
+// Latest explicit guided report for each owned calendar occurrence. Retain it
+// after a session is replaced or an appointment is removed from the calendar.
+export const guidedCalendarReports = pgTable("dw_guided_calendar_reports", {
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  occurrenceKey: text("occurrence_key").notNull(),
+  eventId: varchar("event_id").notNull(),
+  title: text("title").notNull(),
+  status: text("status").$type<import("./guided-calendar-outcome").GuidedCalendarStatus>().notNull(),
+  reportedAt: timestamp("reported_at", { withTimezone: true }).notNull(),
+}, t => [
+  primaryKey({ columns: [t.userId, t.occurrenceKey] }),
+  index("dw_guided_calendar_reports_week").on(t.userId, t.reportedAt),
+  check("dw_guided_calendar_report_status", sql`${t.status} IN ('completed', 'partial', 'continue_later')`),
+]);

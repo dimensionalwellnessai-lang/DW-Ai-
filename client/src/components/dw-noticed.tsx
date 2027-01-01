@@ -204,7 +204,7 @@ export function DwNoticed() {
             <p className="text-xs font-medium text-muted-foreground mb-0.5">{suggestion.heading}</p>
             <p className="text-sm text-foreground leading-relaxed">{suggestion.text}</p>
             <Button
-              variant="link"
+              variant="ghost"
               size="sm"
               className="h-auto p-0 mt-1.5 text-primary text-sm font-medium"
               onClick={handleAccept}

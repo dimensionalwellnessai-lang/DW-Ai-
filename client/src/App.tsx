@@ -1,17 +1,18 @@
-import { useState, useEffect, lazy, Suspense, Component, type ErrorInfo, type ReactNode } from "react";
-import { Switch, Route, useLocation, Redirect } from "wouter";
+import { useSupportExperience } from "@/hooks/use-support-experience";
+import { TogetherHost } from "@/components/together";
+import { useState, useEffect, useSyncExternalStore, lazy, Suspense, Component, type ErrorInfo, type ReactNode } from "react";
+import { Switch, Route, useLocation, useSearch, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider, useIsMutating } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/lib/theme-provider";
 import { SplashScreen, useSplashScreen } from "@/components/splash-screen";
 import { isRouteEnabled } from "@/routes/registry";
-import { TutorialProvider } from "@/contexts/tutorial-context";
+import { TutorialProvider, useTutorial } from "@/contexts/tutorial-context";
 import { TutorialOverlay } from "@/components/tutorial-overlay";
 import { SyncTray } from "@/components/sync-tray";
 import { BottomNav } from "@/components/bottom-nav";
-import { FloatingAIWidget } from "@/components/floating-ai-widget";
 
 import { FirstTimeAgreement, hasAcceptedTerms } from "@/components/first-time-agreement";
 import { EVENTS, trackEvent, trackNewDayOpen } from "@/lib/analytics";
@@ -20,9 +21,13 @@ import { isDemoMode, exitDemoMode } from "@/lib/demo-mode";
 import { deepLinkService } from "@/lib/deep-link-service";
 import {
   isOnboardingComplete,
-  AUTH_ONBOARDING_PAGES,
   getOnboardingRoute,
   getOnboardingRouteVersion,
+  getHomeDestination,
+  getOnboardingReturnPath,
+  isCalendarEntryPath,
+  isOnboardingReturnPath,
+  isSetupSurface,
 } from "@/lib/onboarding";
 import { computeLifecycleState } from "@/lib/lifecycle";
 import { InteractiveTourProvider, useInteractiveTour } from "@/components/interactive-tour-context";
@@ -33,7 +38,17 @@ import { useAuth } from "@/hooks/use-auth";
 import { isFeatureEnabled } from "@/config/featureFlags";
 import { hydrateLanguageFromServer } from "@/lib/i18n";
 import { AccountabilityCheckIn } from "@/components/accountability-check-in";
-import { WhatsNewModal } from "@/components/whats-new-modal";
+import "@/features/home/lake-home.css";
+import "@/features/lake/scene.css";
+import "@/features/lake/continuity.css";
+import "@/features/lake/entry.css";
+import { isPlanningPage } from "@/features/lake/planning";
+import { Ask } from "@/features/lake/Scene";
+import { isBundledIOS } from "@/lib/bundled-ios";
+import { Brand } from "@/features/lake/Brand";
+import { homeDaypart, useHomeClock } from "@/features/home/home-daypart";
+const LakeHome = lazy(() => import("@/features/lake/Home"));
+const LifeSpace = lazy(() => import("@/features/lake/LifeSpace"));
 
 // ── Page-level ErrorBoundary ──────────────────────────────────────────────────
 // Catches rendering exceptions inside any page component and shows a calm
@@ -243,9 +258,42 @@ function wasSetupSkipped(): boolean {
 
 function FirstRunGuard({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
-  const { user } = useAuth();
-  const setupComplete = isOnboardingComplete();
+  const search = useSearch();
+  const { user, isLoading, isFetching, hasKnownSession, sessionUnavailable, refetch } = useAuth();
+  const setupComplete = !!user?.onboardingCompleted || isOnboardingComplete(user?.id);
+
+  // Explicit auth routes must be reachable on a fresh device, before setup.
+  if (["/login", "/reset-password", "/privacy-terms", "/support/report"].includes(location)) {
+    return <>{children}</>;
+  }
+  if (isLoading) return <PageLoadingFallback />;
+  if (sessionUnavailable && !hasKnownSession && !isDemoMode()) {
+    return (
+      <section className="mx-auto max-w-md space-y-4 p-6" aria-labelledby="connection-title">
+        <h1 id="connection-title" className="text-xl font-semibold">Can’t verify your session</h1>
+        <p role="status" className="text-sm text-muted-foreground">
+          Check your connection and try again to open your saved plan.
+        </p>
+        <button type="button" className="min-h-11 rounded-md border px-4" disabled={isFetching} onClick={() => void refetch()}>
+          {isFetching ? "Checking connection…" : "Try again"}
+        </button>
+      </section>
+    );
+  }
   
+  // The invite page handles sign-in and must be reachable before onboarding.
+  if (location === "/account/delete" || /^\/accountability\/accept-invite\/[^/]+$/.test(location)) {
+    return <>{children}</>;
+  }
+
+  // Normalize the older Month link before the canonical Calendar entry guard.
+  if (location === "/calendar/month" && isRouteEnabled("/calendar")) return <>{children}</>;
+
+  // These views can explain sign-in before onboarding without reading owned data.
+  const routeParams = new URLSearchParams(search);
+  const savedMealLink = location === "/meal-prep" && (routeParams.has("plan") || routeParams.has("selected"));
+  if (!user && hasKnownSession && (isCalendarEntryPath(location) || savedMealLink)) return <>{children}</>;
+
   // /paywall is accessible after onboarding redirect — don't gate it (allow query params too)
   if (location.startsWith("/paywall") || location.startsWith("/upgrade")) {
     return <>{children}</>;
@@ -255,6 +303,13 @@ function FirstRunGuard({ children }: { children: React.ReactNode }) {
   // /onboarding (life-system wizard) is kept as an alternative; /enhanced-onboarding now redirects to /voice-onboarding.
   const onboardingRoutes = ["/onboarding", "/enhanced-onboarding", "/voice-onboarding"];
   const isOnOnboardingRoute = onboardingRoutes.includes(location);
+
+  // The device-only guest already chose local tools. Online setup would
+  // offer unavailable sign-in and live voice, and Skip would open chat.
+  // Keep actual onboarding state untouched for future connected sessions.
+  if (isBundledIOS()) {
+    return isOnOnboardingRoute ? <Redirect to="/command-center" replace /> : <>{children}</>;
+  }
 
   if (!setupComplete && !isOnOnboardingRoute) {
     const selectedVersion = getOnboardingRouteVersion(
@@ -270,7 +325,10 @@ function FirstRunGuard({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore session storage errors.
     }
-    return <Redirect to={getOnboardingRoute(selectedVersion)} />;
+    const returnAfterSetup = user && isOnboardingReturnPath(location)
+      ? location + (search ? `?${search}` : "")
+      : undefined;
+    return <Redirect to={getOnboardingRoute(selectedVersion, returnAfterSetup)} replace />;
   }
 
   // Setup complete, on any onboarding page -> go to /command-center.
@@ -288,34 +346,20 @@ function FirstRunGuard({ children }: { children: React.ReactNode }) {
       onboardingReentryMode.get("resume") === "1" ||
       onboardingReentryMode.get("refresh") === "1");
   if (setupComplete && isOnOnboardingRoute && !isOnboardingReentry) {
-    return <Redirect to="/command-center" />;
+    const returnAfterSetup = user && getOnboardingReturnPath(search);
+    return <Redirect to={returnAfterSetup || "/command-center"} replace />;
   }
   
   return <>{children}</>;
 }
 
-const LAST_ROUTE_KEY = "dw:lastRoute";
-
-// Routes that should never be restored as the startup destination
-const EXCLUDED_RESTORE_ROUTES = ["/cosmic", "/astrology"];
-
-function getLastRoute(): string | null {
-  try {
-    const v = localStorage.getItem(LAST_ROUTE_KEY);
-    if (!v || v === "/") return null;
-    const path = v.split(/[?#]/, 1)[0];
-    if (AUTH_ONBOARDING_PAGES.some((p) => path === p || path.startsWith(p + "/"))) return null;
-    if (EXCLUDED_RESTORE_ROUTES.some((p) => path === p || path.startsWith(p + "/"))) return null;
-    return v;
-  } catch {
-    return null;
-  }
-}
 
 function HomeRedirect() {
-  const { user } = useAuth();
+  const { user, isLoading } = useAuth();
+  if (isLoading) return <PageLoadingFallback />;
 
-  if (!isOnboardingComplete()) {
+  if (isBundledIOS()) return <Redirect to="/command-center" replace />;
+  if (!user?.onboardingCompleted && !isOnboardingComplete(user?.id)) {
     const selectedVersion = getOnboardingRouteVersion(
       user?.onboardingVersion ?? null,
       isFeatureEnabled("onboarding_v2_enabled"),
@@ -329,7 +373,7 @@ function HomeRedirect() {
     } catch {
       // Ignore session storage errors.
     }
-    return <Redirect to={getOnboardingRoute(selectedVersion)} />;
+    return <Redirect to={getOnboardingRoute(selectedVersion)} replace />;
   }
 
   // Lifecycle routing: long-away users go to welcome-back screen
@@ -339,27 +383,38 @@ function HomeRedirect() {
       user.lastActiveAt,
     );
     if (state === "long_away") {
-      return <Redirect to="/welcome-back" />;
+      return <Redirect to="/welcome-back" replace />;
     }
   }
 
-  const last = getLastRoute();
-  return <Redirect to={last ?? "/talk"} />;
+  return <Redirect to={getHomeDestination(!!user)} replace />;
+}
+
+function legacyCalendarMonthHref(search: string): string {
+  const source = new URLSearchParams(search);
+  const target = new URLSearchParams({ view: "month" });
+  for (const key of ["date", "selected", "from"]) {
+    const value = source.get(key);
+    if (value) target.set(key, value);
+  }
+  return `/calendar?${target}`;
 }
 
 function Router() {
+  const search = useSearch();
   return (
     <Switch>
       <Route path="/" component={HomeRedirect} />
       {/* /chat is the legacy URL — /talk is now the canonical chat surface
           (bottom-nav, paste-detection, contextual hooks all live there). */}
-      <Route path="/chat"><Redirect to="/talk" /></Route>
+      <Route path="/chat"><Redirect to="/talk" replace /></Route>
+      <Route path="/body-scan"><Redirect to="/talk?bodyScan=1" replace /></Route>
       <Route path="/talk" component={TalkItOutPage} />
-      <Route path="/today"><Redirect to="/command-center" /></Route>
+      <Route path="/today"><Redirect to="/command-center" replace /></Route>
       <Route path="/login" component={LoginPage} />
       <Route path="/reset-password" component={ResetPasswordPage} />
       <Route path="/account/delete" component={AccountDeletePage} />
-      <Route path="/welcome"><Redirect to="/voice-onboarding" /></Route>
+      <Route path="/welcome"><Redirect to="/voice-onboarding" replace /></Route>
       <Route path="/voice-onboarding" component={VoiceOnboardingPage} />
       <Route path="/welcome-back" component={WelcomeBackPage} />
       <Route path="/role-map" component={RoleMapPage} />
@@ -374,7 +429,7 @@ function Router() {
       <Route path="/subscription" component={SubscriptionPage} />
       <Route path="/checkout" component={CheckoutPage} />
       {/* Keep /enhanced-onboarding for back-compat; primary onboarding is now conversational */}
-      <Route path="/enhanced-onboarding"><Redirect to="/voice-onboarding" /></Route>
+      <Route path="/enhanced-onboarding"><Redirect to="/voice-onboarding" replace /></Route>
       <Route path="/onboarding" component={LifeSystemOnboardingPage} />
       <Route path="/life-system/document" component={LifeSystemDocumentPage} />
       <Route path="/life-system/pillar/:id" component={LifeSystemPillarDetailPage} />
@@ -382,28 +437,31 @@ function Router() {
       {/* The life-system overview page is now the canonical "Life Blueprint".
           Keep /life-system as a redirect so existing bookmarks, lastRoute
           values, and inbound links keep working. */}
-      <Route path="/life-system"><Redirect to="/life-blueprint" /></Route>
+      <Route path="/life-system"><Redirect to="/life-blueprint" replace /></Route>
 
       {/* /life-dashboard and /life-dimensions were duplicate life-overview
           surfaces. /life-dashboard now redirects to the canonical
           /life-blueprint page, while /life-dimensions now points at Zones. */}
-      <Route path="/life-dashboard"><Redirect to="/life-blueprint" /></Route>
-      <Route path="/life-dimensions"><Redirect to="/zones" /></Route>
+      <Route path="/life-dashboard"><Redirect to="/life-blueprint" replace /></Route>
+      <Route path="/life-dimensions"><Redirect to="/zones" replace /></Route>
       {/* Sub-routes stay live: they're still linked from active surfaces and
           must keep working. Only the bare /switchboard parent redirects. */}
       <Route path="/switchboard/intake" component={SwitchboardIntakePage} />
-      <Route path="/switchboard"><Redirect to="/life-blueprint" /></Route>
+      <Route path="/switchboard"><Redirect to="/life-blueprint" replace /></Route>
       <Route path="/switch/:id" component={SwitchTrainingPage} />
       <Route path="/dimension/:id" component={DimensionOverviewPage} />
-      <Route path="/body"><Redirect to="/habits" /></Route>
-      <Route path="/home"><Redirect to="/command-center" /></Route>
+      <Route path="/body"><Redirect to="/habits" replace /></Route>
+      <Route path="/home"><Redirect to="/command-center" replace /></Route>
       {/* Spec 13 primary section hub pages */}
       <Route path="/my-life" component={MyLifePage} />
       <Route path="/guidance" component={GuidancePage} />
       <Route path="/guidance/conversations" component={GuidanceConversationsPage} />
       <Route path="/tools" component={ToolsPage} />
-      <Route path="/profile"><Redirect to="/profile/progress" /></Route>
-      <Route path="/command-center" component={HomeCommandCenter} />
+      <Route path="/profile"><Redirect to="/profile/progress" replace /></Route>
+      <Route path="/command-center" component={LakeHome} />
+      <Route path="/dimensions" component={LifeSpace} />
+      <Route path="/wellness/:area" component={LifeSpace} />
+      <Route path="/home/tools">{new URLSearchParams(search).get("view") === "checkins" ? <HomeCommandCenter /> : <ToolsPage />}</Route>
       <Route path="/life-system-import" component={LifeSystemImportPage} />
       {/* /life-blueprint is now the Life System overview (Core / Expression /
           Creation pillars + the orbit). The previous life-blueprint-v2
@@ -413,7 +471,7 @@ function Router() {
           the parent. */}
       <Route path="/life-blueprint/dimensions" component={LifeBlueprintV2Page} />
       <Route path="/life-blueprint" component={LifeSystemPage} />
-      <Route path="/life-blueprint-v2"><Redirect to="/life-blueprint/dimensions" /></Route>
+      <Route path="/life-blueprint-v2"><Redirect to="/life-blueprint/dimensions" replace /></Route>
       <Route path="/insights" component={InsightsDashboard} />
       <Route path="/wellness-preferences" component={WellnessPreferencesPage} />
       <Route path="/values-rules-profile" component={ValuesRulesProfilePage} />
@@ -424,7 +482,7 @@ function Router() {
       <Route path="/accountability" component={AccountabilityPage} />
       <Route path="/accountability/settings" component={AccountabilitySettingsPage} />
       <Route path="/accountability/accept-invite/:token" component={AcceptInvitePage} />
-      <Route path="/plan"><Redirect to="/my-plan" /></Route>
+      <Route path="/plan"><Redirect to="/my-plan" replace /></Route>
       <Route path="/profile/progress" component={MyProgressPage} />
       <Route path="/admin/analytics" component={AdminAnalyticsPage} />
       <Route path="/mood-tracker" component={MoodTrackerPage} />
@@ -435,6 +493,7 @@ function Router() {
       {isRouteEnabled("/calendar") && <Route path="/calendar/manage" component={CalendarPlansPage} />}
       {isRouteEnabled("/calendar/schedule") && <Route path="/calendar/schedule" component={CalendarSchedulePage} />}
 
+      {isRouteEnabled("/calendar") && <Route path="/calendar/month"><Redirect to={legacyCalendarMonthHref(search)} replace /></Route>}
       {isRouteEnabled("/calendar") && <Route path="/calendar" component={CalendarMonthPage} />}
       {isRouteEnabled("/daily-schedule") && <Route path="/daily-schedule" component={DailySchedulePage} />}
       {isRouteEnabled("/week-schedule") && <Route path="/week-schedule" component={WeekSchedulePage} />}
@@ -446,10 +505,10 @@ function Router() {
       {isRouteEnabled("/recovery") && <Route path="/recovery" component={RecoveryPage} />}
       {isRouteEnabled("/spiritual") && <Route path="/spiritual" component={SpiritualPage} />}
       {isRouteEnabled("/cosmic-insights") && <Route path="/cosmic-insights" component={AstrologyPage} />}
-      <Route path="/astrology"><Redirect to="/cosmic-insights" /></Route>
+      <Route path="/astrology"><Redirect to="/cosmic-insights" replace /></Route>
       <Route path="/cosmic" component={CosmicHubPage} />
       <Route path="/feed" component={FeedPage} />
-      <Route path="/browse"><Redirect to="/feed" /></Route>
+      <Route path="/browse"><Redirect to="/feed" replace /></Route>
       {isRouteEnabled("/energy-transmutation") && <Route path="/energy-transmutation" component={EnergyTransmutationPage} />}
       {isRouteEnabled("/library") && <Route path="/library" component={LibraryPage} />}
       {/* The House — Zones architecture */}
@@ -478,9 +537,9 @@ function Router() {
       {isRouteEnabled("/plans") && <Route path="/plans" component={PlansPage} />}
       {isRouteEnabled("/plans") && <Route path="/plans/:planId" component={PlanDetailPage} />}
       <Route path="/projects" component={ProjectsPage} />
-      <Route path="/plan-builder"><Redirect to="/plans" /></Route>
+      <Route path="/plan-builder"><Redirect to="/plans" replace /></Route>
       {isRouteEnabled("/elevation-plan") && <Route path="/elevation-plan" component={ElevationPlanPage} />}
-      <Route path="/plan-history"><Redirect to="/elevation-plan?tab=history" /></Route>
+      <Route path="/plan-history"><Redirect to="/elevation-plan?tab=history" replace /></Route>
       {isRouteEnabled("/weekly-review") && <Route path="/weekly-review" component={WeeklyReviewPage} />}
       <Route path="/schedule-review/:draftId" component={ScheduleReviewPage} />
       {isRouteEnabled("/tasks") && <Route path="/tasks" component={TasksPage} />}
@@ -491,7 +550,7 @@ function Router() {
       
       {/* Bare /systems is a dormant duplicate of the life-overview hub → redirect
           to the canonical Life Blueprint. The /systems/* detail pages stay live. */}
-      <Route path="/systems"><Redirect to="/life-blueprint" /></Route>
+      <Route path="/systems"><Redirect to="/life-blueprint" replace /></Route>
       {isRouteEnabled("/systems/training") && <Route path="/systems/training" component={TrainingSystemPage} />}
       {isRouteEnabled("/systems/wake-up") && <Route path="/systems/wake-up" component={WakeUpSystemPage} />}
       {isRouteEnabled("/systems/wind-down") && <Route path="/systems/wind-down" component={WindDownSystemPage} />}
@@ -499,7 +558,8 @@ function Router() {
       {isRouteEnabled("/expand-my-week") && <Route path="/expand-my-week" component={ExpandMyWeekPage} />}
       
       <Route path="/dev/routes" component={DevRoutesPage} />
-      {isRouteEnabled("/shared-attention") && <Route path="/shared-attention" component={SharedAttentionPage} />}
+      {/* Page enforces the feature flag itself, so old bookmarks get an honest unavailable screen. */}
+      <Route path="/shared-attention" component={SharedAttentionPage} />
       <Route path="/privacy-terms" component={PrivacyTermsPage} />
       <Route path="/support/report" component={SupportReportPage} />
       <Route path="/404" component={NotFound404Page} />
@@ -507,11 +567,6 @@ function Router() {
       <Route component={NotFound404Page} />
     </Switch>
   );
-}
-
-function InitialRouteHandler({ children }: { children: React.ReactNode }) {
-  // App now always launches to DW chat at "/" - no special routing needed
-  return <>{children}</>;
 }
 
 /** Minimal full-screen loading indicator shown while a lazy page chunk is downloading. */
@@ -551,13 +606,80 @@ function DemoModeBanner({ onExit }: { onExit: () => void }) {
   );
 }
 
+function subscribeToConnection(listener: () => void) {
+  return onlineManager.subscribe(listener);
+}
+
+function getConnectionState() {
+  return onlineManager.isOnline();
+}
+
+// Consent to guest storage lasts only for this launch. Mount the main shell
+// after the choice so account prompts, reminders and tabs cannot sit behind it.
+function DeviceEntry() {
+  const [location, navigate] = useLocation();
+  const [deviceVisit, setDeviceVisit] = useState(false);
+  const needsAccount = ["/login", "/reset-password", "/support/report","/account/delete"].includes(location) ||
+    location.startsWith("/accountability/accept-invite/");
+  if (location !== "/privacy-terms" && (!deviceVisit || needsAccount)) {
+    return (
+      <main className="app-shell dw-immersive dw-planning dw-entry dw-device-start"
+               data-daypart={homeDaypart(new Date())} aria-labelledby="dw-device-title">
+        <header className="dw-entry-sky">
+          <Brand />
+          <h1 id="dw-device-title">{deviceVisit ? "Account tools are unavailable" : "On this device"}</h1>
+        </header>
+        <div className="dw-entry-form">
+          <p>You can plan your day, keep a journal and follow a workout here.</p>
+          <p>This copy has no connection to DW’s account service. Sign-in, syncing, live AI and voice calls are unavailable.</p>
+          <p>Guest entries stay on this device. Anyone using this copy of DW can open them.</p>
+          <button type="button" data-testid="open-device-guest" className="dw-primary"
+                  onClick={() => {
+                    setDeviceVisit(true);
+                    if (location === "/" || needsAccount) {
+                      navigate("/command-center", { replace: true });
+                    }
+                  }}>{deviceVisit ? "Return to DW" : "Continue as guest"}</button>
+        </div>
+      </main>
+    );
+  }
+
+  return <AppContent />;
+}
+
 function AppContent() {
   const [location, setLocation] = useLocation();
+  const calendarShell = isCalendarEntryPath(location);
+  const currentSearch = useSearch();
+  const checkins = location === "/home/tools" && new URLSearchParams(currentSearch).get("view") === "checkins";
+  const home = location === "/command-center" || checkins;
+  const entry = ["/login", "/reset-password", "/voice-onboarding", "/onboarding"].includes(location);
+  const conversation = location === "/talk";
+  const space = location === "/dimensions" || location.startsWith("/wellness/");
+  const planning = !checkins && isPlanningPage(location);
+  const daypart = homeDaypart(useHomeClock());
+  const immersive = entry || space || home || conversation || planning;
+  const lakeReview = immersive || location === "/feed" || location === "/meal-prep";
   const [demoActive, setDemoActive] = useState(() => isDemoMode());
-  const showBottomNav = !AUTH_ONBOARDING_PAGES.some(path => location.startsWith(path));
+  const isOnline = useSyncExternalStore(subscribeToConnection, getConnectionState, () => true);
+  const waitingForConnection = useIsMutating({ predicate: (mutation) => mutation.state.isPaused }) > 0;
+  const isSetupPage = isSetupSurface(location);
   const { isOpen, completeTour, skipTour, startTourIfPending } = useInteractiveTour();
-  const { user } = useAuth();
-  const [usernameModalOpen, setUsernameModalOpen] = useState(false);
+  const { user, isLoading: authLoading, hasKnownSession, sessionUnavailable } = useAuth();
+  const guestCalendar = !user && (calendarShell || location === "/calendar/month");
+  const mainExperience = !authLoading && !isSetupPage && !guestCalendar &&
+    (!!user?.onboardingCompleted || isOnboardingComplete(user?.id));
+  const support=useSupportExperience(user?.id,mainExperience);
+  const allowPrompts = isOnline && !sessionUnavailable && (!user || (support.verified && !support.quiet));
+  const {state:tutorialState,cancelAutomatic}=useTutorial();
+  useEffect(()=>{
+    if ((!mainExperience||!allowPrompts)&&tutorialState.isActive&&!tutorialState.explicit) cancelAutomatic();
+  },[mainExperience,allowPrompts,tutorialState.isActive,tutorialState.explicit,cancelAutomatic]);
+  const showBottomNav = mainExperience && !immersive;
+  const [identityPromptOwner, setIdentityPromptOwner] = useState<string | null>(null);
+  const identitySurface = location === "/community" || location.startsWith("/community/");
+  const canPromptIdentity = !!user && mainExperience && allowPrompts && !demoActive && identitySurface && !user.username;
 
   // Initialize deep link service and connect it to wouter navigation
   useEffect(() => {
@@ -577,18 +699,18 @@ function AppContent() {
 
   // Trigger DW daily affirmation once per session
   useEffect(() => {
-    if (!user) return;
-    const key = "dw_daily_affirmation_" + new Date().toISOString().split("T")[0];
+    if (!user || !mainExperience || !allowPrompts) return;
+    const key = "dw_daily_affirmation_" + user.id + "_" + new Date().toISOString().split("T")[0];
     if (sessionStorage.getItem(key)) return;
     sessionStorage.setItem(key, "1");
     apiRequest("POST", "/api/notifications/dw-daily").catch(() => {});
-  }, [user]);
+  }, [user, mainExperience, allowPrompts]);
 
   // Start the accountability reminder scheduler for signed-in users.
   // Plans pre-task and post-task local notifications for today's tasks and
   // calendar events, respecting the user's quiet hours and preferences.
   useEffect(() => {
-    if (!user) return;
+    if (!user || !mainExperience) return;
     let cancelled = false;
     let stop: (() => void) | undefined;
     void import("@/lib/accountability-scheduler").then((m) => {
@@ -599,23 +721,22 @@ function AppContent() {
       cancelled = true;
       if (stop) stop();
     };
-  }, [user]);
+  }, [user, mainExperience]);
 
-  // Prompt username setup for logged-in users without a username
-  // Show when they navigate to social-facing pages
+  // A public identity is only relevant to community participation, not private
+  // discovery. Dismiss on navigation, account change or quiet mode.
   useEffect(() => {
-    if (!user) return;
-    const hasUsername = !!(user as any).username;
-    if (hasUsername) return;
-    const socialPaths = ["/browse", "/feed"];
-    const isSocialPage = socialPaths.some(p => location.startsWith(p));
-    if (!isSocialPage) return;
-    const shownKey = "dw_username_prompt_shown";
-    if (sessionStorage.getItem(shownKey)) return;
-    sessionStorage.setItem(shownKey, "1");
-    const timer = setTimeout(() => setUsernameModalOpen(true), 800);
+    setIdentityPromptOwner(null);
+    if (!canPromptIdentity || !user) return;
+    const owner = user.id;
+    const shownKey = "dw_username_prompt_shown:" + owner;
+    try { if (sessionStorage.getItem(shownKey)) return; } catch { /* optional storage */ }
+    const timer = setTimeout(() => {
+      try { sessionStorage.setItem(shownKey, "1"); } catch { /* optional storage */ }
+      setIdentityPromptOwner(owner);
+    }, 800);
     return () => clearTimeout(timer);
-  }, [user, location]);
+  }, [user?.id, canPromptIdentity]);
 
   // Keep demoActive in sync on every navigation. The banner needs to appear when demo
   // is activated from the Login page or Settings (same-document localStorage writes),
@@ -625,27 +746,12 @@ function AppContent() {
     setDemoActive(isDemoMode());
   }, [location]);
 
-  // Persist last visited route so the app can resume there on next open.
-  useEffect(() => {
-    const isAuthPage = AUTH_ONBOARDING_PAGES.some(
-      (p) => location === p || location.startsWith(p + "/"),
-    );
-    // Persist navigated routes for onboarding-complete users so the app can
-    // resume where they left off. The app uses onboarding-gated (not server-
-    // auth-gated) access for core features, so isOnboardingComplete() is the
-    // correct gate here — both authenticated and guest users who finished
-    // onboarding should benefit from route restoration.
-    if (!isAuthPage && location !== "/" && isOnboardingComplete()) {
-      try { localStorage.setItem(LAST_ROUTE_KEY, location); } catch { /* ignore */ }
-    }
-  }, [location]);
-
   // Start interactive tour only when the user first arrives at home after onboarding
   useEffect(() => {
-    if (location === "/command-center") {
+    if (location === "/command-center" && mainExperience && allowPrompts) {
       startTourIfPending();
     }
-  }, [location]);
+  }, [location, mainExperience, allowPrompts]);
 
   const handleExitDemo = () => {
     exitDemoMode();
@@ -654,20 +760,29 @@ function AppContent() {
   };
 
   return (
-    <div className="app-shell">
+    <div data-daypart={immersive ? daypart : undefined} className={`app-shell${calendarShell || home || conversation || space ? " app-shell-bounded" : ""}${showBottomNav ? " app-shell-with-nav" : ""}${lakeReview ? " app-shell-lake-review" : ""}${immersive ? " dw-immersive" : ""}${planning || entry ? " dw-planning" : ""}${entry ? " dw-entry" : ""}`}>
       <a href="#main-content" className="skip-to-main">Skip to main content</a>
       {demoActive && <DemoModeBanner onExit={handleExitDemo} />}
+      {!isOnline && (
+        <p role="status" className="border-b bg-muted px-4 py-2 text-center text-sm text-muted-foreground" data-testid="connection-status">
+          {waitingForConnection
+            ? "You’re offline. A request is waiting for your connection."
+            : "You’re offline. Some pages and actions may be unavailable until you reconnect."}
+        </p>
+      )}
+      {isOnline && sessionUnavailable && hasKnownSession && !demoActive && (
+        <p role="status" className="border-b bg-muted px-4 py-2 text-center text-sm text-muted-foreground">
+          DW couldn’t check your session. Try again if your next action fails.
+        </p>
+      )}
       <Toaster />
-      <TutorialOverlay />
-      <SyncTray />
-      <FloatingAIWidget />
-      <ReminderBanner />
-      <WhatsNewModal />
-      <AccountabilityCheckIn />
-      <UsernameSetupModal
-        open={usernameModalOpen}
-        onClose={() => setUsernameModalOpen(false)}
-      />
+      {mainExperience&&(allowPrompts||tutorialState.explicit)&&<TutorialOverlay />}
+      {mainExperience && user && !demoActive && <TogetherHost key={"together:"+user.id} owner={user.id}/>}
+      {mainExperience && (!user||support.verified) && <ReminderBanner quiet={support.quiet} keepCustom={support.interaction.quiet.keepCustomReminders}/>}
+      {home && mainExperience && allowPrompts && user && !demoActive && <AccountabilityCheckIn key={"checkin:"+user.id} />}
+      {canPromptIdentity && user && identityPromptOwner===user.id && (
+        <UsernameSetupModal key={"identity:"+user.id} open onClose={()=>setIdentityPromptOwner(null)} />
+      )}
       <Suspense fallback={null}>
         <InteractiveTour
           open={isOpen}
@@ -675,37 +790,29 @@ function AppContent() {
           onSkip={skipTour}
         />
       </Suspense>
-      <main id="main-content" className="app-content" style={showBottomNav ? { paddingBottom: 'var(--bottom-nav-total-height, 88px)' } : undefined}>
+      <main id="main-content" tabIndex={-1} className="app-content" style={showBottomNav ? { paddingBottom: 'var(--bottom-nav-total-height, 88px)' } : undefined}>
         <FirstRunGuard>
-          <InitialRouteHandler>
-            <PageErrorBoundary>
-              <Suspense fallback={<PageLoadingFallback />}>
-                <Router />
-              </Suspense>
-            </PageErrorBoundary>
-          </InitialRouteHandler>
+          {home && mainExperience && user && !demoActive && <SyncTray key={user.id} />}
+          <PageErrorBoundary>
+            <Suspense fallback={<PageLoadingFallback />}>
+              <Router key={user?.id ?? "guest"} />
+            </Suspense>
+          </PageErrorBoundary>
         </FirstRunGuard>
       </main>
+      {planning && mainExperience && (calendarShell || ["/day/start","/my-life","/my-plan","/weekly-review"].includes(location)) && <Ask key={location} context={calendarShell ? "my calendar" : location === "/day/start" ? "today" : location === "/weekly-review" ? "my week" : "my plan"} />}
       {showBottomNav && <BottomNav />}
     </div>
   );
 }
 
 function App() {
-  const { showSplash, wasInactivityTimeout, handleSplashComplete } = useSplashScreen();
+  const { showSplash, handleSplashComplete } = useSplashScreen();
   const [termsAccepted, setTermsAccepted] = useState(hasAcceptedTerms);
 
   useEffect(() => {
     trackNewDayOpen();
   }, []);
-
-  const onSplashComplete = () => {
-    if (wasInactivityTimeout) {
-      try { localStorage.removeItem(LAST_ROUTE_KEY); } catch {}
-      window.history.replaceState(null, "", "/");
-    }
-    handleSplashComplete();
-  };
 
   const needsTerms = !showSplash && !termsAccepted;
   const showApp = !showSplash && termsAccepted;
@@ -716,11 +823,11 @@ function App() {
         <TooltipProvider>
           <InteractiveTourProvider>
             <TutorialProvider>
-              {showSplash && <SplashScreen onComplete={onSplashComplete} />}
+              {showSplash && <SplashScreen onComplete={handleSplashComplete} />}
               {needsTerms && (
-                <FirstTimeAgreement onAccept={() => setTermsAccepted(true)} />
+                <div className="app-shell dw-immersive dw-planning dw-entry" data-daypart={homeDaypart(new Date())}><FirstTimeAgreement onAccept={() => setTermsAccepted(true)} /></div>
               )}
-              {showApp && <AppContent />}
+              {showApp && (isBundledIOS() ? <DeviceEntry /> : <AppContent />)}
             </TutorialProvider>
           </InteractiveTourProvider>
         </TooltipProvider>

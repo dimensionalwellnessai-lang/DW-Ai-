@@ -19,9 +19,14 @@ vi.mock("@/lib/queryClient", () => ({
 
 vi.mock("wouter", () => ({
   useLocation: () => ["/voice-onboarding", hoisted.setLocation],
+  useSearch: () => window.location.search,
 }));
 
-vi.mock("@/lib/onboarding", () => ({
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ user: { id: "test-owner" } }),
+}));
+vi.mock("@/lib/onboarding", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/onboarding")>()),
   markOnboardingComplete: hoisted.markOnboardingComplete,
 }));
 
@@ -153,8 +158,8 @@ describe("voice onboarding flow updates", () => {
     await waitFor(() => expect(screen.getByTestId("voice-onboarding-summary")).toBeTruthy());
     fireEvent.click(screen.getByTestId("button-accept-suggestions"));
 
-    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/command-center"));
-    expect(hoisted.markOnboardingComplete).toHaveBeenCalled();
+    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/command-center", { replace: false }));
+    expect(hoisted.markOnboardingComplete).toHaveBeenCalledWith("test-owner");
   });
 
   it("lands on Today when suggestions are deferred", async () => {
@@ -196,8 +201,8 @@ describe("voice onboarding flow updates", () => {
     await waitFor(() => expect(screen.getByTestId("voice-onboarding-summary")).toBeTruthy());
     fireEvent.click(screen.getByTestId("button-defer-all"));
 
-    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/command-center"));
-    expect(hoisted.markOnboardingComplete).toHaveBeenCalled();
+    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/command-center", { replace: false }));
+    expect(hoisted.markOnboardingComplete).toHaveBeenCalledWith("test-owner");
   });
 
   it("renders recommendation explanations in the v2 prioritization summary", async () => {
@@ -449,6 +454,6 @@ describe("voice onboarding flow updates", () => {
         )
       ).toBeTruthy()
     );
-    expect(hoisted.setLocation).not.toHaveBeenCalledWith("/command-center");
+    expect(hoisted.setLocation).not.toHaveBeenCalledWith("/command-center", { replace: false });
   });
 });

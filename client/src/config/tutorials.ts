@@ -163,9 +163,9 @@ export const PAGE_TUTORIALS: Record<string, PageTutorial> = {
         placement: "bottom"
       },
       {
-        targetTestId: "button-set-preferences",
-        title: "Your Preferences",
-        description: "Set your dietary preferences so recommendations feel right for you.",
+        targetTestId: "tab-ingredient-swap",
+        title: "Ingredient swaps",
+        description: "Explore alternatives and check ingredients against your preferences.",
         placement: "bottom"
       }
     ]
@@ -201,7 +201,7 @@ export const PAGE_TUTORIALS: Record<string, PageTutorial> = {
     welcomeMessage: "Movement is medicine. Find what feels good in your body.",
     steps: [
       {
-        targetTestId: "tabs-workout",
+        targetTestId: "tab-library",
         title: "Workout Types",
         description: "Browse different movement styles based on your energy level.",
         placement: "bottom"
@@ -246,7 +246,7 @@ export const PAGE_TUTORIALS: Record<string, PageTutorial> = {
         placement: "left"
       },
       {
-        targetTestId: "list-entries",
+        targetTestId: "input-journal-search",
         title: "Past Entries",
         description: "Revisit previous reflections to notice patterns over time.",
         placement: "top"
@@ -259,7 +259,7 @@ export const PAGE_TUTORIALS: Record<string, PageTutorial> = {
     welcomeMessage: "Build rhythms that support you. Small, steady practices.",
     steps: [
       {
-        targetTestId: "tabs-routines",
+        targetTestId: "card-suggested-morning",
         title: "Routine Types",
         description: "Explore morning, evening, and custom routines.",
         placement: "bottom"

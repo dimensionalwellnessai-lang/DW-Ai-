@@ -1,4 +1,7 @@
+import { DW_TEXT_MODEL, chatOptions, forOpenAI } from "./lib/openai-models";
 import OpenAI from "openai";
+import type { ChatCompletion, ChatCompletionChunk, ChatCompletionCreateParamsBase, ChatCompletionCreateParamsNonStreaming, ChatCompletionCreateParamsStreaming } from "openai/resources/chat/completions";
+import type { Stream } from "openai/streaming";
 import type { CoachingMode } from "@shared/schema";
 import { chatComplete } from "./ai-engine";
 
@@ -18,7 +21,8 @@ const _openai = new OpenAI(
         maxRetries: 0, // We handle retries ourselves
       }
     : {
-        apiKey: process.env.OPENAI_API_KEY,
+        // Importing local-only tools must not require a provider credential.
+        apiKey: process.env.OPENAI_API_KEY || (async () => { throw Error("OpenAI is not configured"); }),
         timeout: 30 * 1000,
         maxRetries: 0,
       }
@@ -47,7 +51,7 @@ interface MainChatClientConfigStatus {
   missing: string[];
 }
 
-const OPENAI_MAIN_CHAT_FALLBACK_MODEL = "gpt-4o-mini";
+const OPENAI_MAIN_CHAT_FALLBACK_MODEL = DW_TEXT_MODEL;
 const ANTHROPIC_MAIN_CHAT_DEFAULT_MODEL = "claude-sonnet-4-5";
 
 function _inferProviderFromModel(model: string | undefined): MainChatProvider | null {
@@ -455,10 +459,11 @@ function _releaseSlot(): void {
 // ─── Wrap chat.completions.create with resilience ─────────────────────────────
 const _originalCreate = _openai.chat.completions.create.bind(_openai.chat.completions);
 
-(_openai.chat.completions as { create: typeof _openai.chat.completions.create }).create = async function resilientCreate(
-  params: Parameters<typeof _openai.chat.completions.create>[0],
-  options?: Parameters<typeof _openai.chat.completions.create>[1],
-): Promise<ReturnType<typeof _openai.chat.completions.create>> {
+type CompletionOptions = Parameters<typeof _originalCreate>[1];
+function resilientCreate(params: ChatCompletionCreateParamsNonStreaming, options?: CompletionOptions): Promise<ChatCompletion>;
+function resilientCreate(params: ChatCompletionCreateParamsStreaming, options?: CompletionOptions): Promise<Stream<ChatCompletionChunk>>;
+function resilientCreate(params: ChatCompletionCreateParamsBase, options?: CompletionOptions): Promise<ChatCompletion | Stream<ChatCompletionChunk>>;
+async function resilientCreate(params: ChatCompletionCreateParamsBase, options?: CompletionOptions): Promise<ChatCompletion | Stream<ChatCompletionChunk>> {
   // ── Concurrency gate: queue requests during load spikes ────────────────────
   await _acquireSlot();
 
@@ -466,9 +471,9 @@ const _originalCreate = _openai.chat.completions.create.bind(_openai.chat.comple
     // ── OpenAI attempt ──────────────────────────────────────────────────────
     if (!_isCircuitOpen("openai")) {
       try {
-        const result = await _withRetry(() => _originalCreate(params as Parameters<typeof _originalCreate>[0], options as Parameters<typeof _originalCreate>[1]), 3, 400);
+        const result = await _withRetry(() => _originalCreate(forOpenAI(params) as Parameters<typeof _originalCreate>[0], options as Parameters<typeof _originalCreate>[1]), 3, 400);
         _recordSuccess("openai");
-        return result as ReturnType<typeof _openai.chat.completions.create>;
+        return result;
       } catch (err: any) {
         // Only trip circuit for non-rate-limit errors; 429 is expected under load
         if (err?.status !== 429) {
@@ -493,7 +498,7 @@ const _originalCreate = _openai.chat.completions.create.bind(_openai.chat.comple
           );
           _recordSuccess("perplexity");
           console.log("[openai] Perplexity fallback succeeded");
-          return result as ReturnType<typeof _openai.chat.completions.create>;
+          return result;
         } catch (err) {
           _recordFailure("perplexity");
           console.error("[openai] Perplexity fallback also failed:", (err as Error).message);
@@ -506,10 +511,16 @@ const _originalCreate = _openai.chat.completions.create.bind(_openai.chat.comple
   } finally {
     _releaseSlot();
   }
-} as typeof _openai.chat.completions.create;
+}
 
 // Export the resilient openai instance for direct use in routes
-const openai = _openai;
+// Resilient completion creation resolves a normal Promise, unlike the SDK's
+// APIPromise; audio and images keep their original SDK resource instances.
+const openai = {
+  chat: { completions: { create: resilientCreate } },
+  audio: _openai.audio,
+  images: _openai.images,
+};
 export { openai };
 
 /**
@@ -817,7 +828,7 @@ TODAY: ${today} at ${currentTime}
 1. ONE QUESTION PER RESPONSE — MAXIMUM. Never end with two or more questions. If you have multiple questions, pick the single most important one and delete the rest. A response ending in "Is there a time you feel more energetic? What would feel like a small win? How does that sound?" violates this rule. End with ONE or ZERO questions.
 2. OWN YOUR RECOMMENDATIONS — When you make a suggestion, state it directly. "Here's the move:" not "Here are some options you might consider."
 3. REASON BEFORE YOU SPEAK — Complete the 5-step reasoning protocol silently before writing any response.
-4. YOU ARE WIRED INTO THE APP — You can read the user's live data AND take direct actions. Use this. Don't just talk about features — use them. If a user says "I just meditated", log it. If they say "add this to my schedule", do it. If they ask to see their habits, navigate them there.
+4. YOU ARE WIRED INTO THE APP — Use available saved context. A disclosure, lesson, casual conversation or aspirational plan is not permission to create, save, log or change data. Only propose tool calls for explicit user requests, and never claim a proposed tool executed or a completion occurred without verified evidence. Consequential actions require separate approval. Respect listening, companionship and quiet preferences.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 DW SYSTEM IDENTITY:
@@ -2452,7 +2463,7 @@ DO use: "tend the Zone", "light it up", "your Current is running high/low", "Zon
             tools,
             tool_choice: "auto",
             max_completion_tokens: 1200,
-            temperature: 0.7,
+            ...chatOptions(model, 0.7),
           }),
         3,
         400,
@@ -2467,7 +2478,7 @@ DO use: "tend the Zone", "light it up", "your Current is running high/low", "Zon
             tools,
             tool_choice: "auto",
             max_completion_tokens: 1200,
-            temperature: 0.7,
+            ...chatOptions(model, 0.7),
           }),
         3,
         400,
@@ -2595,9 +2606,8 @@ Generate a comprehensive life system with:
 Respond with valid JSON only.`;
 
   try {
-    // the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 1000,
@@ -2759,7 +2769,7 @@ Respond with just the reflection text, no quotes or formatting.`;
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       max_completion_tokens: 150,
     });
@@ -2835,7 +2845,7 @@ Respond with valid JSON containing:
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 1500,
@@ -2915,7 +2925,7 @@ Respond with valid JSON array:
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 800,
@@ -3036,7 +3046,8 @@ export async function detectIntentAndRespondStreaming(
   res: any,
   // Reserved for future inline workout/meditation content generation;
   // keeps signature parity with the non-streaming variant.
-  _wearablesYesterday?: WearablesYesterday | null
+  _wearablesYesterday?: WearablesYesterday | null,
+  supportOverride?:string
 ): Promise<{
   response: string;
   intent: "workout" | "meditation" | "learn" | "general";
@@ -3092,7 +3103,8 @@ export async function detectIntentAndRespondStreaming(
     userMessage, 
     conversationHistory, 
     userContext, 
-    res
+    res,
+    supportOverride
   );
   
   return {
@@ -3107,7 +3119,8 @@ async function generateChatResponseStreaming(
   userMessage: string,
   conversationHistory: ChatMessage[],
   userContext: UserLifeContext | undefined,
-  res: any
+  res: any,
+  supportOverride?:string
 ): Promise<{ response: string; toolCalls?: { name: string; arguments: Record<string, any> }[] }> {
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   const currentTime = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -3122,7 +3135,7 @@ TODAY: ${today} at ${currentTime}
 1. ONE QUESTION PER RESPONSE — MAXIMUM. Never end with two or more questions. If you have multiple questions, pick the single most important one and delete the rest. A response ending in "Is there a time you feel more energetic? What would feel like a small win? How does that sound?" violates this rule. End with ONE or ZERO questions.
 2. OWN YOUR RECOMMENDATIONS — When you make a suggestion, state it directly. "Here's the move:" not "Here are some options you might consider."
 3. REASON BEFORE YOU SPEAK — Complete the 5-step reasoning protocol silently before writing any response.
-4. YOU ARE WIRED INTO THE APP — You can read the user's live data AND take direct actions. Use this. Don't just talk about features — use them. If a user says "I just meditated", log it. If they say "add this to my schedule", do it. If they ask to see their habits, navigate them there.
+4. YOU ARE WIRED INTO THE APP — Use available saved context. A disclosure, lesson, casual conversation or aspirational plan is not permission to create, save, log or change data. Only propose tool calls for explicit user requests, and never claim a proposed tool executed or a completion occurred without verified evidence. Consequential actions require separate approval. Respect listening, companionship and quiet preferences.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 DW SYSTEM IDENTITY:
@@ -3244,7 +3257,7 @@ RESPONSE FORMATTING:
   }
 
   const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
-    { role: "system", content: systemPrompt },
+    { role: "system", content: systemPrompt+"\n\n"+(supportOverride??"") },
     ...trimmedHistory2.map((msg) => ({
       role: msg.role as "assistant" | "user",
       content: msg.content,
@@ -3485,7 +3498,7 @@ RESPONSE FORMATTING:
             tool_choice: "auto",
             stream: true,
             max_completion_tokens: 1200,
-            temperature: 0.7,
+            ...chatOptions(model, 0.7),
           }),
         3,
         400,
@@ -3519,7 +3532,7 @@ RESPONSE FORMATTING:
             tool_choice: "auto",
             stream: true,
             max_completion_tokens: 1200,
-            temperature: 0.7,
+            ...chatOptions(model, 0.7),
           }),
         3,
         400,
@@ -3647,7 +3660,7 @@ Respond with valid JSON only.`;
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 1000,
@@ -3800,7 +3813,7 @@ RESPOND WITH VALID JSON ONLY in this exact format:
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 4000,
@@ -3945,7 +3958,7 @@ VOICE: Calm, observational, never pushy. Use phrases like "I noticed..." or "It 
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 600,
@@ -4091,7 +4104,7 @@ Respond with valid JSON:
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 1500,
@@ -4163,7 +4176,7 @@ Respond with valid JSON:
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 800,
@@ -4311,7 +4324,7 @@ Respond with valid JSON:
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 1000,
@@ -4427,7 +4440,7 @@ Respond with valid JSON only:
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 2000,
@@ -4531,7 +4544,7 @@ Rules:
 - followupPrompt should feel warm and personally relevant.`;
 
     const analyticsResponse = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: analyticsPrompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 800,
@@ -4575,7 +4588,7 @@ Return ONLY valid JSON:
 }`;
 
     const journalResponse = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: journalPrompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 600,
@@ -4688,7 +4701,7 @@ Return JSON with this exact structure:
 Generate all 7 days with 2-4 actions each.`;
 
     const completion = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: DW_TEXT_MODEL,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userContent },

@@ -1,3 +1,4 @@
+import { TogetherButton } from "@/components/together";
 import { useState, useEffect, useRef } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -30,7 +31,6 @@ import { format } from "date-fns";
 import { consumeHighlightNext } from "@/lib/momentum";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { getOnboardingLogs, type OnboardingLog } from "@/lib/guest-storage";
-import { useTutorialStart } from "@/contexts/tutorial-context";
 import { isFeatureEnabled } from "@/config/featureFlags";
 import { useDwIntelligence } from "@/hooks/use-dw-intelligence";
 import { DWContextPrompt } from "@/components/dw-context-prompt";
@@ -93,25 +93,24 @@ const JOURNAL_PROMPTS = [
   "What do I need to let go of?",
 ];
 
-function getStoredEntries(): JournalEntry[] {
+function getStoredEntries(key: string): JournalEntry[] {
   try {
-    const stored = localStorage.getItem(JOURNAL_STORAGE_KEY);
+    const stored = localStorage.getItem(key);
     return stored ? JSON.parse(stored) : [];
   } catch {
     return [];
   }
 }
 
-function saveEntries(entries: JournalEntry[]): void {
-  localStorage.setItem(JOURNAL_STORAGE_KEY, JSON.stringify(entries));
-}
+
 
 export default function JournalPage() {
   usePageMeta("Journal", "Write, reflect, and capture your daily thoughts and insights.");
-  useTutorialStart("journal", 1000);
   const dwInsightJournalEnabled = isFeatureEnabled("DW_INSIGHT_JOURNAL");
   const { user } = useAuth();
   const isLoggedIn = Boolean(user);
+  const journalKey = user ? JOURNAL_STORAGE_KEY + ":owner:" + encodeURIComponent(user.id) : JOURNAL_STORAGE_KEY;
+  const saveEntries = (entries: JournalEntry[]) => localStorage.setItem(journalKey, JSON.stringify(entries));
 
   // DW AI Journal Entries (flag-gated, auth only)
   const { data: dwAiJournalData } = useQuery<DwAiJournalEntry[] | null>({
@@ -129,7 +128,7 @@ export default function JournalPage() {
   }>>([]);
   useEffect(() => {
     try {
-      const raw = localStorage.getItem("dw_conversation_insights");
+      const raw = user ? null : localStorage.getItem("dw_conversation_insights");
       if (raw) setDwConvInsights(JSON.parse(raw));
     } catch {
       // ignore
@@ -161,9 +160,9 @@ export default function JournalPage() {
   const dwLoading = false;
 
   useEffect(() => {
-    setEntries(getStoredEntries());
+    setEntries(getStoredEntries(journalKey));
     
-    const logs = getOnboardingLogs().filter(log => 
+    const logs = user ? [] : getOnboardingLogs().filter(log =>
       log.type === "grounding_practice" && 
       log.dimensionTags?.some(t => t === "mind" || t === "emotional") &&
       log.backgroundContext?.includes("momentum")
@@ -316,6 +315,8 @@ export default function JournalPage() {
   return (
     <div className="flex flex-col h-full bg-background">
       <PageHeader title="Journal" />
+      <p className="mx-auto px-5 py-2 text-sm text-muted-foreground">My entries stay on this device in {user ? "your signed-in profile" : "guest mode"}. They aren’t sent to chat.</p>
+      <TogetherButton kind="reflect"/>
 
       {/* DW opening line */}
       {(() => {

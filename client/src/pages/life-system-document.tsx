@@ -10,50 +10,64 @@
 //   - Generate / Regenerate (composes from current pillar state)
 //   - Print  (browser-native PDF export)
 //   - Download as text (.txt)
-import { useEffect, useRef, useState } from "react";
-import { Link } from "wouter";
-import { Loader2, FileText, RefreshCw, Printer, Download, ArrowLeft } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link, useSearch } from "wouter";
+import { Loader2, FileText, RefreshCw, Printer, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { useToast } from "@/hooks/use-toast";
-import { queryClient } from "@/lib/queryClient";
-import { useLifeSystemDocument, generateLifeSystemDocument, LEVEL_META } from "@/lib/life-system";
+import { PageHeader } from "@/components/page-header";
+import { useAuth } from "@/hooks/use-auth";
+import { useLifeSystemDocument, generateLifeSystemDocument, lifeSystemDocumentKey, LEVEL_META } from "@/lib/life-system";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import type { LifeSystemDocumentContent, PillarSection, ProjectSection } from "@shared/lifeSystemContent";
 
 export default function LifeSystemDocumentPage() {
-  usePageMeta("Life System Document", "Your personalized operating system, beautifully written back to you.");
-  const { data, isLoading } = useLifeSystemDocument();
-  const { toast } = useToast();
-  const printRef = useRef<HTMLDivElement>(null);
+  usePageMeta("Life System Document", "Read and export a snapshot of your Life Blueprint.");
+  const { user, hasKnownSession, sessionUnavailable, isFetching, refetch } = useAuth();
+  const from = new URLSearchParams(useSearch()).get("from");
+  const returnContext = from === "library" ? { href: "/my-life?view=library", label: "Library" }
+    : from === "identity" ? { href: "/my-life?view=areas&area=identity", label: "My Identity" }
+    : { href: "/life-blueprint", label: "Life Blueprint" };
+  const returnTo = "/life-system/document" + (from === "library" || from === "identity" ? `?from=${from}` : "");
+  const signInHref = "/login?" + new URLSearchParams({ returnTo });
 
+  return (
+    <div className="min-h-full" data-testid="page-life-system-document">
+      <div className="print:hidden">
+        <PageHeader title="Life System Document" backPath={returnContext.href} backLabel={`Back to ${returnContext.label}`} replaceBack />
+      </div>
+      {user ? <OwnerDocument key={user.id} ownerId={user.id} /> : (
+        <div className="mx-auto max-w-2xl px-4 py-6">
+          {sessionUnavailable ? (
+            <DocumentState title="Connect to check your account" description="DW couldn't verify your session. Reconnect and try again.">
+              <Button variant="outline" onClick={() => void refetch()} disabled={isFetching}>Try again</Button>
+            </DocumentState>
+          ) : hasKnownSession ? (
+            <DocumentState title="Your Blueprint in one place" description="Sign in to create, view and export your private Life System Document.">
+              <Button asChild><Link replace href={signInHref}>Sign in</Link></Button>
+            </DocumentState>
+          ) : (
+            <DocumentState title="Opening your document" description="Checking your account…" busy />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OwnerDocument({ ownerId }: { ownerId: string }) {
+  const queryClient = useQueryClient();
+  const { data, isLoading, isError, isFetching, refetch } = useLifeSystemDocument(ownerId);
   const document = data?.document;
-  const [autoTried, setAutoTried] = useState(false);
-  const [generating, setGenerating] = useState(false);
-  const [genFailed, setGenFailed] = useState(false);
-
-  // First load — auto-generate once if no document exists yet.
-  useEffect(() => {
-    if (!isLoading && !document && !autoTried) {
-      setAutoTried(true);
-      void onGenerate();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoading, document, autoTried]);
-
-  async function onGenerate() {
-    setGenerating(true);
-    setGenFailed(false);
-    try {
-      await generateLifeSystemDocument();
-      await queryClient.invalidateQueries({ queryKey: ["/api/life-system/document"] });
-    } catch (e) {
-      setGenFailed(true);
-      toast({ title: "Couldn't generate document", description: "Tap Try again below.", variant: "destructive" });
-    } finally {
-      setGenerating(false);
-    }
-  }
+  const queryKey = lifeSystemDocumentKey(ownerId);
+  const { mutate: generate, isPending: generating, isError: genFailed } = useMutation({
+    mutationFn: generateLifeSystemDocument,
+    networkMode: "always",
+    onMutate: () => queryClient.cancelQueries({ queryKey }),
+    onSuccess: (savedDocument) => {
+      queryClient.setQueryData(queryKey, { document: savedDocument });
+    },
+  });
 
   function onPrint() {
     window.print();
@@ -112,37 +126,24 @@ export default function LifeSystemDocumentPage() {
     URL.revokeObjectURL(url);
   }
 
-  if (isLoading || (!document && generating)) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3" data-testid="loading-document">
-        <Loader2 className="w-6 h-6 animate-spin text-primary" />
-        <p className="text-sm text-muted-foreground">Composing your Life System Document…</p>
-      </div>
-    );
-  }
-
   if (!document) {
-    // Generation failed (or hasn't been triggered): show an explicit retry state.
     return (
-      <div className="max-w-md mx-auto px-4 py-16 text-center space-y-4" data-testid="empty-document">
-        <FileText className="w-10 h-10 mx-auto text-muted-foreground" />
-        <h2 className="text-2xl font-semibold">No document yet</h2>
-        <p className="text-muted-foreground">
-          {genFailed
-            ? "Something hiccuped while composing your document. Try again."
-            : "Generate your Life System Document from your current pillars."}
-        </p>
-        <div className="flex gap-2 justify-center pt-2">
-          <Button asChild variant="outline" data-testid="link-back-to-life-system-empty">
-            <Link href="/life-blueprint">
-              <ArrowLeft className="w-4 h-4 mr-1" /> Life Blueprint
-            </Link>
-          </Button>
-          <Button onClick={onGenerate} disabled={generating} data-testid="button-generate-empty">
-            <RefreshCw className={`w-4 h-4 mr-1 ${generating ? "animate-spin" : ""}`} />
-            {generating ? "Generating…" : "Generate"}
-          </Button>
-        </div>
+      <div className="mx-auto max-w-2xl px-4 py-6">
+        {isLoading ? (
+          <DocumentState title="Opening your document" description="Checking for your saved document…" busy />
+        ) : isError ? (
+          <DocumentState title="Your document couldn’t load" description="Check your connection and try loading your saved document again.">
+            <Button variant="outline" onClick={() => void refetch()} disabled={isFetching}>Try again</Button>
+          </DocumentState>
+        ) : (
+          <DocumentState title="Create your Life System Document" description="Bring your identity, pillars, projects and weekly commitments together. DW uses starter text where you haven’t filled in a section yet.">
+            {genFailed && <p className="text-sm text-destructive" role="alert">DW couldn’t save your document. Check your connection and try again.</p>}
+            <Button onClick={() => generate()} disabled={generating} data-testid="button-generate-empty">
+              {generating ? <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" /> : null}
+              {generating ? "Generating…" : genFailed ? "Try generating again" : "Generate document"}
+            </Button>
+          </DocumentState>
+        )}
       </div>
     );
   }
@@ -150,36 +151,32 @@ export default function LifeSystemDocumentPage() {
   const c = document.content as LifeSystemDocumentContent;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8" data-testid="page-life-system-document">
+    <div className="mx-auto max-w-3xl px-4 py-6">
       {/* ── Toolbar (hidden when printing) ─────────────────────────────── */}
-      <div className="flex flex-wrap gap-2 items-center justify-between mb-6 print:hidden">
-        <Button asChild variant="ghost" size="sm" data-testid="link-back-to-life-system">
-          <Link href="/life-blueprint">
-            <ArrowLeft className="w-4 h-4 mr-1" /> Life Blueprint
-          </Link>
-        </Button>
+      <div className="mb-4 space-y-2 print:hidden">
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={onGenerate} data-testid="button-regenerate">
-            <RefreshCw className="w-4 h-4 mr-1" /> Regenerate
+          <Button variant="outline" className="min-h-11" size="sm" onClick={() => generate()} disabled={generating} data-testid="button-regenerate">
+            <RefreshCw className={`mr-1 size-4 ${generating ? "animate-spin" : ""}`} aria-hidden="true" />
+            {generating ? "Regenerating…" : "Regenerate"}
           </Button>
-          <Button variant="outline" size="sm" onClick={onPrint} data-testid="button-print">
-            <Printer className="w-4 h-4 mr-1" /> Print / PDF
+          <Button variant="outline" className="min-h-11" size="sm" onClick={onPrint} data-testid="button-print">
+            <Printer className="mr-1 size-4" aria-hidden="true" /> Print / PDF
           </Button>
-          <Button variant="outline" size="sm" onClick={onDownloadText} data-testid="button-download">
-            <Download className="w-4 h-4 mr-1" /> Download
+          <Button variant="outline" className="min-h-11" size="sm" onClick={onDownloadText} data-testid="button-download">
+            <Download className="mr-1 size-4" aria-hidden="true" /> Download
           </Button>
         </div>
+        {genFailed && <p className="text-sm text-destructive" role="alert">DW couldn’t update your document. Your last saved version is shown below.</p>}
       </div>
 
       {/* ── The document ───────────────────────────────────────────────── */}
       <Card
-        ref={printRef}
-        className="p-8 md:p-12 space-y-10 bg-card print:shadow-none print:border-0"
+        className="space-y-8 bg-card p-5 sm:p-8 md:p-12 print:border-0 print:shadow-none"
         data-testid="document-body"
       >
         <header className="text-center space-y-2 border-b border-border pb-6">
           <FileText className="w-8 h-8 mx-auto text-primary" aria-hidden />
-          <h1 className="text-3xl md:text-4xl font-bold tracking-tight">{c.title}</h1>
+          <h2 className="break-words text-3xl font-bold tracking-tight md:text-4xl">{c.title}</h2>
           <p className="text-muted-foreground italic">{c.subtitle}</p>
         </header>
 
@@ -264,6 +261,22 @@ export default function LifeSystemDocumentPage() {
         </footer>
       </Card>
     </div>
+  );
+}
+
+function DocumentState({ title, description, busy, children }: {
+  title: string;
+  description: string;
+  busy?: boolean;
+  children?: React.ReactNode;
+}) {
+  return (
+    <Card className="space-y-3 p-5" aria-busy={busy || undefined}>
+      {busy ? <Loader2 className="size-5 animate-spin text-primary" aria-hidden="true" /> : <FileText className="size-5 text-primary" aria-hidden="true" />}
+      <h2 className="text-lg font-semibold">{title}</h2>
+      <p className="text-sm text-muted-foreground" role={busy ? "status" : undefined}>{description}</p>
+      {children}
+    </Card>
   );
 }
 

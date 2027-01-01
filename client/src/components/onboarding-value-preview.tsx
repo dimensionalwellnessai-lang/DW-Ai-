@@ -1,21 +1,8 @@
-/**
- * Onboarding Value Preview
- *
- * A short value proposition layer shown before the main onboarding begins.
- * Presents 3 capability cards that show what DW does — not what to do —
- * so users understand the system before committing to onboarding.
- *
- * Design principles:
- *  - Premium, calm, cosmos-aligned aesthetic
- *  - One idea per card: Read → Plan → Guide
- *  - DW Orb is center-stage — no mascots
- *  - Always skippable — consent-based from the start
- */
-
+import { Brand } from "@/features/lake/Brand";
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
-import { DWOrb } from "@/components/dw-orb";
+
 import { ArrowRight, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { COPY } from "@/copy/en";
@@ -31,24 +18,9 @@ interface ValueCard {
 }
 
 const VALUE_CARDS: ValueCard[] = [
-  {
-    step: 1,
-    heading: "DW reads your dimensions.",
-    body: "Your life runs across key dimensions — Body, Mind, Time, Purpose, Relationships, and more. DW reads where each one stands right now.",
-    example: "\"Your Mind dimension has been flickering for 3 days. Here's what that pattern means.\"",
-  },
-  {
-    step: 2,
-    heading: "DW builds your plan.",
-    body: "Based on what it learns from you, DW converts your goals into structured weekly plans — not generic templates.",
-    example: "\"Based on your energy and your goals, here's your optimal focus for this week.\"",
-  },
-  {
-    step: 3,
-    heading: "DW guides you forward.",
-    body: "When life shifts, DW adjusts. It brings the right insight at the right moment — not every notification, just the ones that matter.",
-    example: "\"You haven't checked your Purpose switch in 7 days. Want to revisit your direction?\"",
-  },
+  { step: 1, heading: "Hey, I’m DW.", body: "I’m here to help you understand yourself, take care of your life and become whoever you want to be.", example: "Where would you like to begin?" },
+  { step: 2, heading: "Start with your day.", body: "Tell me what matters, or open your calendar and move things yourself.", example: "“I’m working late. Can we fit in a shorter workout?”" },
+  { step: 3, heading: "See how things connect.", body: "Explore eight dimensions of wellness. You decide what to share and which suggestions to use.", example: "“Help me plan an easy dinner that fits my budget.”" },
 ];
 
 // ── Progress Dots ─────────────────────────────────────────────────────────────
@@ -99,12 +71,12 @@ export function OnboardingValuePreview({ onBegin, onSkip }: OnboardingValuePrevi
       data-testid="onboarding-value-preview"
     >
       {/* Skip */}
-      <div className="w-full flex justify-end">
+      <div className="dw-entry-sky w-full flex justify-end">
         <Button
           variant="ghost"
           size="sm"
           onClick={onSkip}
-          className="text-muted-foreground text-xs"
+          className="text-sm"
           data-testid="value-preview-skip"
         >
           {COPY.onboardingValuePreview.skipLabel}
@@ -120,7 +92,7 @@ export function OnboardingValuePreview({ onBegin, onSkip }: OnboardingValuePrevi
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.4, ease: "easeOut" }}
         >
-          <DWOrb size={72} state="suggestion" />
+          <Brand />
         </motion.div>
 
         {/* Card content */}

@@ -92,11 +92,12 @@ export default function SupportReportPage() {
   const [steps, setSteps] = useState("");
   const [includeTech, setIncludeTech] = useState(true);
   const [includeContext, setIncludeContext] = useState(false);
-  const [includeConversation, setIncludeConversation] = useState(false);
+  const [confirmedSnippet, setConfirmedSnippet] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
-  const { user } = useAuth();
-  const { activeConversation } = useConversations({ userId: user?.id });
+  const { user, hasKnownSession } = useAuth();
+  const ownerId = hasKnownSession ? user?.id ?? null : undefined;
+  const { activeConversation } = useConversations({ userId: ownerId });
 
   const conversationSnippet = (() => {
     if (!activeConversation) return null;
@@ -113,6 +114,8 @@ export default function SupportReportPage() {
   })();
 
   const hasConversationSnippet = !!conversationSnippet;
+  const snippetKey = conversationSnippet ? JSON.stringify([ownerId, conversationSnippet]) : null;
+  const includeConversation = snippetKey !== null && snippetKey === confirmedSnippet;
 
   const mutation = useMutation({
     mutationFn: submitSupportReport,
@@ -154,7 +157,7 @@ export default function SupportReportPage() {
       recentContext: includeContext
         ? { route: window.location.pathname }
         : undefined,
-      includeConversationSnippet: includeConversation && hasConversationSnippet,
+      includeConversationSnippet: includeConversation,
       conversationSnippet:
         includeConversation && conversationSnippet ? conversationSnippet : undefined,
       includeConstraintsSnapshot: false,
@@ -301,7 +304,7 @@ export default function SupportReportPage() {
                   data-testid="switch-conversation-snippet"
                   checked={includeConversation && hasConversationSnippet}
                   disabled={!hasConversationSnippet}
-                  onCheckedChange={setIncludeConversation}
+                onCheckedChange={(checked) => setConfirmedSnippet(checked ? snippetKey : null)}
                 />
               </div>
 

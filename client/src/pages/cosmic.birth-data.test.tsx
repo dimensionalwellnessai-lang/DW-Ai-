@@ -176,7 +176,7 @@ describe("useBirthData auth-transition isolation", () => {
     expect(loadBirthDataFor(null)).toBeNull();
     expect(loadBirthDataFor("user-b")).toBeNull();
     await waitFor(() =>
-      expect(hoisted.apiRequest).toHaveBeenCalledWith("POST", "/api/astrology/chart", userAData),
+      expect(hoisted.apiRequest).toHaveBeenCalledWith("POST", "/api/astrology/chart", {...userAData,expectedOwner:"user-a"}),
     );
   });
 });

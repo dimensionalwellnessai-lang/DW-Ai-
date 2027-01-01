@@ -15,7 +15,7 @@
 
 import { useState, useCallback, useMemo } from "react";
 import { usePageMeta } from "@/hooks/use-page-meta";
-import { useLocation } from "wouter";
+import { useLocation,Link } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageCircle, CheckCheck, BellOff, ChevronDown, ChevronUp, Clock, X } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -422,7 +422,8 @@ export default function ActionCenterPage() {
     return (
       <div className="flex flex-col h-full bg-background">
         <PageHeader title="My Plan" />
-        <PlanHubNav />
+        <Link href="/my-plan?view=assignments" className="text-sm underline text-primary">Review DW assignments and approvals in My Plan</Link>
+      <PlanHubNav />
         <div className="flex-1 flex items-center justify-center p-8 text-center">
           <p className="text-sm text-muted-foreground">
             {COPY.actionCenter.featureOff}
@@ -436,6 +437,7 @@ export default function ActionCenterPage() {
     <div className="flex flex-col h-full bg-background">
       <PageHeader title="My Plan" />
       <PlanHubNav />
+      <Link href="/my-plan?view=assignments" className="text-sm underline text-primary px-4 py-2">Review DW assignments and approvals in My Plan</Link>
 
       <div className="flex-1 overflow-auto">
         <div className="max-w-lg mx-auto px-4 py-4 space-y-6 pb-24">

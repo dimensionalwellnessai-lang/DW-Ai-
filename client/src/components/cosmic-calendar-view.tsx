@@ -146,7 +146,7 @@ export function CosmicCalendarView() {
             <span className="text-3xl" aria-hidden="true">{day.emoji}</span>
             <div>
               <p className="font-semibold text-sm">{day.phase}</p>
-              <p className="text-xs text-muted-foreground">{Math.round(day.illumination * 100)}% illuminated</p>
+              <p className="text-xs text-muted-foreground">Estimated {Math.round(day.illumination * 100)}% illuminated</p>
             </div>
           </div>
         )}

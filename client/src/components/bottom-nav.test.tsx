@@ -6,7 +6,8 @@ let mockLocation = "/command-center";
 let mockHabits: any[] = [];
 let mockOnboardingProfile: { profile?: { suggestedStructure?: Array<{ id?: string; status?: string }> } | null } | undefined;
 
-vi.mock("wouter", () => ({
+vi.mock("wouter", async importOriginal => ({
+  ...await importOriginal<typeof import("wouter")>(),
   useLocation: () => [mockLocation, vi.fn()],
 }));
 
@@ -19,17 +20,17 @@ vi.mock("@tanstack/react-query", () => ({
 import { BottomNav } from "./bottom-nav";
 
 describe("BottomNav", () => {
-  it("shows a habits attention dot on Shortcuts only when tab is inactive", () => {
+  it("shows a habits attention dot on My Life only when tab is inactive", () => {
     mockLocation = "/feed";
     mockHabits = [{ id: 1, isActive: true, completedToday: false }];
     mockOnboardingProfile = undefined;
 
     render(<BottomNav />);
 
-    expect(screen.getByLabelText("Shortcuts, Habits need attention")).toBeTruthy();
+    expect(screen.getByLabelText("My Life, Habits need attention")).toBeTruthy();
   });
 
-  it("shows a setup attention dot on Shortcuts when pending suggestions exist and tab is inactive", () => {
+  it("shows a setup attention dot on My Life when pending suggestions exist and tab is inactive", () => {
     mockLocation = "/talk";
     mockHabits = [];
     mockOnboardingProfile = {
@@ -40,10 +41,10 @@ describe("BottomNav", () => {
 
     render(<BottomNav />);
 
-    expect(screen.getByLabelText("Shortcuts, Setup suggestions are waiting")).toBeTruthy();
+    expect(screen.getByLabelText("My Life, Setup suggestions are waiting")).toBeTruthy();
   });
 
-  it("does not show the setup attention dot when Shortcuts is active", () => {
+  it("does not show the setup attention dot when My Life is active", () => {
     mockLocation = "/zones";
     mockHabits = [];
     mockOnboardingProfile = {
@@ -54,10 +55,10 @@ describe("BottomNav", () => {
 
     render(<BottomNav />);
 
-    expect(screen.queryByLabelText("Shortcuts, Setup suggestions are waiting")).toBeNull();
+    expect(screen.queryByLabelText("My Life, Setup suggestions are waiting")).toBeNull();
   });
 
-  it("renders the 5-tab navigation with Dashboard, Talk to DW, Explore, Calendar, and Shortcuts", () => {
+  it("renders the 5-tab navigation with Home, DW, Explore, Calendar, and My Life", () => {
     mockLocation = "/talk";
     mockHabits = [];
     mockOnboardingProfile = undefined;
@@ -69,14 +70,16 @@ describe("BottomNav", () => {
     expect(screen.getByTestId("nav-explore")).toBeTruthy();
     expect(screen.getByTestId("nav-calendar")).toBeTruthy();
     expect(screen.getByTestId("nav-shortcuts")).toBeTruthy();
-    expect(screen.getByText("Dashboard")).toBeTruthy();
-    expect(screen.getByText("Talk to DW")).toBeTruthy();
+    expect(screen.getByText("Home")).toBeTruthy();
+    expect(screen.getByText("DW")).toBeTruthy();
     expect(screen.getByText("Explore")).toBeTruthy();
     expect(screen.getByText("Calendar")).toBeTruthy();
-    expect(screen.getByText("Shortcuts")).toBeTruthy();
+    expect(screen.getByText("My Life")).toBeTruthy();
+    expect(screen.getAllByRole("link").map(link => link.textContent)).toEqual(["Calendar", "My Life", "Home", "DW", "Explore"]);
+    expect(screen.getByRole("link", { name: "Talk to D W" }).getAttribute("href")).toBe("/talk");
   });
 
-  it("does not mark Dashboard active on the root redirect route", () => {
+  it("does not mark Home active on the root redirect route", () => {
     mockLocation = "/";
     mockHabits = [];
     mockOnboardingProfile = undefined;

@@ -1,4 +1,5 @@
-import { Link, useLocation } from "wouter";
+import { useLocation } from "wouter";
+import { JourneyLink as Link } from "@/lib/journey-navigation";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { SwipeableDrawer } from "@/components/swipeable-drawer";
@@ -15,6 +16,9 @@ import {
   Import,
   Map,
   MessageCircle,
+  Compass,
+  Settings,
+  Moon,
 } from "lucide-react";
 import {
   BOTTOM_NAV_ITEMS,
@@ -41,13 +45,12 @@ const PRIMARY_MENU_ITEMS: MenuItem[] = [
   { id: "talk", name: "Talk to DW", path: "/talk", icon: MessageCircle },
   { id: "my-life", name: "My Life", path: "/my-life", icon: Map },
   { id: "calendar", name: "Calendar", path: "/calendar", icon: Calendar },
+  { id: "explore", name: "Explore", path: "/feed", icon: Compass },
   { id: "smart-import", name: "Smart Import", path: "/life-system-import", icon: Import },
 ];
 
 const MENU_SECTIONS: MenuSection[] = [
-  {
-    items: PRIMARY_MENU_ITEMS,
-  },
+  { title: "Main screens", collapsible: true, items: PRIMARY_MENU_ITEMS },
   ...NAV_SECTIONS.map((section): MenuSection => ({
     title: section.title,
     collapsible: true,
@@ -56,8 +59,9 @@ const MENU_SECTIONS: MenuSection[] = [
     items: section.items,
   })),
   {
-    title: "SETTINGS",
-    items: SETTINGS_ITEMS,
+    title: "Help, tools and privacy",
+    collapsible: true,
+    items: SETTINGS_ITEMS.filter(item => item.id !== "settings"),
   },
 ];
 
@@ -73,7 +77,7 @@ export function SharedMenu({ open, onClose, elevated }: SharedMenuProps) {
   const { user, logout } = useAuth();
   const [, navigate] = useLocation();
 
-  const recentPages = React.useMemo(() => getRecentPages().slice(0, 3), [open]);
+  const recentPages = React.useMemo(() => getRecentPages(user?.id).slice(0, 3), [open, user?.id]);
 
   const toggleSection = (title: string) => {
     setExpandedSections(prev => {
@@ -95,22 +99,18 @@ export function SharedMenu({ open, onClose, elevated }: SharedMenuProps) {
   const renderMenuItem = (item: MenuItem, iconClassName = "text-muted-foreground") => {
     const Icon = item.icon;
     return (
-      <Link key={item.id} href={item.path}>
-        <button
-          className="w-full flex items-center gap-3 p-2.5 rounded-lg hover-elevate text-left transition-colors"
-          onClick={() => {
-            addRecentPage({
-              id: item.id,
-              name: item.name,
-              path: item.path,
-            });
-            onClose();
-          }}
-          data-testid={`menu-item-${item.id}`}
-        >
-          <Icon className={`h-4 w-4 shrink-0 ${iconClassName}`} />
-          <span className="text-sm text-foreground">{item.name}</span>
-        </button>
+      <Link
+        key={item.id}
+        href={item.path}
+        className="flex min-h-11 w-full items-center gap-3 rounded-lg p-2.5 text-left transition-colors hover-elevate"
+        onClick={() => {
+          addRecentPage({ id: item.id, name: item.name, path: item.path }, user?.id);
+          onClose();
+        }}
+        data-testid={`menu-item-${item.id}`}
+      >
+        <Icon className={`h-4 w-4 shrink-0 ${iconClassName}`} aria-hidden="true" />
+        <span className="text-sm text-foreground">{item.name}</span>
       </Link>
     );
   };
@@ -137,28 +137,35 @@ export function SharedMenu({ open, onClose, elevated }: SharedMenuProps) {
         </div>
       )}
       
-      <nav className="space-y-1 flex-1 overflow-y-auto min-h-0">
+      <nav aria-label="Features and settings" className="space-y-1 flex-1 overflow-y-auto min-h-0">
+        <Link href="/talk?chats=1" onClick={onClose} className="flex gap-3 items-center p-3"><MessageCircle size={18}/>Chats</Link>
+        <Link href="/dimensions" onClick={onClose} className="flex gap-3 items-center p-3"><Compass size={18}/>Explore all 8 dimensions</Link>
+        <Link href="/home/tools" onClick={onClose} className="flex gap-3 items-center p-3"><Map size={18}/>Tools & check-ins</Link>
         {recentPages.length > 0 && (
           <div className="mb-4">
-            <div className="px-2 py-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+            <div className="px-2 py-2 text-xs font-medium text-muted-foreground flex items-center gap-2">
               <Clock className="h-3 w-3" />
-              Recently Visited
+              Recently visited
             </div>
             <div className="space-y-1">
-              {recentPages.map((page) => (
-                <Link key={page.path} href={page.path}>
-                  <button
-                    className="w-full flex items-center gap-3 p-2.5 rounded-lg hover-elevate text-left transition-colors"
-                    onClick={onClose}
-                  >
-                    <span className="text-sm text-foreground">{page.name}</span>
-                  </button>
+              {recentPages.filter((page,i,all)=>i===all.findIndex(p=>p.path===page.path)).map((page) => (
+                <Link
+                  key={page.path}
+                  href={page.path}
+                  className="flex min-h-11 w-full items-center gap-3 rounded-lg p-2.5 text-left transition-colors hover-elevate"
+                  onClick={onClose}
+                >
+                  <span className="text-sm text-foreground">{page.name}</span>
                 </Link>
               ))}
             </div>
           </div>
         )}
 
+        <div className="mb-2 border-b border-border/60 pb-2">
+          {renderMenuItem({ id:"settings", name:"Settings", path:"/settings", icon:Settings })}
+          {renderMenuItem({ id:"quiet-mode", name:"Support and quiet mode", path:"/my-plan?view=support", icon:Moon })}
+        </div>
         {MENU_SECTIONS.map((section, sectionIndex) => (
           <div key={sectionIndex}>
             {section.title && section.collapsible ? (
@@ -166,7 +173,7 @@ export function SharedMenu({ open, onClose, elevated }: SharedMenuProps) {
                 open={expandedSections.has(section.title)}
                 onOpenChange={() => section.title && toggleSection(section.title)}
               >
-                <CollapsibleTrigger className="w-full px-2 py-2 text-xs font-semibold uppercase tracking-wider mt-4 flex items-center justify-between hover:text-foreground transition-colors">
+                <CollapsibleTrigger className="flex min-h-11 w-full items-center justify-between px-2 text-sm font-medium hover:text-foreground transition-colors">
                   <span className={section.dimensionKey ? DIM_COLORS[section.dimensionKey] : "text-muted-foreground"}>
                     {section.title}
                   </span>
@@ -181,8 +188,8 @@ export function SharedMenu({ open, onClose, elevated }: SharedMenuProps) {
                       ),
                     )}
                     {section.dwContextLabel && (
-                      <button
-                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left transition-colors hover:bg-primary/5"
+                      <button type="button"
+                        className="flex min-h-11 w-full items-center gap-2 px-2.5 py-2 rounded-lg text-left transition-colors hover:bg-primary/5"
                         onClick={() => handleDWContextClick(section.dwContextLabel!)}
                         data-testid={`menu-dw-${section.dimensionKey}`}
                       >
@@ -227,14 +234,12 @@ export function SharedMenu({ open, onClose, elevated }: SharedMenuProps) {
             }}
             data-testid="button-signout"
           >
-            Logout
+            Sign out
           </Button>
         ) : (
-          <Link href="/login">
-            <Button className="w-full" size="sm" data-testid="button-signup">
-              Sign in / Sign up
-            </Button>
-          </Link>
+          <Button asChild className="w-full" size="sm">
+            <Link href="/login" data-testid="button-signup" onClick={onClose}>Sign in or create an account</Link>
+          </Button>
         )}
       </div>
       <div className="pt-4 text-center">

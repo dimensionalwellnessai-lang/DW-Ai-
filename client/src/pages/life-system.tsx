@@ -16,6 +16,7 @@
 // - Creation                 → list of user-defined Projects + "Add Project".
 //
 // Empty state: "Adopt the Starter Template" CTA inside the snapshot card.
+import { TransformationEntry } from "@/components/transformation-entry";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -24,7 +25,7 @@ import {
   LEVEL_META,
   type LifeSystemPillarId,
 } from "@shared/lifeSystemTaxonomy";
-import type { PillarConversationMessage } from "@shared/lifeSystemContent";
+import { pillarContentSchema, type PillarConversationMessage } from "@shared/lifeSystemContent";
 import {
   useLifeSystem,
   adoptStarterTemplate,
@@ -71,6 +72,11 @@ function relativeTime(iso: string): string {
   const mo = Math.floor(d / 30);
   if (mo < 12) return `${mo}mo ago`;
   return `${Math.floor(d / 365)}y ago`;
+}
+
+function getPillarConversation(content: unknown) {
+  const parsed = pillarContentSchema.safeParse(content);
+  return parsed.success ? parsed.data.conversation : undefined;
 }
 
 function ConversationHint({ messages, testId }: { messages?: PillarConversationMessage[]; testId: string }) {
@@ -318,6 +324,8 @@ export default function LifeSystemPage() {
         </p>
       </header>
 
+      <TransformationEntry source="blueprint" />
+
       {/* ── Snapshot card ───────────────────────────────────────────────
           Side-by-side on tablet+ (orbit ⇆ stats + actions); stacks on
           mobile. Replaces the old centered hero with a single dense
@@ -452,7 +460,7 @@ export default function LifeSystemPage() {
                   <div className="font-medium">{def.label}</div>
                   <div className="text-sm text-muted-foreground">{def.summary}</div>
                   <ConversationHint
-                    messages={row?.content?.conversation}
+                    messages={getPillarConversation(row?.content)}
                     testId={`text-conversation-hint-${def.id}`}
                   />
                   <LastCheckinLine
@@ -490,7 +498,7 @@ export default function LifeSystemPage() {
                 <div className="font-medium">{def.label}</div>
                 <div className="text-sm text-muted-foreground">{def.summary}</div>
                 <ConversationHint
-                  messages={row?.content?.conversation}
+                  messages={getPillarConversation(row?.content)}
                   testId={`text-conversation-hint-${def.id}`}
                 />
                 <LastCheckinLine

@@ -1,17 +1,12 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useBillingAvailability } from "@/hooks/use-billing-availability";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Check, Loader2, ShieldCheck, Info } from "lucide-react";
+import { ArrowLeft, Check, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest, parseApiError } from "@/lib/queryClient";
+import { apiRequest } from "@/lib/queryClient";
 import type { BillingPlan } from "@/lib/billing";
 import { usePageMeta } from "@/hooks/use-page-meta";
-
-interface BillingStatus {
-  tier: "free" | "plus";
-  billingConfigured: boolean;
-}
 
 /**
  * Map a checkout page plan key to the recurring plan the billing backend
@@ -59,8 +54,8 @@ const PLAN_DETAILS: Record<
     features: [
       "Advanced personalized insights",
       "Adaptive scheduling tools",
-      "Unlimited daily usage",
-      "Full history + export",
+      "Review your usage limits",
+      "Conversation history and supported exports",
       "Ad-free experience",
       "Early access to new features",
     ],
@@ -75,8 +70,8 @@ const PLAN_DETAILS: Record<
     features: [
       "Advanced personalized insights",
       "Adaptive scheduling tools",
-      "Unlimited daily usage",
-      "Full history + export",
+      "Review your usage limits",
+      "Conversation history and supported exports",
       "Ad-free experience",
       "Early access to new features",
     ],
@@ -91,8 +86,8 @@ const PLAN_DETAILS: Record<
     features: [
       "Advanced personalized insights",
       "Adaptive scheduling tools",
-      "Unlimited daily usage",
-      "Full history + export",
+      "Review your usage limits",
+      "Conversation history and supported exports",
       "Ad-free experience",
       "Early access to new features",
     ],
@@ -113,43 +108,32 @@ const PLAN_DETAILS: Record<
 /** Allowed back-navigation destinations from the checkout page. */
 const ALLOWED_BACK_PATHS = new Set(["/paywall", "/subscription"]);
 
-/**
- * Checkout confirmation page.
- *
- * Reached from /paywall and /subscription when the user taps a paid-plan
- * button. Displays a summary of the selected plan and, on confirmation, calls
- * the billing stub before redirecting to the home screen.
- *
- * Query params:
- *   plan  — one of the keys in PLAN_DETAILS (e.g. "plus-yearly", "premium")
- *   ctx   — optional upgrade context forwarded to the billing stub
- *           ("message_limit" | "session_limit" | "paywall")
- *   from  — optional back-destination ("/paywall" | "/subscription")
- */
+// Only an explicit supported plan can continue to hosted checkout.
 export default function CheckoutPage() {
   usePageMeta("Checkout", "Complete your DW.ai premium subscription to unlock all features.");
   const [, setLocation] = useLocation();
   const [processing, setProcessing] = useState(false);
   const { toast } = useToast();
 
-  const { data: status } = useQuery<BillingStatus>({
-    queryKey: ["/api/billing/status"],
-    staleTime: 30 * 1000,
-  });
-  const billingConfigured = status?.billingConfigured !== false;
+  const { status, notice, retry, billingConfigured } = useBillingAvailability();
 
   const searchParams = new URLSearchParams(
     typeof window !== "undefined" ? window.location.search : "",
   );
-  // Resolve the requested plan to a known key FIRST so the displayed plan and
-  // the plan we actually charge always come from the same source of truth.
-  // An unknown/invalid key falls back to "plus-yearly" for both.
-  const requestedKey = searchParams.get("plan") ?? "plus-yearly";
-  const planKey = PLAN_DETAILS[requestedKey] ? requestedKey : "plus-yearly";
+  const planKey = searchParams.get("plan") ?? "";
+  const known = searchParams.getAll("plan").length === 1 &&
+    Object.prototype.hasOwnProperty.call(PLAN_DETAILS, planKey);
   // Sanitize `from` to a known in-app path only.
   const rawFrom = searchParams.get("from") ?? "";
   const from = ALLOWED_BACK_PATHS.has(rawFrom) ? rawFrom : "/paywall";
 
+  if (!known) return (
+    <main className="mx-auto max-w-sm space-y-5 p-6 pt-16">
+      <h1 className="text-2xl font-serif">Choose a plan first</h1>
+      <p>We couldn’t identify a single plan in this link. Nothing has been ordered.</p>
+      <Button data-testid="button-checkout-back" onClick={()=>setLocation(from)}>Back to plans</Button>
+    </main>
+  );
   const plan = PLAN_DETAILS[planKey];
   const isLifetime = plan.billingPlan === "lifetime";
 
@@ -157,7 +141,7 @@ export default function CheckoutPage() {
 
   const handleConfirm = async () => {
     // Honest guards: never fake a charge or grant entitlement locally.
-    if (!billingConfigured) {
+    if (processing || !navigator.onLine || status?.tier !== "free" || !billingConfigured) {
       toast({
         title: "Payments aren't available yet",
         description: "Subscriptions aren't switched on for this app yet. Hang tight — you won't be charged.",
@@ -187,7 +171,7 @@ export default function CheckoutPage() {
     } catch (err) {
       toast({
         title: "Checkout failed",
-        description: parseApiError(err),
+        description: "Check your account and connection before trying again. (DW-PLAN-OPEN)",
         variant: "destructive",
       });
       setProcessing(false);
@@ -200,7 +184,7 @@ export default function CheckoutPage() {
 
   return (
     <div
-      className="min-h-screen bg-background flex flex-col items-center justify-center px-6 py-12"
+      className="h-full overflow-y-auto bg-background flex flex-col items-center px-6 py-12"
       style={{ paddingTop: "max(env(safe-area-inset-top, 0px), 24px)" }}
       data-testid="checkout-page"
     >
@@ -219,22 +203,17 @@ export default function CheckoutPage() {
 
         {/* ── Checkout form ───────────────────────────────────────────── */}
         <>
-            {/* Honest billing notice when Stripe isn't configured yet */}
-            {!billingConfigured && (
-              <div className="flex items-start gap-2 rounded-lg border border-blue-500/20 bg-blue-500/5 px-3 py-2.5">
-                <Info className="h-4 w-4 text-blue-500 shrink-0 mt-0.5" aria-hidden="true" />
-                <p className="text-xs text-blue-600 dark:text-blue-400 leading-snug">
-                  Payments aren't switched on yet, so no charge will be made. We'll let you know the moment subscriptions go live.
-                </p>
-              </div>
-            )}
-
+            <div role="status" className="text-sm text-center space-y-2">
+              {isLifetime ? "Lifetime access is unavailable. No payment can be made."
+                : status?.tier === "plus" ? "This account already has Pro." : notice}
+              {retry && !isLifetime && <Button variant="outline" onClick={retry}>Retry</Button>}
+            </div>
             {/* Header */}
             <div className="text-center space-y-1">
               <p className="text-xs uppercase tracking-widest text-muted-foreground font-medium">
                 Order summary
               </p>
-              <h1 className="text-2xl font-display font-semibold text-foreground">
+              <h1 className="text-2xl font-serif font-semibold text-foreground">
                 {plan.label}
               </h1>
             </div>
@@ -254,43 +233,25 @@ export default function CheckoutPage() {
                 <p className="text-xs text-muted-foreground">{plan.trialNote}</p>
               )}
 
-              <ul className="space-y-2 pt-1">
+              {!isLifetime && <ul className="space-y-2 pt-1">
                 {plan.features.map((f) => (
                   <li key={f} className="flex items-center gap-2 text-sm">
                     <Check className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
                     <span className="text-foreground">{f}</span>
                   </li>
                 ))}
-              </ul>
+              </ul>}
             </div>
 
-            {/* Trust badge */}
-            <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
-              <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>
-                {isLifetime
-                  ? "Secure checkout\u00a0\u2022\u00a0One-time payment"
-                  : "Secure checkout\u00a0\u2022\u00a0Cancel anytime"}
-              </span>
-            </div>
-
-            {/* CTA */}
             <Button
               size="lg"
               className="w-full"
               onClick={handleConfirm}
-              disabled={processing}
+              disabled={processing || !billingConfigured || !backendPlan || status?.tier !== "free"}
               data-testid="button-confirm-payment"
             >
-              {processing ? (
-                <ProcessingLabel />
-              ) : plan.billingPlan === "lifetime" ? (
-                `Pay ${plan.price}`
-              ) : (
-                plan.hasTrial
-                  ? "Start free trial"
-                  : "Subscribe now"
-              )}
+              {processing ? <ProcessingLabel /> : !backendPlan || !billingConfigured || status?.tier !== "free"
+                ? "Checkout unavailable" : "Review with Stripe"}
             </Button>
         </>
       </div>

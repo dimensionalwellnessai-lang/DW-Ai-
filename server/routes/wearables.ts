@@ -9,7 +9,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import multer from "multer";
 import { z } from "zod";
-import { sql, eq, and, desc, gte, lte, inArray } from "drizzle-orm";
+import { sql, eq, and, desc, gte, lte, inArray, isNull, or } from "drizzle-orm";
 import { randomBytes } from "crypto";
 import sax from "sax";
 import yauzl from "yauzl";
@@ -24,6 +24,7 @@ import {
   wearableSourceEnum,
   insertWearableDataSchema,
   insertWearableDeviceSchema,
+  type WearableDevice,
   type WearableSource,
 } from "@shared/schema";
 import {
@@ -42,6 +43,17 @@ const requireAuth = (req: Request, res: Response, next: NextFunction) => {
   if (!req.session.userId) return res.status(401).json({ error: "Unauthorized" });
   next();
 };
+
+const manualDevice = insertWearableDeviceSchema.pick({ deviceType: true, deviceName: true, manufacturer: true });
+const manualReading = insertWearableDataSchema.pick({
+  deviceId: true, heartRate: true, stressLevel: true, sleepQuality: true, activityLevel: true,
+  hrvScore: true, detectedMood: true, biometricData: true,
+}).refine(d => [d.heartRate,d.stressLevel,d.sleepQuality,d.activityLevel,d.hrvScore].some(value => value != null) ||
+  (d.biometricData != null), "Provide at least one reading.");
+
+function deviceMetadata({ accessTokenEnc: _access, refreshTokenEnc: _refresh, tokenExpiresAt: _expires, ...metadata }: WearableDevice) {
+  return metadata;
+}
 
 const SOURCE_META: Record<WearableSource, {
   label: string;
@@ -513,7 +525,12 @@ export function registerWearablesRoutes(app: Express): void {
       const days = Math.max(1, Math.min(365, Number(req.query.days) || 30));
       const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
-      const conds = [eq(wearableData.userId, userId), gte(wearableData.recordedAt, since)];
+      const legacy = req.query.legacy === "true";
+      const recordedTime = legacy
+        ? sql<Date>`coalesce(${wearableData.recordedAt}, ${wearableData.timestamp})`
+        : sql<Date>`${wearableData.recordedAt}`;
+      const conds = [eq(wearableData.userId, userId), gte(recordedTime, since)];
+      if (legacy) conds.push(or(isNull(wearableData.source), eq(wearableData.source, "manual"))!);
       if (source) conds.push(eq(wearableData.source, source));
       if (metric) conds.push(eq(wearableData.metricKind, metric));
 
@@ -521,7 +538,7 @@ export function registerWearablesRoutes(app: Express): void {
         .select()
         .from(wearableData)
         .where(and(...conds))
-        .orderBy(desc(wearableData.recordedAt))
+        .orderBy(desc(recordedTime))
         .limit(2000);
 
       // Also pull screen time usage for the same date window.
@@ -552,7 +569,7 @@ export function registerWearablesRoutes(app: Express): void {
              .slice(0, 5)
          : [];
 
-       res.json({
+       res.set("Cache-Control", "private, no-store").json({
          data: rows,
          screenTime,
          insights: yesterday
@@ -848,7 +865,7 @@ export function registerWearablesRoutes(app: Express): void {
     try {
       const userId = req.session.userId!;
       const devices = await storage.getWearableDevices(userId);
-      res.json(devices);
+      res.set("Cache-Control", "private, no-store").json(devices.map(deviceMetadata));
     } catch (error) {
       console.error("Wearable devices error:", error);
       res.status(500).json({ error: "Failed to get wearable devices" });
@@ -857,12 +874,9 @@ export function registerWearablesRoutes(app: Express): void {
 
   app.post("/api/wearables/devices", requireAuth, async (req, res) => {
     try {
-      const data = insertWearableDeviceSchema.parse({
-        ...req.body,
-        userId: req.session.userId!,
-      });
-      const device = await storage.createWearableDevice(data);
-      res.json(device);
+      const data = manualDevice.parse(req.body);
+      const device = await storage.createWearableDevice({ ...data, userId: req.session.userId! });
+      res.set("Cache-Control", "private, no-store").json(deviceMetadata(device));
     } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors });
@@ -875,35 +889,27 @@ export function registerWearablesRoutes(app: Express): void {
   app.post("/api/wearables/sync", requireAuth, async (req, res) => {
     try {
       const userId = req.session.userId!;
-      const data = insertWearableDataSchema.parse({
-        ...req.body,
-        userId,
-      });
-
-      // Save wearable data
-      const wearableDataRow = await storage.createWearableData(data);
-
-      // Detect mood from biometric data
+      const data = manualReading.parse(req.body);
       let detectedMood = data.detectedMood;
-      if (!detectedMood && data.heartRate && data.stressLevel) {
+      if (!detectedMood && data.heartRate && data.stressLevel != null) {
         detectedMood = detectMoodFromBiometrics(data.heartRate, data.stressLevel, data.hrvScore);
       }
-
-      // Update the wearable data with detected mood
-      if (detectedMood && !data.detectedMood) {
-        await storage.updateWearableData(wearableDataRow.id, { detectedMood });
-      }
-
-      // Update device last synced time
-      await storage.updateWearableDevice(data.deviceId, {
-        lastSyncedAt: new Date(),
+      // This legacy endpoint records submitted measurements only. A connected
+      // provider has a separate registrar and supplies its own provenance.
+      const now = new Date();
+      const wearableDataRow = await db.transaction(async tx => {
+        const [device] = await tx.update(wearableDevices).set({ lastSyncedAt: now })
+          .where(and(eq(wearableDevices.id, data.deviceId), eq(wearableDevices.userId, userId),
+            eq(wearableDevices.isActive, true), isNull(wearableDevices.source)))
+          .returning({ id: wearableDevices.id });
+        if (!device) return null;
+        const [reading] = await tx.insert(wearableData).values({
+          ...data, userId, detectedMood, source: "manual", recordedAt: now,
+        }).returning();
+        return reading;
       });
-
-      res.json({
-        success: true,
-        data: { ...wearableDataRow, detectedMood },
-        detectedMood,
-      });
+      if (!wearableDataRow) return res.status(404).json({ error: "Manual device not found" });
+      res.set("Cache-Control", "private, no-store").json({ success: true, data: wearableDataRow, detectedMood });
     } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors });
@@ -918,7 +924,7 @@ export function registerWearablesRoutes(app: Express): void {
       const userId = req.session.userId!;
       const latestData = await storage.getLatestWearableData(userId);
 
-      if (!latestData || !latestData.detectedMood) {
+      if (!latestData?.source || !latestData.detectedMood) {
         return res.json({ mood: null });
       }
 

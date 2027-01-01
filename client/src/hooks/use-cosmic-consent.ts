@@ -1,53 +1,75 @@
-import { useState, useCallback } from "react";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/use-auth";
+import { cosmicStorageKey } from "@/lib/cosmic-profile-storage";
+import { apiRequest } from "@/lib/queryClient";
+import { DEFAULT_COSMIC_CONSENT, resolveCosmicGuidanceConsent, type CosmicConsent } from "@shared/cosmic-guidance";
 
-export const COSMIC_CONSENT_KEY = "dw_cosmic_consent";
+export type { CosmicConsent } from "@shared/cosmic-guidance";
 
-export interface CosmicConsent {
-  useAstrologyInGuidance: boolean;
-  useNumerologyInGuidance: boolean;
-}
+const CONSENT_ENDPOINT = "/api/cosmic/consent";
+export const COSMIC_CONSENT_KEY = cosmicStorageKey("dw_cosmic_consent", null);
 
-const DEFAULT_CONSENT: CosmicConsent = {
-  useAstrologyInGuidance: false,
-  useNumerologyInGuidance: false,
-};
-
-export function loadConsent(): CosmicConsent {
-  try {
-    return JSON.parse(localStorage.getItem(COSMIC_CONSENT_KEY) ?? "null") ?? DEFAULT_CONSENT;
-  } catch {
-    return DEFAULT_CONSENT;
-  }
-}
-
-export function saveConsent(consent: CosmicConsent): void {
-  try {
-    localStorage.setItem(COSMIC_CONSENT_KEY, JSON.stringify(consent));
-  } catch {
-    // Storage may be unavailable
-  }
-}
-
-/**
- * Hook for reading and updating the user's cosmic-guidance consent preferences.
- * Consent is stored in localStorage under `dw_cosmic_consent` and drives both
- * the Settings UI and the AI chat system prompt.
- */
-export function useCosmicConsent() {
-  const [consent, setConsent] = useState<CosmicConsent>(loadConsent);
-
-  const update = useCallback((key: keyof CosmicConsent, value: boolean) => {
-    setConsent(prev => {
-      const next = { ...prev, [key]: value };
-      saveConsent(next);
-      return next;
-    });
-  }, []);
-
-  return { consent, update };
-}
-
-/** Read-only helper – returns the stored consent without subscribing to React state. */
+/** Guest preferences never inherit the previous shared browser record. */
 export function getCosmicConsent(): CosmicConsent {
-  return loadConsent();
+  try {
+    return resolveCosmicGuidanceConsent(undefined, JSON.parse(localStorage.getItem(COSMIC_CONSENT_KEY) ?? "null"));
+  } catch {
+    return DEFAULT_COSMIC_CONSENT;
+  }
+}
+
+export function useCosmicConsent() {
+  const { user, isLoading: authLoading } = useAuth();
+  const ownerId = user?.id;
+  const queryClient = useQueryClient();
+  const [guestConsent, setGuestConsent] = useState(getCosmicConsent);
+  const preferences = useQuery<CosmicConsent>({
+    queryKey: [CONSENT_ENDPOINT, ownerId],
+    enabled: !authLoading && !!ownerId,
+    staleTime: 60_000,
+    retry: false,
+    refetchOnWindowFocus: true,
+    queryFn: async ({ signal }) => {
+      const response = await fetch(CONSENT_ENDPOINT, { credentials: "include", signal });
+      if (!response.ok) throw new Error("Could not load Cosmic guidance preferences.");
+      return resolveCosmicGuidanceConsent(undefined, await response.json());
+    },
+  });
+  const save = useMutation({
+    mutationFn: async (change: { ownerId: string; key: keyof CosmicConsent; value: boolean }) => {
+      const response = await apiRequest("PATCH", CONSENT_ENDPOINT, { [change.key]: change.value });
+      return resolveCosmicGuidanceConsent(undefined, await response.json());
+    },
+    onMutate: async change => {
+      await queryClient.cancelQueries({ queryKey: [CONSENT_ENDPOINT, change.ownerId], exact: true });
+    },
+    onSuccess: (data, change) => {
+      queryClient.setQueryData([CONSENT_ENDPOINT, change.ownerId], data);
+      void queryClient.invalidateQueries({ queryKey: ["/api/wellness-preferences"] });
+    },
+  });
+
+  const update = async (key: keyof CosmicConsent, value: boolean) => {
+    if (authLoading) return;
+    if (ownerId) {
+      await save.mutateAsync({ ownerId, key, value });
+      return;
+    }
+    const next = { ...getCosmicConsent(), [key]: value };
+    localStorage.setItem(COSMIC_CONSENT_KEY, JSON.stringify(next));
+    setGuestConsent(next);
+  };
+
+  return {
+    consent: authLoading ? DEFAULT_COSMIC_CONSENT : ownerId
+      ? (preferences.isSuccess ? preferences.data : DEFAULT_COSMIC_CONSENT)
+      : guestConsent,
+    update,
+    unavailable: !!ownerId && preferences.isError,
+    waitingForConnection: !!ownerId && preferences.fetchStatus === "paused",
+    checking: authLoading || (!!ownerId && preferences.isFetching),
+    retry: () => preferences.refetch(),
+    disabled: authLoading || (!!ownerId && (!preferences.isSuccess || save.isPending)),
+  };
 }

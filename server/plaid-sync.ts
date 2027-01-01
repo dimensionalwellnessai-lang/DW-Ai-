@@ -116,7 +116,7 @@ async function syncPlaidItemInner(
   const userAccounts = await storage.getFinancialAccounts(item.userId);
   const accIdByPlaid: Record<string, string> = {};
   for (const a of userAccounts) {
-    if (a.plaidAccountId) accIdByPlaid[a.plaidAccountId] = a.id;
+    if (a.plaidAccountId && a.plaidItemId === item.itemId) accIdByPlaid[a.plaidAccountId] = a.id;
   }
 
   // Refresh balances on each sync.

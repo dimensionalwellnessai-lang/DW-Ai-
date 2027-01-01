@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
-  BIRTH_CHART_KEY,
+  BIRTH_CHART_KEY,removeBirthDataFor,
   loadBirthDataFor,
   saveBirthDataFor,
   type BirthData,
@@ -20,6 +20,12 @@ describe("owner-scoped birth data storage", () => {
     localStorage.clear();
   });
 
+  it("retains the guest and second account when one account removes its cache",()=>{
+    saveBirthDataFor(sample,null);saveBirthDataFor({...sample,birthTime:"10:30"},"user-a");saveBirthDataFor({...sample,birthTime:"11:30"},"user-b");
+    expect(loadBirthDataFor("user-a")?.birthTime).toBe("10:30");removeBirthDataFor("user-a");
+    expect(loadBirthDataFor("user-a")).toBeNull();
+    expect(loadBirthDataFor(null)).toEqual(sample);expect(loadBirthDataFor("user-b")?.birthTime).toBe("11:30");
+  });
   it("round-trips a guest record", () => {
     saveBirthDataFor(sample, null);
     expect(loadBirthDataFor(null)).toEqual(sample);

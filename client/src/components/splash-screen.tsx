@@ -1,13 +1,7 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import logoImage from "@assets/generated_images/minimalist_eye_wellness_logo.png";
 import { BRAND } from "@/config/brand";
-
-const INACTIVITY_TIMEOUT_MS = 5 * 60 * 1000;
-
-const ACTIVITY_EVENTS: (keyof DocumentEventMap)[] = [
-  "mousedown", "mousemove", "keydown", "scroll", "touchstart", "touchmove", "click",
-];
 
 interface SplashScreenProps {
   onComplete: () => void;
@@ -17,12 +11,12 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
   const [phase, setPhase] = useState<"closed" | "opening" | "open" | "fading">("closed");
 
   useEffect(() => {
-    const timer1 = setTimeout(() => setPhase("opening"), 300);
-    const timer2 = setTimeout(() => setPhase("open"), 1200);
-    const timer3 = setTimeout(() => setPhase("fading"), 3800);
+    const timer1 = setTimeout(() => setPhase("opening"), 100);
+    const timer2 = setTimeout(() => setPhase("open"), 300);
+    const timer3 = setTimeout(() => setPhase("fading"), 750);
     const timer4 = setTimeout(() => {
       onComplete();
-    }, 4500);
+    }, 1100);
 
     return () => {
       clearTimeout(timer1);
@@ -38,7 +32,7 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
         className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-background"
         initial={{ opacity: 1 }}
         animate={{ opacity: phase === "fading" ? 0 : 1 }}
-        transition={{ duration: 0.7 }}
+        transition={{ duration: 0.3 }}
         role="status"
         aria-label="Loading Dimensional Wellness AI"
         aria-live="polite"
@@ -53,7 +47,7 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
                 scaleY: phase === "closed" ? 0.5 : 0,
                 y: phase === "closed" ? 0 : -64
               }}
-              transition={{ duration: 0.8, ease: "easeOut" }}
+              transition={{ duration: 0.35, ease: "easeOut" }}
             />
             <motion.div
               className="absolute inset-0 bg-background z-10"
@@ -63,7 +57,7 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
                 scaleY: phase === "closed" ? 0.5 : 0,
                 y: phase === "closed" ? 0 : 64
               }}
-              transition={{ duration: 0.8, ease: "easeOut" }}
+              transition={{ duration: 0.35, ease: "easeOut" }}
             />
             <motion.img
               src={logoImage}
@@ -117,36 +111,16 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
   );
 }
 
+// The splash is a cold-start animation only. Inactivity while cooking,
+// reading, working out or transitioning must not unmount an active session.
 export function useSplashScreen() {
-  const [showSplash, setShowSplash] = useState(true);
-  const [wasInactivityTimeout, setWasInactivityTimeout] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
+  const [showSplash, setShowSplash] = useState(() => {
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return false;
+    try { return sessionStorage.getItem("dw:splash_seen") !== "1"; } catch { return true; }
+  });
   const handleSplashComplete = useCallback(() => {
+    try { sessionStorage.setItem("dw:splash_seen","1"); } catch { /* optional storage */ }
     setShowSplash(false);
   }, []);
-
-  const resetTimer = useCallback(() => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      setWasInactivityTimeout(true);
-      setShowSplash(true);
-    }, INACTIVITY_TIMEOUT_MS);
-  }, []);
-
-  useEffect(() => {
-    if (showSplash) return;
-
-    resetTimer();
-
-    const handler = () => resetTimer();
-    ACTIVITY_EVENTS.forEach((evt) => document.addEventListener(evt, handler, { passive: true }));
-
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      ACTIVITY_EVENTS.forEach((evt) => document.removeEventListener(evt, handler));
-    };
-  }, [showSplash, resetTimer]);
-
-  return { showSplash, wasInactivityTimeout, handleSplashComplete };
+  return { showSplash, handleSplashComplete };
 }

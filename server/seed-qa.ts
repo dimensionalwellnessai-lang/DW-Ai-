@@ -20,6 +20,8 @@
 
 import bcrypt from "bcrypt";
 import { storage } from "./storage";
+import { db } from "./db";
+import { users, habitLogs } from "@shared/schema";
 
 const QA_EMAIL = "qa@dimensionalwellness.app";
 const QA_PASSWORD = "QaWellness2026!";
@@ -44,14 +46,14 @@ async function seedQaAccount() {
     // ── 2. Create QA user ─────────────────────────────────────────────────────
     console.log("2️⃣  Creating QA user…");
     const hashedPassword = await bcrypt.hash(QA_PASSWORD, SALT_ROUNDS);
-    const user = await storage.createUser({
+    const [user] = await db.insert(users).values({
       email: QA_EMAIL,
       password: hashedPassword,
       username: "QA Tester",
       firstName: "QA",
       systemName: "QA Wellness System",
       onboardingCompleted: true,
-    });
+    }).returning();
     console.log(`   ✅ QA user created (ID: ${user.id})\n`);
 
     // ── 3. Create goals (PlanInMotionCard) ────────────────────────────────────
@@ -77,7 +79,7 @@ async function seedQaAccount() {
       },
     ];
     for (const goal of goalData) {
-      await storage.createGoal(goal);
+      await storage.createGoal({ userId: goal.userId, title: goal.title, description: goal.description, wellnessDimension: goal.dimension, progress: goal.progress, isActive: true });
     }
     console.log(`   ✅ Created ${goalData.length} goals\n`);
 
@@ -100,12 +102,14 @@ async function seedQaAccount() {
 
     // Seed habit logs to substantiate the streaks
     for (let i = 0; i < 7; i++) {
-      await storage.createHabitLog({
+      await db.insert(habitLogs).values({
+        completedAt: new Date(Date.now() - i * 86400000),
         habitId: habit7.id,
       });
     }
     for (let i = 0; i < 3; i++) {
-      await storage.createHabitLog({
+      await db.insert(habitLogs).values({
+        completedAt: new Date(Date.now() - i * 86400000),
         habitId: habit3.id,
       });
     }

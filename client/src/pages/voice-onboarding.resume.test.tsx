@@ -34,9 +34,14 @@ vi.mock("@/lib/queryClient", () => ({
 
 vi.mock("wouter", () => ({
   useLocation: () => ["/voice-onboarding", hoisted.setLocation],
+  useSearch: () => window.location.search,
 }));
 
-vi.mock("@/lib/onboarding", () => ({
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ user: { id: "test-owner" } }),
+}));
+vi.mock("@/lib/onboarding", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/onboarding")>()),
   markOnboardingComplete: hoisted.markOnboardingComplete,
 }));
 
@@ -73,8 +78,8 @@ import VoiceOnboardingPage from "./voice-onboarding";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-const LS_SKIPPED = "dw_voice_onboarding_skipped";
-const LS_COMPLETED = "dw_voice_onboarding_completed";
+const LS_SKIPPED = "dw_voice_onboarding_skipped:test-owner";
+const LS_COMPLETED = "dw_voice_onboarding_completed:test-owner";
 
 function jsonResponse(payload: unknown) {
   return { json: async () => payload };
@@ -138,12 +143,12 @@ describe("voice-onboarding resume=1 completion", () => {
 
     fireEvent.click(doneBtn);
 
-    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/", { replace: false }));
 
     // The point of the test: finishing clears the skip flag and sets completed.
     expect(localStorage.getItem(LS_SKIPPED)).toBeNull();
     expect(localStorage.getItem(LS_COMPLETED)).toBe("true");
-    expect(hoisted.markOnboardingComplete).toHaveBeenCalled();
+    expect(hoisted.markOnboardingComplete).toHaveBeenCalledWith("test-owner");
 
     // Resume mode must NOT ask the server for the refresh merge path.
     const completeCall = hoisted.apiRequest.mock.calls.find(
@@ -174,7 +179,7 @@ describe("voice-onboarding resume=1 completion", () => {
     await waitFor(() => expect(screen.getByTestId("voice-onboarding-thread")).toBeTruthy());
 
     fireEvent.click(screen.getByTestId("button-finish-onboarding"));
-    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/", { replace: false }));
 
     expect(localStorage.getItem(LS_SKIPPED)).toBeNull();
     expect(localStorage.getItem(LS_COMPLETED)).toBe("true");
@@ -184,5 +189,44 @@ describe("voice-onboarding resume=1 completion", () => {
     );
     expect((completeCall![2] as Record<string, unknown>).mode).toBe("refresh");
     expect((completeCall![2] as Record<string, unknown>).onboardingVersion).toBe("v1");
+  });
+
+  it("keeps the conversation and skip state until a retry receives a save receipt", async () => {
+    localStorage.setItem(LS_SKIPPED, "true");
+    window.history.replaceState({}, "", "/voice-onboarding?resume=1");
+    const complete = vi.fn()
+      .mockRejectedValueOnce(new Error("No connection"))
+      .mockResolvedValueOnce(jsonResponse({ success: false }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, suggestions: [] }));
+    hoisted.apiRequest.mockImplementation(async (_method: string, url: string, input) => {
+      if (url === "/api/chat/smart") return jsonResponse({ response: "What would help this week?" });
+      if (url === "/api/onboarding/voice-complete") return complete(input);
+      throw new Error(`Unexpected apiRequest: ${url}`);
+    });
+
+    renderPage();
+    fireEvent.click(screen.getByTestId("button-use-text-instead"));
+    await screen.findByText("What would help this week?");
+    fireEvent.click(screen.getByTestId("button-finish-onboarding"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn't confirm your setup was saved");
+    expect(screen.getByText("What would help this week?")).toBeTruthy();
+    expect(localStorage.getItem(LS_SKIPPED)).toBe("true");
+    expect(localStorage.getItem(LS_COMPLETED)).toBeNull();
+    expect(hoisted.setLocation).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("button-finish-onboarding"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tap Done to try again");
+    expect(hoisted.setLocation).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("button-finish-onboarding"));
+    await waitFor(() => expect(hoisted.setLocation).toHaveBeenCalledWith("/", { replace: false }));
+    expect(localStorage.getItem(LS_SKIPPED)).toBeNull();
+    expect(localStorage.getItem(LS_COMPLETED)).toBe("true");
+    expect(complete).toHaveBeenCalledTimes(3);
+    expect(complete).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      expectedOwner: "test-owner",
+      messages: expect.arrayContaining([{ role: "assistant", content: "What would help this week?" }]),
+    }));
+    expect(complete.mock.calls[2][0]).toEqual(complete.mock.calls[0][0]);
   });
 });

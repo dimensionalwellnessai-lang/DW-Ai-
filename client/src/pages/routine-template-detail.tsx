@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { useJourneyNavigation } from "@/lib/journey-navigation";
 import { useState, useEffect, useRef } from "react";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { Button } from "@/components/ui/button";
@@ -19,7 +21,7 @@ import {
 } from "lucide-react";
 import { useLocation, useParams } from "wouter";
 import { saveRoutine, addGuestTask } from "@/lib/guest-storage";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { SUGGESTED_ROUTINES } from "@/lib/routine-templates";
 
 export default function RoutineTemplateDetailPage() {
@@ -27,6 +29,9 @@ export default function RoutineTemplateDetailPage() {
   const params = useParams<{ templateId: string }>();
   const [, setLocation] = useLocation();
   const { toast } = useToast();
+  const { user, hasKnownSession } = useAuth();
+  const ownerId = user?.id;
+  const journey = useJourneyNavigation();
 
   const templateId = params.templateId;
   const template = SUGGESTED_ROUTINES.find((r) => r.id === templateId);
@@ -52,35 +57,8 @@ export default function RoutineTemplateDetailPage() {
     setAiGenerated(false);
     setCheckedSteps(new Set());
 
-    let cancelled = false;
-
-    async function fetchAiSteps() {
-      if (!template) return;
-      setLoadingSteps(true);
-      try {
-        const res = await apiRequest("POST", "/api/routines/generate-steps", {
-          templateId: template.id,
-          templateTitle: template.title,
-          defaultSteps: template.defaultSteps,
-        });
-        if (cancelled) return;
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data.steps) && data.steps.length > 0) {
-            setSteps(data.steps);
-            setAiGenerated(!!data.aiGenerated);
-            setWhySuggested(data.whySuggested ?? null);
-          }
-        }
-      } catch {
-        // Silent fallback – defaults already shown
-      } finally {
-        if (!cancelled) setLoadingSteps(false);
-      }
-    }
-
-    fetchAiSteps();
-    return () => { cancelled = true; };
+    // Generating alternatives is an explicit choice. Opening a template
+    // must never transmit it or overwrite a step someone has just edited.
   }, [templateId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -146,21 +124,22 @@ export default function RoutineTemplateDetailPage() {
   };
 
   const handleAddStepAsTask = async (step: string, idx: number) => {
+    if (!hasKnownSession || addingTaskIdx !== null) return;
     setAddingTaskIdx(idx);
     try {
-      const res = await apiRequest("POST", "/api/tasks", {
-        title: step,
-        dwSuggested: false,
-        linkedRoute: "/routines",
-      });
-      if (res.ok) {
-        toast({ title: "Added to tasks", description: `"${step}" is now in your task list.` });
-      } else {
-        throw new Error("api_failed");
+      if (!ownerId) {
+        addGuestTask(step, "routine");
+        toast({ title:"Saved to Tasks on this device", description:"Return as guest to see it." });
+        return;
       }
+      const task = await (await apiRequest("POST", "/api/tasks", {
+        expectedOwner:ownerId, title:step, dwSuggested:false, linkedRoute:"/routines",
+      })).json();
+      if (task.userId !== ownerId || !task.id) throw new Error("Could not confirm task");
+      await queryClient.invalidateQueries({queryKey:["/api/tasks"]});
+      toast({ title:"Added to Tasks" });
     } catch {
-      addGuestTask(step, "routine-template");
-      toast({ title: "Added to tasks", description: `"${step}" saved to your tasks.` });
+      toast({title:"Couldn’t confirm the task",description:"Check Tasks before retrying. The original step is still here.", variant:"destructive"});
     } finally {
       setAddingTaskIdx(null);
     }
@@ -186,7 +165,7 @@ export default function RoutineTemplateDetailPage() {
         data: { steps: latestSteps, templateId, aiGenerated },
         tags: template.tags,
         dimensionSignals: template.tags,
-      });
+      }, ownerId);
 
       toast({
         title: "Routine added!",

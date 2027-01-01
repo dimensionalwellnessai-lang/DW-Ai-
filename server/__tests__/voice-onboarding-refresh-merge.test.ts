@@ -259,4 +259,43 @@ describe("POST /api/onboarding/voice-complete mode:refresh", () => {
     expect(merged.generatedSummary).toBe(existing.generatedSummary);
     expect(merged.tonePreference).toBe(existing.tonePreference);
   });
+
+  it("rejects a request for a different signed-in owner before sending or saving a transcript", async () => {
+    const { status } = await postVoiceComplete({ expectedOwner: "other-owner", messages: NEAR_EMPTY_MESSAGES });
+
+    expect(status).toBe(409);
+    expect(chatCreate).not.toHaveBeenCalled();
+    expect(storageStub.getUser).not.toHaveBeenCalled();
+    expect(storageStub.updateOnboardingProfile).not.toHaveBeenCalled();
+    expect(storageStub.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("does not mark onboarding complete or acknowledge a failed profile write", async () => {
+    storageStub.getOnboardingProfile.mockResolvedValue(richProfile());
+    storageStub.updateOnboardingProfile.mockRejectedValueOnce(new Error("Database unavailable"));
+    chatCreate.mockResolvedValue(aiResponse({}));
+
+    const { status, json } = await postVoiceComplete({ expectedOwner: TEST_USER_ID, messages: NEAR_EMPTY_MESSAGES });
+
+    expect(status).toBe(500);
+    expect(json).toEqual({ error: "Failed to save the onboarding conversation" });
+    expect(storageStub.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("saves the owner transcript in local-only mode without calling the model", async () => {
+    storageStub.getOnboardingProfile.mockResolvedValue(richProfile());
+    vi.stubEnv("DWAI_CHAT_LOCAL_ONLY", "1");
+    try {
+      const { status } = await postVoiceComplete({ expectedOwner: TEST_USER_ID, messages: NEAR_EMPTY_MESSAGES });
+
+      expect(status).toBe(200);
+      expect(chatCreate).not.toHaveBeenCalled();
+      expect(storageStub.updateOnboardingProfile).toHaveBeenCalledWith("prof_1", expect.objectContaining({
+        conversationData: NEAR_EMPTY_MESSAGES,
+      }));
+      expect(storageStub.updateUser).toHaveBeenCalledWith(TEST_USER_ID, expect.objectContaining({ onboardingCompleted: true }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

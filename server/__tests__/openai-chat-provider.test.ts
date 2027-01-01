@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 describe("resolveMainChatModel", () => {
-  it("defaults to OpenAI gpt-4o-mini when DW_AI_MODEL_CHAT is unset", async () => {
+  it("defaults to OpenAI gpt-6-luna when DW_AI_MODEL_CHAT is unset", async () => {
     delete process.env.DW_AI_MODEL_CHAT;
     delete process.env.DW_AI_CHAT_BASE_URL;
     delete process.env.DW_AI_CHAT_API_KEY;
@@ -42,7 +42,7 @@ describe("resolveMainChatModel", () => {
     const { resolveMainChatModel } = await loadOpenAiModule();
     const resolved = resolveMainChatModel();
 
-    expect(resolved.model).toBe("gpt-4o-mini");
+    expect(resolved.model).toBe("gpt-6-luna");
     expect(resolved.provider).toBe("openai");
     expect(resolved.source).toBe("provider-default");
   });
@@ -59,13 +59,13 @@ describe("resolveMainChatModel", () => {
 });
 
 describe("runMainChatFallbackChain", () => {
-  it("falls back from Claude model to gpt-4o-mini before Perplexity", async () => {
+  it("falls back from Claude model to gpt-6-luna before Perplexity", async () => {
     const { runMainChatFallbackChain } = await loadOpenAiModule();
     const calls: string[] = [];
 
     const result = await runMainChatFallbackChain({
       primaryModel: "claude-sonnet-4-5",
-      openAiFallbackModel: "gpt-4o-mini",
+      openAiFallbackModel: "gpt-6-luna",
       callWithModel: async (model) => {
         calls.push(model);
         if (model === "claude-sonnet-4-5") throw new Error("claude unavailable");
@@ -77,9 +77,9 @@ describe("runMainChatFallbackChain", () => {
       },
     });
 
-    expect(calls).toEqual(["claude-sonnet-4-5", "gpt-4o-mini"]);
+    expect(calls).toEqual(["claude-sonnet-4-5", "gpt-6-luna"]);
     expect(result.provider).toBe("openai-fallback");
-    expect(result.model).toBe("gpt-4o-mini");
+    expect(result.model).toBe("gpt-6-luna");
   });
 
   it("uses the dedicated OpenAI fallback caller when provided", async () => {
@@ -89,7 +89,7 @@ describe("runMainChatFallbackChain", () => {
 
     const result = await runMainChatFallbackChain({
       primaryModel: "claude-sonnet-4-5",
-      openAiFallbackModel: "gpt-4o-mini",
+      openAiFallbackModel: "gpt-6-luna",
       callWithModel: async (model) => {
         primaryCalls.push(model);
         throw new Error(`primary unavailable for ${model}`);
@@ -104,9 +104,9 @@ describe("runMainChatFallbackChain", () => {
     });
 
     expect(primaryCalls).toEqual(["claude-sonnet-4-5"]);
-    expect(fallbackCalls).toEqual(["gpt-4o-mini"]);
+    expect(fallbackCalls).toEqual(["gpt-6-luna"]);
     expect(result.provider).toBe("openai-fallback");
-    expect(result.model).toBe("gpt-4o-mini");
+    expect(result.model).toBe("gpt-6-luna");
   });
 });
 

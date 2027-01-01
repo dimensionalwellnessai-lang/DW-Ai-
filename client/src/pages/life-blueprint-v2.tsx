@@ -49,14 +49,14 @@ import { apiRequest } from "@/lib/queryClient";
 import type { LifeSystemLevel } from "@shared/schema";
 
 // ── Icon lookup ───────────────────────────────────────────────────────────────
-const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+const ICON_MAP: Record<string, React.ComponentType<{ className?: string; style?: React.CSSProperties }>> = {
   Anchor, Sunrise, Heart, Brain, Home, Users, ShieldCheck, Waves, Sprout,
   LifeBuoy, Sparkles, Briefcase, Wallet, Flame, Compass, Hammer,
 };
 
-function PillarIcon({ name, className }: { name: string; className?: string }) {
+function PillarIcon({ name, className, style }: { name: string; className?: string; style?: React.CSSProperties }) {
   const Icon = ICON_MAP[name] ?? Anchor;
-  return <Icon className={className} />;
+  return <Icon className={className} style={style} />;
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────

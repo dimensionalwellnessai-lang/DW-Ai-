@@ -1,12 +1,16 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { Mic, MicOff, X, Keyboard, Send, Settings, Volume2, VolumeX, ChevronLeft, Heart } from "lucide-react";
+import { Mic, MicOff, Keyboard, Send, Settings, Volume2, VolumeX, ChevronLeft, Heart } from "lucide-react";
 import { TriggerProtocolSheet } from "@/components/triggers/trigger-protocol-sheet";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { apiRequest } from "@/lib/queryClient";
+import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/use-auth";
+import { useSupportExperience } from "@/hooks/use-support-experience";
+import { useLearningPreferences } from "@/hooks/use-learning-preferences";
+import { learningChoices } from "@shared/learning-preferences";
 import { ttsService } from "@/lib/tts-service";
 import { useAssistantLaunch, getVoicePreferences, saveVoicePreferences } from "@/hooks/use-assistant-launch";
 import { usePageMeta } from "@/hooks/use-page-meta";
@@ -24,40 +28,15 @@ interface Message {
   triggeredByUserMessage?: string;
 }
 
-interface SpeechRecognitionEvent {
-  results: SpeechRecognitionResultList;
-}
-interface SpeechRecognitionErrorEvent {
-  error: string;
-}
-interface SpeechRecognitionInstance {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onstart: (() => void) | null;
-  onresult: ((e: SpeechRecognitionEvent) => void) | null;
-  onerror: ((e: SpeechRecognitionErrorEvent) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-}
-interface SpeechRecognitionConstructor {
-  new (): SpeechRecognitionInstance;
-}
-declare global {
-  interface Window {
-    SpeechRecognition?: SpeechRecognitionConstructor;
-    webkitSpeechRecognition?: SpeechRecognitionConstructor;
-  }
-}
+import type { SpeechRecognitionEvent, SpeechRecognitionErrorEvent, SpeechRecognitionInstance, SpeechRecognitionConstructor } from "@/lib/speech-recognition";
+
 
 function getSpeechRecognition(): SpeechRecognitionConstructor | null {
   if (typeof window === "undefined") return null;
   return window.SpeechRecognition ?? window.webkitSpeechRecognition ?? null;
 }
 
-function MicOrb({ voiceState }: { voiceState: VoiceState }) {
+function MicOrb({ voiceState, onClick }: { voiceState: VoiceState; onClick: () => void }) {
   const isListening = voiceState === "listening";
   const isProcessing = voiceState === "processing" || voiceState === "speaking";
   const isError = voiceState === "error";
@@ -72,8 +51,12 @@ function MicOrb({ voiceState }: { voiceState: VoiceState }) {
         </>
       )}
       <motion.button
+        type="button"
+        onClick={onClick}
+        disabled={isProcessing}
+        aria-label={isListening ? "Stop listening" : "Start listening"}
         className={cn(
-          "w-24 h-24 rounded-full flex items-center justify-center transition-all duration-300 focus:outline-none",
+          "w-24 h-24 rounded-full flex items-center justify-center transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           isListening
             ? "bg-primary shadow-2xl shadow-primary/40"
             : isError
@@ -99,26 +82,50 @@ function MicOrb({ voiceState }: { voiceState: VoiceState }) {
 }
 
 export default function VoiceModePage() {
-  usePageMeta({ title: "Voice Mode — DW" });
+  usePageMeta("Voice Mode — DW");
+  const { user, isLoading, sessionUnavailable, refetch } = useAuth();
+  if (isLoading) return <p role="status" className="p-5">Checking your account…</p>;
+  if (sessionUnavailable) return <p role="alert" className="p-5">Reconnect before starting voice. <Button onClick={() => void refetch()}>Retry</Button></p>;
+  return <VoiceSession key={user?.id ?? "guest"} owner={user?.id} />;
+}
+
+function VoiceSession({ owner }: { owner?: string }) {
+  const support = useSupportExperience(owner);
+  const learning = useLearningPreferences();
+  const service = useQuery<{conversationLocalOnly?: boolean; openai?: {configured?: boolean}}>({
+    queryKey:["/api/ai/status"], staleTime:30_000, retry:false,
+  });
+  const localOnly = service.data?.conversationLocalOnly;
+  const speechAllowed = !service.isError && localOnly === false && service.data?.openai?.configured === true;
+  const quiet = !!owner && (!support.verified || support.quiet);
+  const [handsFree, setHandsFree] = useState(false);
+  const handsFreeRef = useRef(false);
+  const requestRef = useRef<AbortController | null>(null);
   const [, nav] = useLocation();
+  const fromDayStart = new URLSearchParams(useSearch()).get("from") === "day-start";
   const { toast } = useToast();
   const context = useAssistantLaunch();
   const prefs = getVoicePreferences();
 
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
-  const [inputMode, setInputMode] = useState<InputMode>("voice");
+  const [selectedMode, setInputMode] = useState<InputMode>(() => getSpeechRecognition() ? "voice" : "text");
   const [messages, setMessages] = useState<Message[]>([]);
   const [textInput, setTextInput] = useState("");
   const [interim, setInterim] = useState("");
   const [speakAloud, setSpeakAloud] = useState(prefs.speakResponsesAloud);
-  const [micSupported] = useState(() => !!getSpeechRecognition());
+  const micSupported = speechAllowed && !!getSpeechRecognition();
+  const inputMode = micSupported ? selectedMode : "text";
+  const [micNotice, setMicNotice] = useState("");
   const [triggerSheetOpen, setTriggerSheetOpen] = useState(false);
   const [triggerSheetSeed, setTriggerSheetSeed] = useState<{ feeling: string; assumption: string }>({ feeling: "", assumption: "" });
 
   const recRef = useRef<SpeechRecognitionInstance | null>(null);
   const transcriptRef = useRef("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const autoStarted = useRef(false);
+  const handsFreeTimer = useRef<number>();
+  const startMicRef = useRef<() => void>(() => {});
+  const mounted = useRef(true);
+  const playbackVersion = useRef(0);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -127,64 +134,96 @@ export default function VoiceModePage() {
   useEffect(() => { scrollToBottom(); }, [messages]);
 
   const stopMic = useCallback(() => {
-    recRef.current?.stop();
+    const recording = recRef.current;
     recRef.current = null;
+    if (recording) {
+      recording.onstart = recording.onresult = recording.onerror = recording.onend = null;
+      try { recording.abort(); } catch { /* Already released */ }
+    }
+    window.clearTimeout(handsFreeTimer.current);
+    transcriptRef.current = "";
+    playbackVersion.current++;
     setInterim("");
     setVoiceState("idle");
   }, []);
 
   const sendMessage = useCallback(async (text: string) => {
-    if (!text.trim()) return;
-    const userMsg: Message = { id: Date.now().toString(), role: "user", content: text.trim() };
+    if (!text.trim() || requestRef.current || document.hidden || !mounted.current) return;
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const startedPlayback = playbackVersion.current;
+    const userMsg: Message = { id: crypto.randomUUID(), role: "user", content: text.trim() };
     setMessages(prev => [...prev, userMsg]);
     setVoiceState("processing");
     transcriptRef.current = "";
     setInterim("");
 
     try {
-      await logAssistantAction({
+      const res = await fetch("/api/chat/smart", {
+        method:"POST",credentials:"include",signal:controller.signal,
+        headers:{ "Content-Type":"application/json", ...(owner ? {"X-DWAI-Owner":owner} : {}) },
+        body:JSON.stringify({
+          message: text.trim(),
+          context: "talk-it-out",
+          conversationHistory: messages.slice(-10).map(({role,content}) => ({role,content})),
+          ...(localOnly ? { learningSupport:{enabled:learning.ready, ...learningChoices(learning.preferences)} } : {}),
+        }),
+      });
+      if (!res.ok) throw new Error("DW-VOICE-REPLY");
+      const json = await res.json() as { supportModes?: unknown; response?: string; suggestion?: { kind: string; reason?: string } };
+      if (!mounted.current || controller.signal.aborted) return;
+      const reply = json.response?.trim();
+      if (!reply) throw new Error("Missing response");
+      void logAssistantAction({
         source: context?.source ?? "internal",
         action: "voice",
         parameters: {},
         success: true,
-        durationMs: 0,
       });
-
-      const res = await apiRequest("POST", "/api/chat/smart", {
-        message: text.trim(),
-        conversationHistory: messages.slice(-6).map(m => ({ role: m.role, content: m.content })),
-      });
-      const json = await res.json() as { response?: string; suggestion?: { kind: string; reason?: string } };
-      const reply = json.response ?? "I didn't get a response. Please try again.";
 
       const suggestion = json.suggestion && typeof json.suggestion === "object" && json.suggestion.kind
         ? json.suggestion
         : undefined;
       const assistantMsg: Message = {
-        id: (Date.now() + 1).toString(),
+        id: crypto.randomUUID(),
         role: "assistant",
         content: reply,
         ...(suggestion ? { suggestion, triggeredByUserMessage: text.trim() } : {}),
       };
       setMessages(prev => [...prev, assistantMsg]);
 
-      if (speakAloud && ttsService.isAvailable()) {
+      const givingSpace = Array.isArray(json.supportModes) && json.supportModes.includes("space");
+      if (givingSpace) {
+        handsFreeRef.current = false;
+        setHandsFree(false);
+      }
+      if (!givingSpace && speechAllowed && !quiet && !document.hidden && speakAloud && startedPlayback === playbackVersion.current && ttsService.isAvailable()) {
         setVoiceState("speaking");
         await ttsService.speak(reply);
+        if (!mounted.current || startedPlayback !== playbackVersion.current) return;
         setVoiceState("idle");
-        if (micSupported && inputMode === "voice") {
-          setTimeout(() => startListening(), 600);
+        if (handsFreeRef.current && micSupported && inputMode === "voice") {
+          handsFreeTimer.current = window.setTimeout(() => {
+            if (handsFreeRef.current && startedPlayback === playbackVersion.current && !document.hidden) startMicRef.current();
+          }, 600);
         }
       } else {
         setVoiceState("idle");
       }
     } catch {
+      if (!mounted.current || controller.signal.aborted) return;
+      handsFreeRef.current = false;
+      setHandsFree(false);
       setVoiceState("error");
       toast({ title: "Couldn't reach DW", description: "Check your connection and try again.", variant: "destructive" });
+      setMicNotice("DW couldn’t confirm a reply. Check your connection before retrying.");
+    } finally {
+      if (requestRef.current === controller) requestRef.current = null;
     }
-  }, [messages, speakAloud, micSupported, inputMode, context]);
+  }, [messages, speakAloud, micSupported, inputMode, context, quiet, localOnly, learning, speechAllowed, owner, toast]);
 
   const startListening = useCallback(() => {
+    if (!mounted.current || document.hidden || requestRef.current || !speechAllowed || inputMode !== "voice") return;
     const SR = getSpeechRecognition();
     if (!SR) {
       setInputMode("text");
@@ -192,13 +231,22 @@ export default function VoiceModePage() {
     }
     stopMic();
     ttsService.stop();
+    setMicNotice("");
 
-    const rec = new SR();
+    let rec: SpeechRecognitionInstance;
+    try {
+      rec = new SR();
+    } catch {
+      setInputMode("text");
+      setMicNotice("Voice input couldn’t start. You can type your message here.");
+      return;
+    }
     rec.continuous = false;
     rec.interimResults = true;
     rec.lang = "en-US";
-    rec.onstart = () => setVoiceState("listening");
+    rec.onstart = () => { if (recRef.current === rec) setVoiceState("listening"); };
     rec.onresult = (e: SpeechRecognitionEvent) => {
+      if (recRef.current !== rec || document.hidden) return;
       let interim = "";
       let final = "";
       for (let i = 0; i < e.results.length; i++) {
@@ -206,13 +254,35 @@ export default function VoiceModePage() {
         if (r.isFinal) final += r[0].transcript;
         else interim += r[0].transcript;
       }
+      // An explicit stop is a local control, never a chat turn. Only act on a
+      // final utterance, not a partial match inside a longer request.
+      if (/^(?:(?:hey )?dw[, ]+)?(?:please )?(?:stop listening|stop recording|turn (?:the )?(?:mic|microphone) off|mute (?:the )?(?:mic|microphone))[.!?]*$/i.test(final.trim())) {
+        handsFreeRef.current = false;
+        setHandsFree(false);
+        stopMic();
+        setMicNotice("Listening stopped. Tap when you want to speak again.");
+        return;
+      }
       transcriptRef.current = final || transcriptRef.current;
       setInterim(interim);
     };
     rec.onerror = (e: SpeechRecognitionErrorEvent) => {
-      if (e.error !== "aborted") setVoiceState("error");
+      if (recRef.current !== rec) return;
+      stopMic();
+      handsFreeRef.current = false;
+      setHandsFree(false);
+      if (e.error === "aborted") return;
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+        setInputMode("text");
+        setMicNotice("Microphone access is unavailable. You can type here or check permissions on your device.");
+      } else {
+        setVoiceState("error");
+        setMicNotice("Voice input didn’t come through. Try again or switch to text.");
+      }
     };
     rec.onend = () => {
+      if (recRef.current !== rec) return;
+      recRef.current = null;
       const transcript = transcriptRef.current.trim();
       if (transcript) {
         sendMessage(transcript);
@@ -222,11 +292,21 @@ export default function VoiceModePage() {
       }
     };
     recRef.current = rec;
-    rec.start();
-  }, [stopMic, sendMessage]);
+    try {
+      setVoiceState("listening");
+      rec.start();
+    } catch {
+      stopMic();
+      setInputMode("text");
+      setMicNotice("Voice input couldn’t start. You can type your message here.");
+    }
+  }, [stopMic, sendMessage, speechAllowed, inputMode]);
+  useEffect(() => { startMicRef.current = startListening; }, [startListening]);
 
   const toggleMic = useCallback(() => {
     if (voiceState === "listening") {
+      handsFreeRef.current = false;
+      setHandsFree(false);
       stopMic();
     } else if (voiceState === "idle" || voiceState === "error") {
       startListening();
@@ -234,26 +314,49 @@ export default function VoiceModePage() {
   }, [voiceState, stopMic, startListening]);
 
   const handleTextSend = () => {
-    if (!textInput.trim()) return;
+    if (!textInput.trim() || requestRef.current) return;
+    setMicNotice("");
     sendMessage(textInput);
     setTextInput("");
   };
 
-  useEffect(() => {
-    if (autoStarted.current) return;
-    autoStarted.current = true;
-    const shouldAutoStart = context?.autoStartVoice ?? false;
-    if (shouldAutoStart && micSupported) {
-      setTimeout(() => startListening(), 400);
-    }
-  }, [context, micSupported, startListening]);
+  // Opening a link can never grant consent. Hands-free lasts for one active
+  // session and needs an explicit Start even when a shortcut requested audio.
+  const interrupt = useCallback(() => {
+    handsFreeRef.current = false;
+    setHandsFree(false);
+    requestRef.current?.abort();
+    requestRef.current = null;
+    stopMic();
+    ttsService.stop();
+  }, [stopMic]);
 
   useEffect(() => {
-    return () => {
-      stopMic();
+    if (!speechAllowed || quiet) {
+      handsFreeRef.current = false;
+      setHandsFree(false);
+      window.clearTimeout(handsFreeTimer.current);
+      playbackVersion.current++;
+      if (recRef.current) stopMic();
       ttsService.stop();
+      setVoiceState(current => current === "speaking" ? "idle" : current);
+    }
+  }, [speechAllowed, quiet, stopMic]);
+
+  useEffect(() => {
+    mounted.current = true;
+    const pauseInBackground = () => { if (document.hidden) interrupt(); };
+    document.addEventListener("visibilitychange", pauseInBackground);
+    window.addEventListener("pagehide", interrupt);
+    window.addEventListener("dwai:interrupt-media", interrupt);
+    return () => {
+      mounted.current = false;
+      document.removeEventListener("visibilitychange", pauseInBackground);
+      window.removeEventListener("pagehide", interrupt);
+      window.removeEventListener("dwai:interrupt-media", interrupt);
+      interrupt();
     };
-  }, [stopMic]);
+  }, [interrupt]);
 
   const statusText: Record<VoiceState, string> = {
     idle: micSupported ? "Tap to speak" : "Type your message",
@@ -263,51 +366,68 @@ export default function VoiceModePage() {
     error: "Didn't catch that — tap to try again",
   };
 
-  const lastAssistantMsg = [...messages].reverse().find(m => m.role === "assistant");
-  const lastUserMsg = [...messages].reverse().find(m => m.role === "user");
-
   return (
-    <div className="fixed inset-0 flex flex-col bg-background" data-testid="page-voice-mode">
+    <div className="fixed inset-x-0 top-[var(--header-top)] bottom-[var(--active-bottom-nav-height,var(--sab))] flex min-h-0 flex-col bg-background" data-testid="page-voice-mode">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 pt-safe-top pt-4 pb-3 border-b border-border/20">
+      <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-4 py-1">
         <button
-          className="p-2 -ml-2 rounded-xl text-muted-foreground hover:text-foreground transition-colors"
-          onClick={() => { stopMic(); ttsService.stop(); nav(-1 as unknown as string); }}
+          type="button"
+          className="-ml-2 flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
+          onClick={() => nav(fromDayStart ? "/day/start" : "/talk", { replace: true })}
           data-testid="button-voice-back"
+          aria-label={fromDayStart ? "Back to Start your day" : "Back to DW"}
         >
           <ChevronLeft className="w-5 h-5" />
         </button>
         <div className="text-center">
-          <p className="text-sm font-semibold text-foreground">Talk to DW</p>
-          {context?.source && context.source !== "internal" && context.source !== "url" && (
-            <p className="text-[10px] text-muted-foreground capitalize">via {context.source}</p>
-          )}
+          <h1 className="text-lg font-serif text-foreground">DW voice</h1>
         </div>
         <div className="flex items-center gap-1">
           <button
-            className="p-2 rounded-xl text-muted-foreground hover:text-foreground transition-colors"
+            className="flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
             onClick={() => {
               const next = !speakAloud;
+              if (!next) {
+                handsFreeRef.current = false;
+                setHandsFree(false);
+                window.clearTimeout(handsFreeTimer.current);
+                playbackVersion.current++;
+                ttsService.stop();
+                if (voiceState === "speaking") setVoiceState("idle");
+              }
               setSpeakAloud(next);
-              saveVoicePreferences({ speakResponsesAloud: next });
+              try { saveVoicePreferences({ speakResponsesAloud: next }); }
+              catch { setMicNotice("Your choice applies here. This device couldn’t save it."); }
             }}
             data-testid="button-toggle-tts"
-            title={speakAloud ? "Mute DW voice" : "Unmute DW voice"}
+            aria-label="Read responses aloud"
+            disabled={!speechAllowed || quiet}
+            aria-pressed={speechAllowed && !quiet && speakAloud}
           >
-            {speakAloud ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
+            {speechAllowed && !quiet && speakAloud ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
           </button>
           <button
-            className="p-2 rounded-xl text-muted-foreground hover:text-foreground transition-colors"
-            onClick={() => setInputMode(m => m === "voice" ? "text" : "voice")}
+            className="flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              if (inputMode === "voice") {
+                interrupt();
+                setInputMode("text");
+              } else if (micSupported) {
+                setMicNotice("");
+                setInputMode("voice");
+              }
+            }}
+            disabled={!micSupported || voiceState === "processing"}
             data-testid="button-toggle-input-mode"
-            title={inputMode === "voice" ? "Switch to text" : "Switch to voice"}
+            aria-label={inputMode === "voice" ? "Switch to text" : "Switch to voice"}
           >
             {inputMode === "voice" ? <Keyboard className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
           </button>
           <button
-            className="p-2 rounded-xl text-muted-foreground hover:text-foreground transition-colors"
+            className="flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
             onClick={() => nav("/settings?section=voice")}
             data-testid="button-voice-settings"
+            aria-label="Voice settings"
           >
             <Settings className="w-4 h-4" />
           </button>
@@ -315,12 +435,14 @@ export default function VoiceModePage() {
       </div>
 
       {/* Conversation transcript */}
-      <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4" aria-label="Conversation transcript">
         {messages.length === 0 && (
           <div className="text-center py-8 space-y-2">
             <p className="text-base font-medium text-foreground">Hey, I'm DW.</p>
             <p className="text-sm text-muted-foreground">
-              {micSupported ? "Tap the mic and start speaking." : "Type something below to start."}
+              {inputMode === "voice" ? "Tap to speak. Your browser may process speech online. DW sends your words when you pause."
+              : localOnly ? "Local replies only. Live voice is off. You can type here."
+              : micSupported ? "Type your message or switch to voice." : "Voice input is unavailable here. You can type your message below."}
             </p>
           </div>
         )}
@@ -390,13 +512,20 @@ export default function VoiceModePage() {
 
         <div ref={messagesEndRef} />
       </div>
+      {localOnly && messages.length > 0 && <p className="px-5 pb-2 text-sm">Local replies only · Live voice is off</p>}
+      {inputMode === "voice" && !quiet && speakAloud && <label className="flex items-center justify-center gap-2 min-h-11 text-sm">
+        <input type="checkbox" checked={handsFree} onChange={e=>{
+          handsFreeRef.current = e.target.checked;
+          setHandsFree(e.target.checked);
+          if (!e.target.checked) window.clearTimeout(handsFreeTimer.current);
+        }}/> Listen again after each reply
+      </label>}
+      {micNotice && <p role="status" className="px-5 py-2 text-sm text-muted-foreground">{micNotice}</p>}
 
       {/* Center orb — only in voice mode */}
       {inputMode === "voice" && (
         <div className="flex flex-col items-center gap-3 py-4 border-t border-border/10">
-          <div onClick={toggleMic}>
-            <MicOrb voiceState={voiceState} />
-          </div>
+          <MicOrb voiceState={voiceState} onClick={toggleMic} />
           <AnimatePresence mode="wait">
             <motion.p
               key={voiceState}
@@ -424,7 +553,8 @@ export default function VoiceModePage() {
               value={textInput}
               onChange={e => setTextInput(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleTextSend(); } }}
-              placeholder="Type your message…"
+              placeholder="Ask DW…"
+              aria-label="Message to DW"
               className="min-h-[44px] max-h-[120px] resize-none flex-1 text-sm"
               rows={1}
               disabled={voiceState === "processing"}
@@ -435,6 +565,7 @@ export default function VoiceModePage() {
               onClick={handleTextSend}
               disabled={!textInput.trim() || voiceState === "processing"}
               data-testid="button-voice-send"
+              aria-label="Send message"
             >
               <Send className="w-4 h-4" />
             </Button>
@@ -442,11 +573,12 @@ export default function VoiceModePage() {
         </div>
       )}
 
-      {inputMode === "text" && (
+      {inputMode === "text" && micSupported && (
         <div className="pb-safe-bottom pb-3 flex justify-center">
           <button
-            className="text-xs text-muted-foreground/50 hover:text-muted-foreground"
-            onClick={() => setInputMode("voice")}
+            className="min-h-11 text-sm text-muted-foreground"
+            disabled={voiceState === "processing"}
+            onClick={() => {setMicNotice("");setInputMode("voice");}}
           >
             Back to voice
           </button>

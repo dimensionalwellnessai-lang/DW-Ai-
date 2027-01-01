@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -74,6 +75,7 @@ const CORE_VALUES = [
 ];
 
 export function SpiritualProfileDialog({ open, onClose, onComplete }: SpiritualProfileDialogProps) {
+  const ownerId=useAuth().user?.id;
   const [step, setStep] = useState(0);
   const [profile, setProfile] = useState<SpiritualProfile>({
     practices: [],
@@ -89,7 +91,7 @@ export function SpiritualProfileDialog({ open, onClose, onComplete }: SpiritualP
 
   useEffect(() => {
     if (open) {
-      const existing = getSpiritualProfile();
+      const existing = getSpiritualProfile(ownerId);
       if (existing) {
         setProfile(existing);
       }
@@ -98,7 +100,7 @@ export function SpiritualProfileDialog({ open, onClose, onComplete }: SpiritualP
   }, [open]);
 
   const handleComplete = () => {
-    saveSpiritualProfile(profile);
+    saveSpiritualProfile(profile,ownerId);
     onComplete();
   };
 

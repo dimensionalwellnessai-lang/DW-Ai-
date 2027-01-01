@@ -1,3 +1,5 @@
+import { CalendarTogetherButton } from "@/components/calendar-together-button";
+import { calendarActivityHref } from "@/lib/calendar-activity";
 import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -169,6 +171,11 @@ export interface DisplayEventLike {
   dimensionTags?: string[];
   location?: string | null;
   source: "db" | "local";
+  linkedType?: string | null;
+  linkedId?: string | null;
+  linkedRoute?: string | null;
+  linkedMeta?: unknown;
+  recurring?: boolean;
 }
 
 interface EventDetailSheetProps {
@@ -357,17 +364,15 @@ export function EventDetailSheet({ event, onClose, onEdit }: EventDetailSheetPro
             </div>
           </div>
 
-          {/* ── Section shortcut ── */}
-          {section && (
-            <button
-              type="button"
-              onClick={() => { if (section.route) setLocation(section.route); }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium mb-4 transition-opacity hover:opacity-80 ${section.color}`}
-              data-testid="button-section-link"
-            >
-              <ExternalLink className="h-3 w-3" />
-              Open {section.label}
-            </button>
+          {event.source === "db" && (
+            <div className="mb-3 flex flex-wrap gap-2">
+              <CalendarTogetherButton event={{ ...event, startTime: event.startTime.toISOString(), isRecurring: event.recurring }} onOpen={onClose} />
+              {calendarActivityHref(event) && (
+                <Button variant="outline" size="sm" onClick={() => { onClose(); setLocation(calendarActivityHref(event)!); }}>
+                  <ExternalLink className="h-3 w-3 mr-1" /> Open related plan
+                </Button>
+              )}
+            </div>
           )}
 
           {/* ── Description ── */}

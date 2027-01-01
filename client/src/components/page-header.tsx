@@ -1,3 +1,5 @@
+import { isPlanningPage } from "@/features/lake/planning";
+import { Brand } from "@/features/lake/Brand";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Menu, GraduationCap, Clock, History } from "lucide-react";
 import { NotificationBell } from "@/components/notification-panel";
@@ -11,6 +13,8 @@ import { getMenuFeatures, getMoreMenuFeatures } from "@/lib/feature-visibility";
 import { APP_VERSION } from "@/lib/routes";
 import { useTutorial } from "@/contexts/tutorial-context";
 import { useAuth } from "@/hooks/use-auth";
+import { HomeSearch, help } from "@/features/home/components/HomeSearch";
+import { useJourneyNavigation } from "@/lib/journey-navigation";
 import { 
   Sun, Sparkles, Heart, Dumbbell, Utensils, Wallet,
   Settings, Compass, Target, Calendar, LayoutGrid, ChevronDown,
@@ -39,13 +43,27 @@ const MENU_ICON_MAP: Record<string, typeof Sun> = {
 
 interface PageHeaderProps {
   title: React.ReactNode;
+  subtitle?: string;
+  description?: string;
+  icon?: React.ReactNode;
   showBack?: boolean;
   backPath?: string;
+  backLabel?: string;
+  replaceBack?: boolean;
+  /** Use flow when the screen shell owns its safe-area and scroll layout. */
+  placement?: "fixed" | "flow";
+  showSearch?: boolean;
   rightContent?: React.ReactNode;
 }
 
-export function PageHeader({ title, showBack = true, backPath, rightContent }: PageHeaderProps) {
-  const [, setLocation] = useLocation();
+export function PageHeader({
+  title, subtitle, description, icon, showBack = true, backPath, backLabel = "Go back",
+  replaceBack = false, placement = "fixed", rightContent, showSearch = !rightContent,
+}: PageHeaderProps) {
+  const [path, setLocation] = useLocation();
+  const planning = isPlanningPage(path);
+  const tourId=["/settings","/shopping-list","/routines","/workout","/journal","/meal-prep"].includes(path) ? path.substring(1) : null;
+  const journey = useJourneyNavigation();
   const [menuOpen, setMenuOpen] = useState(false);
   const { menuOpen: navMenuOpen, toggleMenu, closeMenu } = useNavigationStore();
   const useNewNavigation = isFeatureEnabled('NEW_NAVIGATION');
@@ -55,7 +73,8 @@ export function PageHeader({ title, showBack = true, backPath, rightContent }: P
   const moreFeatures = getMoreMenuFeatures();
   const { 
     state: tutorialState, 
-    startNavigationTutorial, 
+    startNavigationTutorial,
+    startTutorial,
     hasSeenNavigationTutorial,
     requiresMenuOpen,
   } = useTutorial();
@@ -89,12 +108,12 @@ export function PageHeader({ title, showBack = true, backPath, rightContent }: P
   };
 
   const handleBack = () => {
-    if (backPath) {
-      setLocation(backPath);
+    if (planning || journey.hasOrigin || backPath) {
+      journey.back(backPath ?? "/command-center", { replace: replaceBack });
     } else if (window.history.length > 1) {
       window.history.back();
     } else {
-      setLocation("/");
+      setLocation("/command-center", { replace: true });
     }
   };
 
@@ -116,39 +135,64 @@ export function PageHeader({ title, showBack = true, backPath, rightContent }: P
 
   return (
     <>
-      {/* Header - fixed to top of viewport, always visible while scrolling */}
-      <header className="page-header-fixed flex items-center gap-2 px-3 py-3">
-        <div className="flex items-center gap-1">
+      <header
+        className={planning ? "dw-plan-bar" : `dw-page-header flex items-center gap-1 py-1 ${placement === "flow" ? "shrink-0" : "page-header-fixed"}`}
+        data-testid="page-header"
+      >
+        <div className="flex items-center">
           {showBack && (
             <Button 
               variant="ghost" 
-              size="icon" 
+              size="icon"
+              className="size-11"
               onClick={handleBack}
               data-testid="button-back"
-              aria-label="Go back"
+              aria-label={backLabel}
             >
-              <ArrowLeft className="h-6 w-6 text-foreground" aria-hidden="true" />
+              <ArrowLeft className="size-5 text-foreground" aria-hidden="true" />
             </Button>
           )}
           <Button 
             variant="ghost" 
-            size="icon" 
+            size="icon"
+            className="size-11"
             onClick={handleMenuToggle}
             data-testid="button-menu"
             aria-label={effectiveMenuOpen ? "Close menu" : "Open menu"}
             aria-expanded={effectiveMenuOpen}
           >
-            <Menu className="h-6 w-6 text-foreground" aria-hidden="true" />
+            <Menu className="size-5 text-foreground" aria-hidden="true" />
           </Button>
         </div>
-        <h1 className="font-display text-xl font-medium flex-1 text-foreground" data-testid="text-page-title">
-          {title}
-        </h1>
-        <NotificationBell />
-        {rightContent}
+        {planning && <>
+          <Link href="/command-center" aria-label={path==="/home/tools"?"Return to lake home":"Return home"}><Brand /></Link>
+          <div className="flex items-center"><HomeSearch /><NotificationBell /></div>
+        </>}
+        {!planning && <div className="flex flex-1 min-w-0 items-center gap-2">
+          {icon && <span aria-hidden="true" className="shrink-0">{icon}</span>}
+          <div className="min-w-0">
+            <h1 className="font-display truncate text-lg font-medium text-foreground" data-testid="text-page-title">{title}</h1>
+            {(subtitle || description) && <p className="text-xs text-muted-foreground truncate" title={subtitle || description}>{subtitle || description}</p>}
+          </div>
+        </div>}
+        {!planning && <>{showSearch && <HomeSearch />}<NotificationBell />{rightContent}</>}
       </header>
-      {/* Spacer pushes page content below the fixed header */}
-      <div className="page-header-spacer" aria-hidden="true" />
+      {planning && <div className="dw-plan-title">
+        <div>
+          <h1 data-testid="text-page-title">{title}</h1>
+          {(subtitle || description) && <p>{subtitle || description}</p>}
+        </div>
+        {rightContent}
+      </div>}
+      {tourId && help[path] && <details className="dw-tool-help" key={path}>
+        <summary>How to use {help[path][0]}</summary>
+        <p>{help[path][1]}</p>
+        <button type="button" onClick={event=>{
+          event.currentTarget.closest("details")?.removeAttribute("open");
+          startTutorial(tourId,true);
+        }}>Show me the controls</button>
+      </details>}
+      {!planning && placement === "fixed" && <div className="page-header-spacer" aria-hidden="true" />}
 
       {/* Use new navigation if feature flag is enabled */}
       {useNewNavigation ? (

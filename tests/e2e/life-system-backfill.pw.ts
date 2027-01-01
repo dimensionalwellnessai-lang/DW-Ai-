@@ -38,7 +38,7 @@ test.describe("Life System backfill banner", () => {
       try {
         await applyAuth(context, user);
         const page = await context.newPage();
-        await setOnboardingCompleted(page);
+        await setOnboardingCompleted(page, user.userId);
 
         // First visit: backfill happens server-side, then the client persists
         // the carried summary to per-user localStorage and shows the banner.

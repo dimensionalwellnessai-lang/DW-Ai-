@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 /**
  * Plans Workspace routes — projects, milestones, artifacts, and a plan-scoped
  * DW chat. Builds on the existing `projects`, `projectChats`,
@@ -167,7 +168,7 @@ async function generatePlanSummary(
   history: ChatTurn[],
   milestones: ProjectMilestone[],
 ): Promise<string | null> {
-  if (!getAiConfigStatus().configured) return null;
+  if (process.env.DWAI_CHAT_LOCAL_ONLY==="1" || !getAiConfigStatus().configured) return null;
   const openTitles = milestones.filter((m) => !m.doneAt).slice(0, 5).map((m) => m.title);
   const doneCount = milestones.filter((m) => m.doneAt).length;
   const recentChat = history
@@ -188,7 +189,7 @@ async function generatePlanSummary(
     .join("\n");
   try {
     const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [
         { role: "system", content: "You are DW, summarizing the current state of one of the user's plans in a single calm sentence." },
         { role: "user", content: prompt },
@@ -729,9 +730,9 @@ export function registerPlansRoutes(app: Express): void {
 
       let assistantText: string;
       let history: ChatTurn[] = [];
-      if (!aiConfig.configured) {
+      if (process.env.DWAI_CHAT_LOCAL_ONLY==="1" || !aiConfig.configured) {
         assistantText =
-          "I'm having a small moment on my end — try again in a moment. In the meantime, I've saved your message to this plan's thread.";
+          "Saved in this project. Live AI is unavailable. You can add a milestone or keep notes here.";
       } else {
         history = await loadPlanChatMessages(req.params.id, userId);
         const planContext = await buildPlanChatContext(project, userId);
@@ -793,7 +794,7 @@ export function registerPlansRoutes(app: Express): void {
       if (!project) return res.status(404).json({ error: "Plan not found." });
 
       const aiConfig = getAiConfigStatus();
-      if (!aiConfig.configured) {
+      if (process.env.DWAI_CHAT_LOCAL_ONLY==="1" || !aiConfig.configured) {
         return res.json({ proposals: [] });
       }
 
@@ -818,7 +819,7 @@ export function registerPlansRoutes(app: Express): void {
       const proposals: { title: string }[] = [];
       try {
         const completion = await openai.chat.completions.create({
-          model: "gpt-4o-mini",
+          model: DW_TEXT_MODEL,
           messages: [
             { role: "system", content: "You are DW, a calm planning partner. Reply with JSON only." },
             { role: "user", content: prompt },

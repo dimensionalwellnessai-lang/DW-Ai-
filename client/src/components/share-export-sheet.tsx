@@ -150,7 +150,7 @@ export function ShareExportSheet({
                 {actionState === "copied-link" ? "Copied!" : "Copy link"}
               </p>
               <p className="text-xs text-muted-foreground">
-                {typeof navigator !== "undefined" && navigator.share
+                {typeof navigator !== "undefined" && typeof navigator.share === "function"
                   ? "Open the share sheet"
                   : "Copy a shareable URL"}
               </p>

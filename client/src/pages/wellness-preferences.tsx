@@ -87,6 +87,7 @@ export default function WellnessPreferencesPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/wellness-preferences'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/cosmic/consent'] });
       toast({
         title: "Preferences saved",
         description: "Your wellness preferences have been updated.",
@@ -270,12 +271,14 @@ export default function WellnessPreferencesPage() {
 
             <div className="flex items-center justify-between">
               <div className="space-y-0.5">
-                <Label className="text-base">Cosmic Insights</Label>
-                <p className="text-sm text-muted-foreground">
-                  Daily horoscopes, birth chart, moon phases
+                <Label htmlFor="wellness-cosmic-insights" className="text-base">Cosmic Insights</Label>
+                <p id="wellness-cosmic-description" className="text-sm text-muted-foreground">
+                  Show Cosmic Hub on Home and allow DW to mention general astrology themes.
                 </p>
               </div>
               <Checkbox
+                id="wellness-cosmic-insights"
+                aria-describedby="wellness-cosmic-description"
                 checked={astrologyEnabled}
                 onCheckedChange={(checked) => setAstrologyEnabled(checked as boolean)}
               />

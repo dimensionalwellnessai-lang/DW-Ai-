@@ -1,11 +1,20 @@
 import type { Express } from "express";
 import { z } from "zod";
+import { and, eq, sql } from "drizzle-orm";
+import { coachingModeEnum, feedInteractions } from "@shared/schema";
+import { discoveryGuidePath, discoveryInteractionType, getDiscoveryGuide } from "@shared/home-discovery";
 
 import { storage } from "../storage";
+import { db } from "../db";
 import { requireAuth } from "./_shared";
 import { DISCOVER_STATIC_LIBRARY } from "../discover-static";
 import { buildCompanionContext } from "../lib/companion-context";
 import { rankFeedItems } from "../feed-engine";
+import { registerLifeOsRoutes } from "./life-os";
+import { registerDailyCheckinRoutes } from "./daily-checkins";
+import { registerLearningPreferencesRoutes } from "./learning-preferences";
+import { invalidateUserContext } from "../lib/user-context";
+import { fetchJourneyView } from "../lib/transformation-chat";
 
 const STATIC_FEED_CREATED_AT = "2026-08-31T00:00:00.000Z";
 
@@ -19,25 +28,74 @@ function inferRoute(type: string, category?: string | null): string | null {
 }
 
 export function registerExperienceStateRoutes(app: Express): void {
+  registerLifeOsRoutes(app);
+  registerDailyCheckinRoutes(app);
+  registerLearningPreferencesRoutes(app);
+
+  app.get("/api/coach-mode", requireAuth, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(404).json({ error: "Account not found." });
+      res.json({ coachingMode: z.enum(coachingModeEnum).catch("gentle").parse(user.coachingMode) });
+    } catch {
+      res.status(503).json({ error: "Coaching preferences unavailable." });
+    }
+  });
+
+  app.patch("/api/coach-mode", requireAuth, async (req, res) => {
+    const parsed = z.object({
+      coachingMode: z.enum(coachingModeEnum),
+      expectedOwner: z.string().min(1).optional(),
+    }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Choose a supported coaching style." });
+
+    const userId = req.session.userId!;
+    const { coachingMode, expectedOwner } = parsed.data;
+    if (expectedOwner && expectedOwner !== userId) return res.status(409).json({ error: "Your account changed before saving." });
+
+    try {
+      const user = await storage.updateUser(userId, { coachingMode });
+      if (!user) return res.status(404).json({ error: "Account not found." });
+      invalidateUserContext(userId);
+      res.json({ coachingMode: user.coachingMode });
+    } catch {
+      res.status(503).json({ error: "Coaching preferences could not be saved." });
+    }
+  });
+
+  // One read-only view, reused by Today, Life Blueprint and The Current.
+  app.get("/api/transformation", requireAuth, async (req, res) => {
+    try {
+      res.set("Cache-Control", "private, no-store");
+      res.json(await fetchJourneyView(req.session.userId!));
+    } catch {
+      res.status(503).json({ error: "Journey progress is temporarily unavailable." });
+    }
+  });
+
   app.get("/api/feed", async (req, res) => {
     const querySchema = z.object({
       search: z.string().optional(),
       filter: z.string().optional(),
       sort: z.enum(["relevant", "latest"]).optional(),
+      scope: z.enum(["personalized", "browse"]).optional(),
       cursor: z.coerce.number().int().min(0).optional(),
       limit: z.coerce.number().int().min(1).max(50).optional(),
     });
 
     try {
-      const { search = "", filter = "all", sort = "relevant", cursor = 0, limit = 12 } = querySchema.parse(req.query);
+      const { search = "", filter = "all", sort = "relevant", cursor = 0, limit = 12, scope } = querySchema.parse(req.query);
       const userId = req.session.userId;
-      const [wellness, interactions, savedContent, companionContext] = await Promise.all([
+      const personalized = !!userId && scope !== "browse";
+      const [wellness, interactions, savedContent, companionContext, journey] = await Promise.all([
         storage.getWellnessContent(),
         userId
           ? storage.getFeedInteractions(userId, ["like", "favorite", "save", "hide", "not_interested"])
           : Promise.resolve([]),
         userId ? storage.getSavedContent(userId) : Promise.resolve([]),
-        userId ? buildCompanionContext(userId) : Promise.resolve(null),
+        personalized ? buildCompanionContext(userId) : Promise.resolve(null),
+        personalized ? fetchJourneyView(userId).catch(() => null) : Promise.resolve(null),
       ]);
 
       const latestActions = new Map<string, Set<string>>();
@@ -82,8 +140,8 @@ export function registerExperienceStateRoutes(app: Express): void {
         })),
         {
           id: "dw-cosmic-update",
-          title: "Current Activation Update",
-          description: "Quick read on today's active currents and likely static points.",
+          title: "Explore a Cosmic reflection",
+          description: "An optional astrology prompt to reflect on your day.",
           type: "cosmic_update",
           category: "cosmic",
           source: "DW Signals",
@@ -95,12 +153,12 @@ export function registerExperienceStateRoutes(app: Express): void {
         },
         {
           id: "dw-audio-reset",
-          title: "3-minute grounding audio reset",
-          description: "A short audio to ground the wire when zones feel flickery.",
+          title: "Take a quiet minute",
+          description: "Explore a short grounding practice, with or without sound.",
           type: "audio",
           category: "rest",
-          source: "DW Audio",
-          duration: "3 min",
+          source: "Spiritual practices",
+          duration: null,
           thumbnail: null,
           url: "dw:audio-reset",
           route: "/spiritual",
@@ -108,8 +166,8 @@ export function registerExperienceStateRoutes(app: Express): void {
         },
         {
           id: "dw-meme-static",
-          title: "Mercury static meme drop",
-          description: "Light, nostalgic meme content for communication static days.",
+          title: "A small moment of humor",
+          description: "My brain opened 18 tabs and now I’m trying to find the one playing music.",
           type: "meme",
           category: "fun",
           source: "DW Fun",
@@ -131,7 +189,7 @@ export function registerExperienceStateRoutes(app: Express): void {
             hidden: actions.has("hide") || actions.has("not_interested"),
           };
         })
-        .filter((item) => !item.hidden)
+        .filter((item) => !item.hidden && (!scope || filter !== "all" || item.type !== "cosmic_update"))
         .map(({ hidden, ...item }) => item);
 
       const fallbackContext = {
@@ -170,6 +228,8 @@ export function registerExperienceStateRoutes(app: Express): void {
 
       const ranked = rankFeedItems(baseItems, {
         context: companionContext ?? fallbackContext,
+        personalized,
+        journeyFocus: journey?.status === "active" ? journey.lesson ?? undefined : undefined,
         query,
         filter,
         sort,
@@ -189,10 +249,19 @@ export function registerExperienceStateRoutes(app: Express): void {
 
   app.get("/api/feed/interactions", requireAuth, async (req, res) => {
     try {
+      const userId = req.session.userId!;
+      if (req.query.scope === discoveryInteractionType) {
+        res.set("Cache-Control", "private, no-store");
+        if (req.query.expectedOwner !== userId) return res.status(409).json({ error: "The signed-in account changed." });
+        const items = await db.selectDistinct({ contentId: feedInteractions.contentId }).from(feedInteractions)
+          .where(and(eq(feedInteractions.userId, userId), eq(feedInteractions.contentType, discoveryInteractionType),
+            eq(feedInteractions.action, "hide"), eq(feedInteractions.state, "active")));
+        return res.json({ ownerId: userId, dismissedIds: items.map(item => item.contentId).filter((id): id is string => !!id) });
+      }
       const action = typeof req.query.action === "string" ? req.query.action : undefined;
       const items = action
-        ? await storage.getFeedInteractionsByAction(req.session.userId!, action)
-        : await storage.getFeedInteractions(req.session.userId!);
+        ? await storage.getFeedInteractionsByAction(userId, action)
+        : await storage.getFeedInteractions(userId);
       res.json({ items });
     } catch (error) {
       console.error("GET /api/feed/interactions error:", error);
@@ -210,12 +279,33 @@ export function registerExperienceStateRoutes(app: Express): void {
       collectionKey: z.string().optional(),
       topic: z.string().optional(),
       state: z.enum(["active", "cleared"]).optional(),
+      expectedOwner: z.string().min(1).optional(),
     });
 
     try {
       const body = bodySchema.parse(req.body);
+      const userId = req.session.userId!;
+      if (body.contentType === discoveryInteractionType) {
+        if (body.expectedOwner !== userId) return res.status(409).json({ error: "The signed-in account changed." });
+        const guide = getDiscoveryGuide(body.contentId ?? null);
+        if (!guide || body.action !== "hide" || body.state === "cleared") {
+          return res.status(400).json({ error: "Choose a Discovery guide to dismiss." });
+        }
+        await db.transaction(async tx => {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${discoveryInteractionType}:${userId}:${guide.id}`}))`);
+          const [receipt] = await tx.select({ id: feedInteractions.id }).from(feedInteractions)
+            .where(and(eq(feedInteractions.userId, userId), eq(feedInteractions.contentId, guide.id),
+              eq(feedInteractions.contentType, discoveryInteractionType), eq(feedInteractions.action, "hide"), eq(feedInteractions.state, "active"))).limit(1);
+          if (!receipt) await tx.insert(feedInteractions).values({
+            userId, contentId: guide.id, contentType: discoveryInteractionType, contentTitle: guide.title,
+            contentUrl: discoveryGuidePath(guide.id), collectionKey: guide.category, action: "hide", state: "active",
+          });
+        });
+        res.set("Cache-Control", "private, no-store");
+        return res.json({ ownerId: userId, dismissedId: guide.id });
+      }
       const created = await storage.createFeedInteraction({
-        userId: req.session.userId!,
+        userId,
         contentId: body.contentId,
         contentType: body.contentType,
         contentTitle: body.contentTitle,

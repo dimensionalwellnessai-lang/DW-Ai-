@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 import { z } from "zod";
 
@@ -683,7 +684,7 @@ If the user did not share anything new this turn, return an empty "update": {}.`
       ];
 
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages,
         temperature: 0.7,
         max_tokens: 700,

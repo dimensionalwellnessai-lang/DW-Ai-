@@ -8,8 +8,10 @@
  *   <Route path="/dimension/:id" component={DimensionOverviewPage} />
  */
 
-import { useRoute } from "wouter";
+import { Link, useRoute } from "wouter";
 import { DimensionOverviewTemplate } from "@/components/DimensionOverviewTemplate";
+import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
 import type { SwitchId } from "@/lib/switch-storage";
 import { usePageMeta } from "@/hooks/use-page-meta";
 
@@ -35,12 +37,11 @@ export default function DimensionOverviewPage() {
 
   if (!isValidDimensionId(id)) {
     return (
-      <div className="flex items-center justify-center h-full p-8 text-center">
-        <div>
-          <p className="text-lg font-medium text-foreground mb-2">Dimension not found</p>
-          <p className="text-sm text-muted-foreground">
-            "{id}" is not a recognised life dimension.
-          </p>
+      <div>
+        <PageHeader title="Life dimension unavailable" showBack={false} />
+        <div className="mx-auto max-w-xl space-y-4 px-4 py-6">
+          <p className="text-sm text-muted-foreground">This link doesn’t match a life dimension. You can open Life areas to choose where to start.</p>
+          <Button asChild variant="outline"><Link replace href="/my-life?view=areas">Open Life areas</Link></Button>
         </div>
       </div>
     );

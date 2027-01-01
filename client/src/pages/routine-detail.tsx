@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { useJourneyNavigation } from "@/lib/journey-navigation";
 import { useState, useRef, useEffect } from "react";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { Button } from "@/components/ui/button";
@@ -26,22 +28,26 @@ import {
   updateSavedRoutineSteps,
   addGuestTask,
 } from "@/lib/guest-storage";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 
 export default function RoutineDetailPage() {
   usePageMeta("Routine", "Follow your personalized wellness routine step by step.");
   const params = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
   const { toast } = useToast();
+  const { user, hasKnownSession } = useAuth();
+  const ownerId = user?.id;
+  const journey = useJourneyNavigation();
 
   const routineId = params.id;
   const [routine, setRoutine] = useState(() =>
-    getSavedRoutines().find((r) => r.id === routineId) ?? null
+    getSavedRoutines(ownerId).find((r) => r.id === routineId) ?? null
   );
 
   const [checkedSteps, setCheckedSteps] = useState<Set<number>>(new Set());
   const [addingTaskIdx, setAddingTaskIdx] = useState<number | null>(null);
   const [showAddStep, setShowAddStep] = useState(false);
+  const [editing, edit] = useState<string | null>(null);
   const [newStepText, setNewStepText] = useState("");
   const newStepInputRef = useRef<HTMLInputElement>(null);
 
@@ -90,7 +96,7 @@ export default function RoutineDetailPage() {
   };
 
   const handleUse = () => {
-    updateRoutineLastUsed(routine.id);
+    updateRoutineLastUsed(routine.id, ownerId);
     setCheckedSteps(new Set());
     toast({
       title: "Routine started",
@@ -99,7 +105,7 @@ export default function RoutineDetailPage() {
   };
 
   const handleDelete = () => {
-    deleteRoutine(routine.id);
+    deleteRoutine(routine.id, ownerId);
     toast({
       title: "Routine deleted",
       description: `${routine.title} has been removed.`,
@@ -108,23 +114,37 @@ export default function RoutineDetailPage() {
   };
 
   const handleAddStepAsTask = async (step: string, idx: number) => {
+    if (!hasKnownSession || addingTaskIdx !== null) return;
     setAddingTaskIdx(idx);
     try {
-      const res = await apiRequest("POST", "/api/tasks", {
-        title: step,
-        dwSuggested: false,
-        linkedRoute: "/routines",
-      });
-      if (res.ok) {
-        toast({ title: "Added to tasks", description: `"${step}" is now in your task list.` });
-      } else {
-        throw new Error("api_failed");
+      if (!ownerId) {
+        addGuestTask(step, "routine");
+        toast({ title:"Saved to Tasks on this device", description:"Return as guest to see it." });
+        return;
       }
+      const task = await (await apiRequest("POST", "/api/tasks", {
+        expectedOwner:ownerId, title:step, dwSuggested:false, linkedRoute:"/routines",
+      })).json();
+      if (task.userId !== ownerId || !task.id) throw new Error("Could not confirm task");
+      await queryClient.invalidateQueries({queryKey:["/api/tasks"]});
+      toast({ title:"Added to Tasks" });
     } catch {
-      addGuestTask(step, "saved-routine");
-      toast({ title: "Added to tasks", description: `"${step}" saved to your tasks.` });
+      toast({title:"Couldn’t confirm the task",description:"Check Tasks before retrying. The original step is still here.", variant:"destructive"});
     } finally {
       setAddingTaskIdx(null);
+    }
+  };
+
+  const applySteps = () => {
+    const updated = editing?.split("\n").map(text=>text.trim()).filter(Boolean);
+    if (!updated?.length) return;
+    try {
+      updateSavedRoutineSteps(routine.id, updated, ownerId);
+      setRoutine({...routine, data:{...routineData, steps:updated}});
+      setCheckedSteps(new Set());
+      edit(null);
+    } catch {
+      toast({title:"Couldn’t confirm changes. Keep a copy and try again.",variant:"destructive"});
     }
   };
 
@@ -132,7 +152,7 @@ export default function RoutineDetailPage() {
     const text = newStepText.trim();
     if (!text) return;
     const updatedSteps = [...steps, text];
-    updateSavedRoutineSteps(routine.id, updatedSteps);
+    updateSavedRoutineSteps(routine.id, updatedSteps, ownerId);
     setRoutine((prev) =>
       prev
         ? { ...prev, data: { ...(prev.data as Record<string, unknown>), steps: updatedSteps } }
@@ -207,6 +227,11 @@ export default function RoutineDetailPage() {
               Steps ({steps.length})
             </h2>
 
+            {editing === null ? <button className="min-h-11 text-primary" onClick={()=>edit(steps.join("\n"))}>Adjust steps</button> :
+              <div className="space-y-2"><label>One step per line<textarea className="mt-2 block w-full p-3 rounded bg-background border" rows={7} value={editing} onChange={e=>edit(e.target.value)}/></label>
+                <Button disabled={!editing.trim()} onClick={applySteps}>Save steps</Button>
+                <Button variant="ghost" onClick={()=>edit(null)}>Cancel changes</Button>
+              </div>}
             {steps.length > 0 ? (
               <div className="space-y-2">
                 {steps.map((step, idx) => (
@@ -317,6 +342,7 @@ export default function RoutineDetailPage() {
         <Button
           className="w-full"
           size="lg"
+          disabled={!steps.length || editing!==null}
           onClick={handleUse}
           data-testid="button-use-routine"
         >

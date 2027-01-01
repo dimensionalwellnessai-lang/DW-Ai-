@@ -1,7 +1,8 @@
+import { DW_TEXT_MODEL } from "./openai-models";
 /**
  * Today brief generator.
  *
- * Given a user + their UserContextSnapshot, calls gpt-4o-mini with a focused
+ * Given a user + their UserContextSnapshot, calls the configured text model with a focused
  * prompt and parses the result into { summaryText, bullets }. Bullets are
  * typed (BriefBullet) so the client renders them consistently.
  *
@@ -240,7 +241,7 @@ export async function generateBriefForUser(
 
   try {
     const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [
         { role: "system", content: buildSystemPrompt(variant, allowedKinds, prefs?.toneNote ?? null) },
         { role: "user", content: userPrompt },

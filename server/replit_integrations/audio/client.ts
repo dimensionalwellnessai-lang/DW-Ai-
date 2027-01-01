@@ -1,3 +1,4 @@
+import { DW_TRANSCRIBE_MODEL, DW_AUDIO_CHAT_MODEL } from "../../lib/openai-models";
 import OpenAI, { toFile } from "openai";
 import { Buffer } from "node:buffer";
 import { spawn } from "child_process";
@@ -107,7 +108,7 @@ export async function ensureCompatibleFormat(
 
 /**
  * Voice Chat: User speaks, LLM responds with audio (audio-in, audio-out).
- * Uses gpt-audio model via Replit AI Integrations.
+ * Uses GPT Audio 1.5 via Replit AI Integrations.
  * Note: Browser records WebM/opus - convert to WAV using ffmpeg before calling this.
  */
 export async function voiceChat(
@@ -118,7 +119,7 @@ export async function voiceChat(
 ): Promise<{ transcript: string; audioResponse: Buffer }> {
   const audioBase64 = audioBuffer.toString("base64");
   const response = await openai.chat.completions.create({
-    model: "gpt-audio",
+    model: DW_AUDIO_CHAT_MODEL,
     modalities: ["text", "audio"],
     audio: { voice, format: outputFormat },
     messages: [{
@@ -154,7 +155,7 @@ export async function voiceChatStream(
 ): Promise<AsyncIterable<{ type: "transcript" | "audio"; data: string }>> {
   const audioBase64 = audioBuffer.toString("base64");
   const stream = await openai.chat.completions.create({
-    model: "gpt-audio",
+    model: DW_AUDIO_CHAT_MODEL,
     modalities: ["text", "audio"],
     audio: { voice, format: "pcm16" },
     messages: [{
@@ -182,7 +183,7 @@ export async function voiceChatStream(
 
 /**
  * Text-to-Speech: Converts text to speech verbatim.
- * Uses gpt-audio model via Replit AI Integrations.
+ * Uses GPT Audio 1.5 via Replit AI Integrations.
  */
 export async function textToSpeech(
   text: string,
@@ -190,7 +191,7 @@ export async function textToSpeech(
   format: "wav" | "mp3" | "flac" | "opus" | "pcm16" = "wav"
 ): Promise<Buffer> {
   const response = await openai.chat.completions.create({
-    model: "gpt-audio",
+    model: DW_AUDIO_CHAT_MODEL,
     modalities: ["text", "audio"],
     audio: { voice, format },
     messages: [
@@ -204,7 +205,7 @@ export async function textToSpeech(
 
 /**
  * Streaming Text-to-Speech: Converts text to speech with real-time streaming.
- * Uses gpt-audio model via Replit AI Integrations.
+ * Uses GPT Audio 1.5 via Replit AI Integrations.
  * Note: Streaming only supports pcm16 output format.
  */
 export async function textToSpeechStream(
@@ -212,7 +213,7 @@ export async function textToSpeechStream(
   voice: "alloy" | "echo" | "fable" | "onyx" | "nova" | "shimmer" = "alloy"
 ): Promise<AsyncIterable<string>> {
   const stream = await openai.chat.completions.create({
-    model: "gpt-audio",
+    model: DW_AUDIO_CHAT_MODEL,
     modalities: ["text", "audio"],
     audio: { voice, format: "pcm16" },
     messages: [
@@ -235,7 +236,7 @@ export async function textToSpeechStream(
 
 /**
  * Speech-to-Text: Transcribes audio using dedicated transcription model.
- * Uses gpt-4o-mini-transcribe for accurate transcription.
+ * Uses gpt-transcribe for accurate transcription.
  */
 export async function speechToText(
   audioBuffer: Buffer,
@@ -244,14 +245,14 @@ export async function speechToText(
   const file = await toFile(audioBuffer, `audio.${format}`);
   const response = await openai.audio.transcriptions.create({
     file,
-    model: "gpt-4o-mini-transcribe",
+    model: DW_TRANSCRIBE_MODEL,
   });
   return response.text;
 }
 
 /**
  * Streaming Speech-to-Text: Transcribes audio with real-time streaming.
- * Uses gpt-4o-mini-transcribe for accurate transcription.
+ * Uses gpt-transcribe for accurate transcription.
  */
 export async function speechToTextStream(
   audioBuffer: Buffer,
@@ -260,7 +261,7 @@ export async function speechToTextStream(
   const file = await toFile(audioBuffer, `audio.${format}`);
   const stream = await openai.audio.transcriptions.create({
     file,
-    model: "gpt-4o-mini-transcribe",
+    model: DW_TRANSCRIBE_MODEL,
     stream: true,
   });
 

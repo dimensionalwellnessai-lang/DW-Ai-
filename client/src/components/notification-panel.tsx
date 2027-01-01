@@ -10,6 +10,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 
 const TYPE_META: Record<string, { icon: React.ReactNode; color: string; label: string }> = {
+  operating_cycle: { icon: <Bell className="h-4 w-4" />, color: "text-primary", label: "Life headquarters" },
   dw_affirmation: { icon: <Sparkles className="h-4 w-4" />, color: "text-violet-500", label: "DW Insight" },
   dw_insight: { icon: <Sparkles className="h-4 w-4" />, color: "text-violet-500", label: "DW Insight" },
   accountability: { icon: <CheckCheck className="h-4 w-4" />, color: "text-green-500", label: "Accountability" },
@@ -26,6 +27,7 @@ interface Notification {
   read: boolean;
   actionUrl?: string;
   created_at?: string;
+  createdAt?: string;
 }
 
 interface NotificationPanelProps {
@@ -84,6 +86,8 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
       case "dw_affirmation":
       case "dw_insight":
         return "/insights";
+      case "operating_cycle":
+        return "/command-center";
       case "accountability":
         return "/accountability";
       case "friend_request":
@@ -99,6 +103,8 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
       case "dw_affirmation":
       case "dw_insight":
         return "Open in Insights";
+      case "operating_cycle":
+        return "Open headquarters";
       case "accountability":
         return "Open Accountability";
       case "friend_request":
@@ -180,7 +186,7 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
                       <div className="flex-1 min-w-0 pr-2">
                         <div className="flex items-center gap-2 mb-0.5">
                           <span className="text-xs font-medium text-muted-foreground">{meta.label}</span>
-                          <span className="text-xs text-muted-foreground/60">{formatTime(notif.created_at)}</span>
+                          <span className="text-xs text-muted-foreground/60">{formatTime(notif.createdAt ?? notif.created_at)}</span>
                         </div>
                         <p className="text-sm font-medium leading-snug" data-testid={`text-notif-title-${notif.id}`}>{notif.title}</p>
                         <p
@@ -247,14 +253,14 @@ export function NotificationBell() {
       <Button
         variant="ghost"
         size="icon"
-        className="relative h-9 w-9"
+        className="relative size-11"
         onClick={() => setPanelOpen(true)}
         data-testid="button-notification-bell"
         aria-label="Notifications"
       >
-        <Bell className="h-5 w-5 text-foreground" />
+        <Bell className="h-5 w-5 text-foreground" aria-hidden="true" />
         {count > 0 && (
-          <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center leading-none">
+          <span aria-hidden="true" className="absolute top-1 right-1 w-4 h-4 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center leading-none">
             {count > 9 ? "9+" : count}
           </span>
         )}

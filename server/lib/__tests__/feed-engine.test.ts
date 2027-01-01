@@ -1,3 +1,4 @@
+import { lessonForDay } from "@shared/transformation";
 import { describe, expect, it } from "vitest";
 import { rankFeedItems, type FeedEngineItem } from "../../feed-engine";
 
@@ -65,19 +66,23 @@ const items: FeedEngineItem[] = [
 ];
 
 describe("rankFeedItems", () => {
-  it("adds why-for-you and paging metadata", () => {
-    const result = rankFeedItems(items, {
+  it("explains real saved-interest matches and omits unrelated context in general browsing", () => {
+    const subject = { ...items[0], title: "Simple fitness practice" };
+    const options = {
       context,
       query: "",
       filter: "all",
-      sort: "relevant",
+      sort: "relevant" as const,
       offset: 0,
       limit: 1,
-    });
+    };
+    const result = rankFeedItems([subject], options);
 
     expect(result.items).toHaveLength(1);
-    expect(result.items[0].whyForYou).toContain("Zone");
+    expect(result.items[0].whyForYou).toBe("Matches your saved interest in fitness");
     expect(typeof result.hasMore).toBe("boolean");
+    expect(rankFeedItems([subject], { ...options, personalized: false }).items[0].whyForYou).toBeUndefined();
+    expect(rankFeedItems(items, options).items[0].whyForYou).toBeUndefined();
   });
 
   it("filters searches by text match before personalization boosts", () => {
@@ -101,7 +106,7 @@ describe("rankFeedItems", () => {
     expect(result.items).toHaveLength(0);
   });
 
-  it("preserves latest ordering within each bucket while balancing the mix", () => {
+  it("honors explicit Latest ordering across all buckets", () => {
     const result = rankFeedItems(
       [
         {
@@ -138,8 +143,17 @@ describe("rankFeedItems", () => {
     expect(result.items.map((item) => item.id)).toEqual([
       "constructive-new",
       "recreational-new",
-      "constructive-old",
       "recreational-old",
+      "constructive-old",
     ]);
   });
+});
+
+it("keeps the constructive journey focus balanced with entertainment in Relevant mode", () => {
+  const lesson = lessonForDay(2)!;
+  const related = {...items[0], id:"related", title:lesson.searchTerms, description:lesson.title};
+  const result = rankFeedItems([related, items[1]],{context,journeyFocus:lesson,query:"",filter:"all",sort:"relevant",offset:0,limit:2});
+  expect(result.items.map(i=>i.id)).toContain("related");
+  expect(result.items.map(i=>i.id)).toContain(items[1].id);
+  expect(result.items.find(i=>i.id==="related")?.whyForYou).toContain("current journey theme");
 });

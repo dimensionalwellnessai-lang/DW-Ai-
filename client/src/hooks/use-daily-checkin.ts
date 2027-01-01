@@ -7,7 +7,8 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
-import { getQueryFn, apiRequest } from "@/lib/queryClient";
+import { apiRequest } from "@/lib/queryClient";
+import { format } from "date-fns";
 import {
   getTodayGuestCheckin,
   upsertGuestDailyCheckin,
@@ -32,7 +33,7 @@ export interface SubmitCheckinInput {
 }
 
 function getTodayDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  return format(new Date(), "yyyy-MM-dd");
 }
 
 // ── Public hook ────────────────────────────────────────────────────────────────
@@ -45,8 +46,8 @@ export function useDailyCheckin() {
 
   // Auth: fetch from API (only when logged in)
   const authTodayQuery = useQuery<DailyCheckinData | null>({
-    queryKey: ["/api/daily-checkins/today"],
-    queryFn: getQueryFn({ on401: "returnNull" }),
+    queryKey: ["daily-checkins", user?.id, "today", today],
+    queryFn: async () => (await apiRequest("GET", `/api/daily-checkins/today?date=${today}`)).json(),
     enabled: isLoggedIn,
     retry: false,
   });
@@ -60,14 +61,15 @@ export function useDailyCheckin() {
   });
 
   const authMutation = useMutation({
-    mutationFn: async (input: SubmitCheckinInput) => {
-      const res = await apiRequest("POST", "/api/daily-checkins", input);
+    networkMode: "always",
+    mutationFn: async ({ input, owner }: { input: SubmitCheckinInput; owner: string }) => {
+      const res = await apiRequest("POST", "/api/daily-checkins", { ...input, expectedOwner: owner });
       return res.json() as Promise<DailyCheckinData>;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["/api/daily-checkins/today"] });
-      // Invalidate all recent-checkin queries (key prefix match)
-      qc.invalidateQueries({ queryKey: ["/api/daily-checkins/recent"], exact: false });
+    onSuccess: (checkin, { owner }) => {
+      if (qc.getQueryData<{ user?: { id?: string } }>(["/api/auth/me"])?.user?.id !== owner) return;
+      qc.setQueryData(["daily-checkins", owner, "today", checkin.date], checkin);
+      void qc.invalidateQueries({ queryKey: ["daily-checkins", owner, "recent"] });
     },
   });
 
@@ -86,12 +88,13 @@ export function useDailyCheckin() {
     },
   });
 
-  if (isLoggedIn) {
+  if (user) {
     return {
       todayCheckin: authTodayQuery.data ?? null,
       isLoading: authLoading || authTodayQuery.isLoading,
-      submitCheckin: authMutation.mutateAsync,
+      submitCheckin: (input: SubmitCheckinInput) => authMutation.mutateAsync({ input, owner: user.id }),
       isSubmitting: authMutation.isPending,
+      submissionFailed: authMutation.isError,
       today,
     };
   }
@@ -101,6 +104,7 @@ export function useDailyCheckin() {
     isLoading: authLoading || guestTodayQuery.isLoading,
     submitCheckin: guestMutation.mutateAsync,
     isSubmitting: guestMutation.isPending,
+    submissionFailed: guestMutation.isError,
     today,
   };
 }
@@ -110,10 +114,11 @@ export function useDailyCheckin() {
 export function useRecentCheckins(days = 14) {
   const { user, isLoading: authLoading } = useAuth();
   const isLoggedIn = Boolean(user);
+  const today = getTodayDate();
 
   const authQuery = useQuery<DailyCheckinData[] | null>({
-    queryKey: [`/api/daily-checkins/recent?days=${days}`],
-    queryFn: getQueryFn({ on401: "returnNull" }),
+    queryKey: ["daily-checkins", user?.id, "recent", today, days],
+    queryFn: async () => (await apiRequest("GET", `/api/daily-checkins/recent?days=${days}&date=${today}`)).json(),
     enabled: isLoggedIn,
     retry: false,
   });

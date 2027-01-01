@@ -5,6 +5,7 @@ import { requireAuth } from "./_shared";
 import { sendPartnerInviteEmail } from "../email";
 import * as accountability from "../accountability";
 import { storage } from "../storage";
+import { hasMissedPreviousCheckIn } from "../lib/check-in-history";
 import {
   markSingleReminderCancelled,
   clearSingleReminderCancellation,
@@ -198,7 +199,7 @@ export function registerAccountabilityRoutes(app: Express): void {
           invite.requesterEmail,
           invite.inviteToken,
         ).catch((err) => {
-          console.error("Failed to send partner invite email:", err);
+          console.error("DW-INVITE-MAIL");
           return false;
         });
       }
@@ -214,7 +215,7 @@ export function registerAccountabilityRoutes(app: Express): void {
       ) {
         return res.status(400).json({ error: message });
       }
-      console.error("Partner invite error:", error);
+      console.error("DW-INVITE-SEND");
       res.status(500).json({ error: "Failed to send invite." });
     }
   });
@@ -226,23 +227,27 @@ export function registerAccountabilityRoutes(app: Express): void {
       const userId = req.session.userId!;
       const active = await accountability.getActivePartnership(userId);
       const pending = await accountability.getPendingOutgoingInvites(userId);
-      res.json({ active, pending });
+      if (!active) return res.json({ active: null, pending });
+      // Only a sender's pending links are still needed for the Copy action.
+      const { inviteToken: _used, ...partner } = active.partner;
+      res.json({ active: { ...active, partner }, pending });
     } catch (error) {
-      console.error("Get partner error:", error);
+      console.error("DW-INVITE-STATUS");
       res.status(500).json({ error: "Failed to load partner info." });
     }
   });
 
   // GET /api/accountability/partner/invite/:token
-  // Public-ish: look up an invite by token (used on the accept-invite page)
-  app.get("/api/accountability/partner/invite/:token", async (req, res) => {
+  // The recipient sees contact details only after signing in with the invited email.
+  app.get("/api/accountability/partner/invite/:token", requireAuth, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     try {
       const { token } = req.params;
       if (!token || token.length !== 64 || !/^[0-9a-f]+$/.test(token)) {
         return res.status(400).json({ error: "Invalid token." });
       }
-      const invite = await accountability.getInviteByToken(token);
-      if (!invite || invite.status !== "pending") {
+      const invite = await accountability.getInviteForRecipient(token, req.session.userId!);
+      if (!invite) {
         return res.status(404).json({ error: "Invite not found or already used." });
       }
       // Only expose safe fields to the client
@@ -253,7 +258,7 @@ export function registerAccountabilityRoutes(app: Express): void {
         invitedAt: invite.invitedAt,
       });
     } catch (error) {
-      console.error("Get invite by token error:", error);
+      console.error("DW-INVITE-READ");
       res.status(500).json({ error: "Failed to look up invite." });
     }
   });
@@ -270,9 +275,10 @@ export function registerAccountabilityRoutes(app: Express): void {
       if (!result) {
         return res.status(400).json({ error: "Invite is invalid, expired, or already used." });
       }
-      res.json({ success: true, partner: result });
+      const { inviteToken: _used, ...partner } = result;
+      res.json({ success: true, partner });
     } catch (error) {
-      console.error("Accept partner invite error:", error);
+      console.error("DW-INVITE-ACCEPT");
       res.status(500).json({ error: "Failed to accept invite." });
     }
   });
@@ -291,7 +297,7 @@ export function registerAccountabilityRoutes(app: Express): void {
       }
       res.json({ success: true });
     } catch (error) {
-      console.error("Decline partner invite error:", error);
+      console.error("DW-INVITE-DECLINE");
       res.status(500).json({ error: "Failed to decline invite." });
     }
   });
@@ -306,7 +312,7 @@ export function registerAccountabilityRoutes(app: Express): void {
       }
       res.json({ success: true });
     } catch (error) {
-      console.error("Unlink partner error:", error);
+      console.error("DW-INVITE-UNLINK");
       res.status(500).json({ error: "Failed to unlink partner." });
     }
   });
@@ -322,7 +328,7 @@ export function registerAccountabilityRoutes(app: Express): void {
       }
       res.json({ success: true });
     } catch (error) {
-      console.error("Cancel invite error:", error);
+      console.error("DW-INVITE-CANCEL");
       res.status(500).json({ error: "Failed to cancel invite." });
     }
   });
@@ -518,7 +524,11 @@ export function registerAccountabilityRoutes(app: Express): void {
       // Determine scenario
       // "needsCheckIn" = should show the modal now
       // "missedCheckIn" = they had a chance yesterday and didn't do it
-      const missedYesterday = !yesterdayCheckIn;
+      // A new account cannot have missed a reflection before it existed.
+      // Without trustworthy account history, do not infer a missed day.
+      const account = await storage.getUser(userId);
+      const firstDay = account?.onboardingCompletedAt ?? account?.createdAt;
+      const missedYesterday = hasMissedPreviousCheckIn(firstDay, now, !!yesterdayCheckIn);
 
       let needsCheckIn = false;
       let timeContext = "none";
@@ -550,9 +560,7 @@ export function registerAccountabilityRoutes(app: Express): void {
           needsCheckIn = true;
           timeContext = "missed_morning";
           contextTitle = "Yesterday slipped by";
-          contextBody = todayTaskCount > 0
-            ? `You had ${todayTaskCount} things on the agenda — before today starts, want to close out yesterday?`
-            : "Before today begins, want to close out yesterday with DW?";
+          contextBody = "Before today begins, want to reflect on yesterday with DW?";
           showMissedCount = true;
         } else if (isMorning && missedYesterday) {
           // Morning, missed yesterday

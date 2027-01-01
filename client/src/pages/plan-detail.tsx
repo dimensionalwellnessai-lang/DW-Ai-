@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useRoute, useLocation } from "wouter";
+import { Link, useRoute, useLocation, useSearch } from "wouter";
+import { useJourneyNavigation } from "@/lib/journey-navigation";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -21,6 +22,7 @@ import remarkGfm from "remark-gfm";
 
 import { PageHeader } from "@/components/page-header";
 import { usePageMeta } from "@/hooks/use-page-meta";
+import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -62,12 +64,14 @@ const STATUS_LABEL: Record<ProjectStatus, string> = {
   done: "Done",
 };
 
-function PlanChatPanel({ planId }: { planId: string }) {
+function PlanChatPanel({ planId,input,setInput }: { planId:string;input:string;setInput:(value:string)=>void }) {
   const { toast } = useToast();
-  const [input, setInput] = useState("");
+
   const endRef = useRef<HTMLDivElement>(null);
 
-  const { data, isLoading } = useQuery<{ messages: ChatMessage[] }>({
+  const status=useQuery<{conversationLocalOnly:boolean}>({queryKey:["/api/ai/status"],retry:false});
+  const local=status.data?.conversationLocalOnly;
+  const { data, isLoading,isError,isPaused,refetch } = useQuery<{ messages: ChatMessage[] }>({
     queryKey: ["/api/plans", planId, "chat"],
   });
   const messages = data?.messages ?? [];
@@ -94,19 +98,19 @@ function PlanChatPanel({ planId }: { planId: string }) {
 
   const handleSend = () => {
     const text = input.trim();
-    if (!text) return;
+    if (!text||sendMutation.isPending||!navigator.onLine||isError||isPaused) return;
     sendMutation.mutate(text);
   };
 
   return (
     <div className="flex flex-col h-full min-h-[400px]">
       <div className="flex-1 overflow-auto p-4 space-y-3">
-        {isLoading ? (
+        {isError||isPaused?<div role="alert">Project chat unavailable. <Button onClick={()=>void refetch()}>Retry</Button></div>:isLoading ? (
           <div className="text-center text-muted-foreground py-8">Loading conversation…</div>
         ) : messages.length === 0 ? (
           <div className="text-center text-muted-foreground py-8 space-y-2">
             <Sparkles className="w-8 h-8 mx-auto opacity-50" />
-            <p className="text-sm">DW knows this plan. Start the conversation.</p>
+            <p className="text-sm">{local?"Keep a note here or add your first milestone.":"What would you like to work out about this project?"}</p>
           </div>
         ) : (
           messages.map((m, i) => (
@@ -139,17 +143,18 @@ function PlanChatPanel({ planId }: { planId: string }) {
         {sendMutation.isPending && (
           <div className="flex justify-start">
             <div className="rounded-lg px-3 py-2 bg-muted text-sm flex items-center gap-2">
-              <Loader2 className="w-3 h-3 animate-spin" /> DW is thinking…
+              <Loader2 className="w-3 h-3 animate-spin" /> {local?"Saving note…":"DW is thinking…"}
             </div>
           </div>
         )}
         <div ref={endRef} />
       </div>
+      {local&&<small role="status" className="px-4 pb-2">Live AI off · Messages save as project notes.</small>}
       <div className="border-t p-3 flex items-end gap-2">
         <Textarea
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Talk to DW about this plan…"
+          placeholder={local?"Add a project note":"Ask DW…"}
           rows={2}
           className="resize-none"
           data-testid="input-plan-chat"
@@ -162,7 +167,7 @@ function PlanChatPanel({ planId }: { planId: string }) {
         />
         <Button
           onClick={handleSend}
-          disabled={sendMutation.isPending || !input.trim()}
+          aria-label={local?"Save note":"Send"} disabled={sendMutation.isPending || !input.trim()||isError||isPaused}
           size="icon"
           data-testid="button-send-plan-chat"
         >
@@ -173,15 +178,26 @@ function PlanChatPanel({ planId }: { planId: string }) {
   );
 }
 
-function MilestonesPanel({ planId }: { planId: string }) {
+function MilestonesPanel({ planId, selectedId }: { planId: string; selectedId?: string | null }) {
   const { toast } = useToast();
   const [newTitle, setNewTitle] = useState("");
   const [newDue, setNewDue] = useState("");
   const [proposals, setProposals] = useState<{ title: string }[] | null>(null);
 
-  const { data: milestones = [] } = useQuery<ProjectMilestone[]>({
+  const { data: milestones, isPending, isError, fetchStatus, refetch } = useQuery<ProjectMilestone[]>({
     queryKey: ["/api/plans", planId, "milestones"],
   });
+  const selected = milestones?.some(milestone => milestone.id === selectedId);
+  const selectedRow = useRef<HTMLLIElement>(null);
+
+  useEffect(() => {
+    if (!selected) return;
+    const row = selectedRow.current;
+    // The responsive workspace renders both the mobile and desktop layouts.
+    if (!row?.getClientRects().length) return;
+    row.scrollIntoView({ block: "nearest" });
+    row.focus({ preventScroll: true });
+  }, [selected, selectedId]);
 
   const createMutation = useMutation({
     mutationFn: async (payload: { title: string; dueDate?: string | null }) => {
@@ -329,14 +345,23 @@ function MilestonesPanel({ planId }: { planId: string }) {
         </Button>
       </div>
 
-      {milestones.length === 0 ? (
+      {isPending && <p role="status" className="py-4 text-center text-sm text-muted-foreground">{fetchStatus === "paused" ? "Reconnect to load milestones." : "Loading milestones…"}</p>}
+      {isError && <div role="alert" className="flex items-center justify-between gap-2 text-sm">
+        <p>Milestones couldn’t refresh.</p>
+        <Button variant="outline" size="sm" onClick={() => void refetch()}>Retry</Button>
+      </div>}
+      {milestones && selectedId && !selected && <p role="status" className="pb-2 text-sm text-muted-foreground">That milestone is no longer in this plan.</p>}
+      {milestones?.length === 0 && (
         <p className="text-sm text-muted-foreground text-center py-4">No milestones yet.</p>
-      ) : (
+      )}
+      {!!milestones?.length && (
         <ul className="space-y-1.5">
           {milestones.map((m) => (
             <li
               key={m.id}
-              className="flex items-center gap-2 group"
+              ref={m.id === selectedId ? selectedRow : undefined}
+              tabIndex={m.id === selectedId ? -1 : undefined}
+              className={m.id === selectedId ? "group flex items-center gap-2 rounded-md bg-primary/10 outline outline-1 outline-primary/60" : "group flex items-center gap-2"}
               data-testid={`milestone-${m.id}`}
             >
               <Checkbox
@@ -703,16 +728,43 @@ export default function PlanDetailPage() {
   const [, params] = useRoute<{ planId: string }>("/plans/:planId");
   const [, navigate] = useLocation();
   const planId = params?.planId || "";
+  const search = useSearch();
+  const { replace } = useJourneyNavigation();
+  const query = new URLSearchParams(search);
+  const selectedMilestone = query.get("milestone");
+  const requestedTab = query.get("view");
+  const activeTab = selectedMilestone || requestedTab === "milestones" ? "milestones" : requestedTab === "artifacts" ? "artifacts" : "chat";
+  const planPath = "/plans/" + encodeURIComponent(planId);
+  const chooseTab = (tab: string) => {
+    query.delete("milestone");
+    if (tab === "chat") query.delete("view");
+    else query.set("view", tab);
+    replace(planPath + (query.size ? `?${query}` : ""));
+  };
   usePageMeta("Plan", "Plan workspace with DW conversation, milestones, and artifacts.");
   const { toast } = useToast();
+  const { user } = useAuth();
+  const scope=(user?.id??"guest")+":"+planId;
+  const [draft,setDraft]=useState({scope,text:""});
+  const chatProps={planId,input:draft.scope===scope?draft.text:"",setInput:(text:string)=>setDraft({scope,text})};
+  const [wide,setWide]=useState(()=>window.matchMedia?.("(min-width: 1024px)")?.matches??false);
+  useEffect(()=>{
+    const media=window.matchMedia?.("(min-width: 1024px)");
+    if(!media?.addEventListener)return;
+    const sync=()=>setWide(media.matches);
+    media.addEventListener("change",sync);
+    return ()=>media.removeEventListener("change",sync);
+  },[]);
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState("");
   const [editDesc, setEditDesc] = useState("");
   const [editStatus, setEditStatus] = useState<ProjectStatus>("active");
 
-  const { data: plan, isLoading, error } = useQuery<Project>({
+  const { data: plan, isPending, fetchStatus, error, refetch } = useQuery<Project>({
     queryKey: ["/api/plans", planId],
-    enabled: !!planId,
+    queryFn: async () => (await apiRequest("GET", `/api/plans/${encodeURIComponent(planId)}`)).json(),
+    enabled: !!planId && !!user,
+    retry: false,
   });
 
   type UpdatePlanPayload = {
@@ -745,21 +797,25 @@ export default function PlanDetailPage() {
     },
   });
 
-  if (!planId) return null;
-  if (isLoading) {
+  const errorCode = error instanceof Error ? error.message.split(":", 1)[0] : null;
+  const needsAccount = !user || errorCode === "401";
+  const unavailable = !planId || errorCode === "403" || errorCode === "404";
+  if (needsAccount || unavailable || !plan) {
+    const backPath = needsAccount ? "/my-life" : "/plans";
+    const login = "/login?" + new URLSearchParams({ returnTo: planPath + (search ? `?${search}` : "") });
+    const waiting = isPending && !needsAccount && !unavailable;
     return (
-      <div className="p-8 text-center text-muted-foreground">Loading plan…</div>
-    );
-  }
-  if (error || !plan) {
-    return (
-      <div className="p-8 text-center space-y-3">
-        <p className="text-muted-foreground">Plan not found.</p>
-        <Link href="/plans">
-          <Button variant="outline">
-            <ArrowLeft className="w-4 h-4 mr-1.5" /> Back to plans
-          </Button>
-        </Link>
+      <div>
+        <PageHeader title="Plan" placement="flow" backPath={backPath} replaceBack backLabel={needsAccount ? "Back to My Life" : "Back to plans"} />
+        <section className="mx-auto max-w-md space-y-3 px-5 py-8 text-center">
+          <h2 className="text-lg font-medium">
+            {needsAccount ? "Sign in to open this plan" : unavailable ? "Plan unavailable" : waiting ? "Opening your plan" : "Couldn’t load this plan"}
+          </h2>
+          {needsAccount ? <Button asChild className="min-h-11"><Link replace href={login}>Sign in</Link></Button>
+            : unavailable ? <p className="text-sm text-muted-foreground">Open a saved plan from your list.</p>
+              : waiting ? <p role="status" className="text-sm text-muted-foreground">{fetchStatus === "paused" ? "Reconnect to load this plan." : "Loading plan…"}</p>
+                : <Button variant="outline" className="min-h-11" onClick={() => void refetch()}>Retry</Button>}
+        </section>
       </div>
     );
   }
@@ -785,39 +841,36 @@ export default function PlanDetailPage() {
 
       <div className="flex-1 overflow-hidden">
         {/* Mobile: tabbed */}
-        <div className="lg:hidden h-full">
-          <Tabs defaultValue="chat" className="h-full flex flex-col">
+        {!wide?<div className="h-full">
+          <Tabs value={activeTab} onValueChange={chooseTab} className="h-full flex flex-col">
             <TabsList className="grid w-full grid-cols-3 mx-4 mt-3" style={{ width: "auto" }}>
               <TabsTrigger value="chat" data-testid="tab-chat">Chat</TabsTrigger>
               <TabsTrigger value="milestones" data-testid="tab-milestones">Milestones</TabsTrigger>
               <TabsTrigger value="artifacts" data-testid="tab-artifacts">Artifacts</TabsTrigger>
             </TabsList>
             <TabsContent value="chat" className="flex-1 overflow-hidden m-0">
-              <PlanChatPanel planId={planId} />
+              <PlanChatPanel key={scope} {...chatProps}/>
             </TabsContent>
             <TabsContent value="milestones" className="flex-1 overflow-auto p-4">
-              <MilestonesPanel planId={planId} />
+              <MilestonesPanel planId={planId} selectedId={selectedMilestone} />
             </TabsContent>
             <TabsContent value="artifacts" className="flex-1 overflow-auto p-4">
               <ArtifactsPanel planId={planId} />
             </TabsContent>
           </Tabs>
-        </div>
-
-        {/* Desktop: 3-panel grid */}
-        <div className="hidden lg:grid h-full grid-cols-[1fr_360px] gap-0">
+        </div>:<div className="grid h-full grid-cols-[1fr_360px] gap-0">
           <div className="border-r flex flex-col">
-            <PlanChatPanel planId={planId} />
+            <PlanChatPanel key={scope} {...chatProps}/>
           </div>
           <div className="flex flex-col overflow-hidden">
             <div className="p-4 border-b overflow-auto max-h-[40%]">
               <ArtifactsPanel planId={planId} />
             </div>
             <div className="p-4 overflow-auto flex-1">
-              <MilestonesPanel planId={planId} />
+            <MilestonesPanel planId={planId} selectedId={selectedMilestone} />
             </div>
           </div>
-        </div>
+        </div>}
       </div>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>

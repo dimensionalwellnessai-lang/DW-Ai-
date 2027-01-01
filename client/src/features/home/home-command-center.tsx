@@ -1,10 +1,19 @@
+import { useAuth } from "@/hooks/use-auth";
+import { ownerStorageKey } from "@/lib/onboarding";
+import { CommandCenterOrbit } from "@/components/home/command-center-orbit";
+import { AdaptiveHomeRail } from "./components/AdaptiveHomeRail";
+import { CosmicHomeShortcut } from "./components/CosmicHomeShortcut";
+import { HomeConversationComposer } from "./components/HomeConversationComposer";
+import { homeDaypart, useHomeClock } from "./home-daypart";
+import { useSupportExperience } from "@/hooks/use-support-experience";
+import { LifeShortcuts } from "./components/LifeShortcuts";
+import { HomeSearch } from "./components/HomeSearch";
 import { useState, useRef, useEffect, useCallback, useMemo, type ReactNode } from "react";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Input } from "@/components/ui/input";
-import { useLocation } from "wouter";
-import { Skeleton } from "@/components/ui/skeleton";
+import { JourneyLink, useJourneyNavigation, useJourneyScroll } from "@/lib/journey-navigation";
 import { HamburgerMenu } from "@/components/hamburger-menu";
 import { ProactiveCard } from "@/components/proactive-card";
 import type { ProactiveCardProps } from "@/components/proactive-card";
@@ -27,6 +36,7 @@ import {
   LifeBuoy,
   Menu,
   MessageCircle,
+  Moon,
   Pencil,
   RefreshCw,
   Sparkles,
@@ -39,24 +49,27 @@ import { JournalPromptSheet } from "@/components/mood/journal-prompt-sheet";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { DashboardCommandBlocks } from "./components/DashboardCommandBlocks";
+import { OperatingCycleCard } from "./components/OperatingCycleCard";
 import { buildDashboardAdaptiveState } from "./dashboard-adaptation";
+import { homeChatIntentHref } from "./home-chat-intent";
 import { EVENTS, trackEvent } from "@/lib/analytics";
 import type { OnboardingIntent, OnboardingReasonId, PriorityAssignment } from "@shared/onboardingPrioritization";
+import { discoveryResearchPath } from "@shared/home-discovery";
 
 const LS_VOICE_ONBOARDING_COMPLETED = "dw_voice_onboarding_completed";
 const LS_VOICE_ONBOARDING_SKIPPED = "dw_voice_onboarding_skipped";
 
-function isConversationalOnboardingDone(): boolean {
+function isConversationalOnboardingDone(owner?: string): boolean {
   try {
-    return localStorage.getItem(LS_VOICE_ONBOARDING_COMPLETED) === "true";
+    return localStorage.getItem(ownerStorageKey(LS_VOICE_ONBOARDING_COMPLETED,owner)) === "true";
   } catch {
     return false;
   }
 }
 
-function isConversationalOnboardingSkipped(): boolean {
+function isConversationalOnboardingSkipped(owner?: string): boolean {
   try {
-    return localStorage.getItem(LS_VOICE_ONBOARDING_SKIPPED) === "true";
+    return localStorage.getItem(ownerStorageKey(LS_VOICE_ONBOARDING_SKIPPED,owner)) === "true";
   } catch {
     return false;
   }
@@ -75,17 +88,17 @@ function todayDateKey(): string {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
-function isFinishSetupDismissedToday(): boolean {
+function isFinishSetupDismissedToday(owner?: string): boolean {
   try {
-    return localStorage.getItem(LS_FINISH_SETUP_DISMISSED_PREFIX + todayDateKey()) === "1";
+    return localStorage.getItem(ownerStorageKey(LS_FINISH_SETUP_DISMISSED_PREFIX + todayDateKey(),owner)) === "1";
   } catch {
     return false;
   }
 }
 
-function isLifeRefreshSnoozed(): boolean {
+function isLifeRefreshSnoozed(owner?: string): boolean {
   try {
-    const raw = localStorage.getItem(LS_LIFE_REFRESH_DISMISSED_AT);
+    const raw = localStorage.getItem(ownerStorageKey(LS_LIFE_REFRESH_DISMISSED_AT,owner));
     if (!raw) return false;
     const ts = Number(raw);
     if (!Number.isFinite(ts)) return false;
@@ -144,12 +157,7 @@ function getDynamicAffirmation(energyLevel: number | null, moodLevel: number | n
   return pool[idx];
 }
 
-function getGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 17) return "Good afternoon";
-  return "Good evening";
-}
+const greetings = { morning: "Good morning", midday: "Good afternoon", evening: "Good evening", night: "Good night" };
 
 function truncateDirection(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
@@ -157,10 +165,51 @@ function truncateDirection(value: string | null | undefined): string | null {
   return trimmed.length > 120 ? `${trimmed.slice(0, 117)}…` : trimmed;
 }
 
+const openedHomeSections = new Map<string, Set<string>>();
+
+function HomeDetails({ owner, testId, mode, label, children }: {
+  owner?: string;
+  testId: string;
+  mode?: string;
+  label: string;
+  children: ReactNode;
+}) {
+  const sectionOwner = owner ?? "guest";
+  const section = mode ? `${testId}:${mode}` : testId;
+  const [expanded, setExpanded] = useState(() => openedHomeSections.get(sectionOwner)?.has(section) ?? false);
+  return (
+    <details open={expanded} onToggle={event => {
+      const isOpen = event.currentTarget.open;
+      setExpanded(isOpen);
+      const sections = openedHomeSections.get(sectionOwner) ?? new Set<string>();
+      if (isOpen) sections.add(section);
+      else sections.delete(section);
+      openedHomeSections.set(sectionOwner, sections);
+    }} className="lake-disclosure" data-testid={testId}>
+      <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-3 text-sm font-medium">
+        {label}
+        <ChevronRight className="lake-disclosure-chevron size-4 shrink-0" aria-hidden="true" />
+      </summary>
+      <div className="space-y-4 pb-4">{children}</div>
+    </details>
+  );
+}
+
 export default function HomeCommandCenter() {
-  usePageMeta("Dashboard", "Your command center with adaptive guidance from DW.");
+  const { user } = useAuth();
+  const now = useHomeClock();
+  const daypart = homeDaypart(now);
+  const done = !!user?.onboardingCompleted || isConversationalOnboardingDone(user?.id);
+  const skipped = isConversationalOnboardingSkipped(user?.id);
+  usePageMeta("Home", "Your command center with adaptive guidance from DW.");
   const summary = useHomeSummary();
-  const [, navigate] = useLocation();
+  const homeSupport = useSupportExperience(user?.id);
+  const suppressPrompts = !!user && (!homeSupport.verified || homeSupport.quiet);
+  const { open: navigate } = useJourneyNavigation();
+  const homeScroll = useRef<HTMLDivElement>(null);
+  useJourneyScroll(`home:${user?.id ?? "guest"}`, homeScroll, !user || !homeSupport.isPending);
+  const checkedInWithLowCapacity = (summary.energyLevel ?? 10) <= 4 || (summary.moodLevel ?? 10) <= 4;
+  const holdDiscovery = suppressPrompts || checkedInWithLowCapacity;
   const [menuOpen, setMenuOpen] = useState(false);
   const [dismissedCards, setDismissedCards] = useState<Set<string>>(new Set());
   const [editingName, setEditingName] = useState(false);
@@ -180,6 +229,8 @@ export default function HomeCommandCenter() {
     "/api/schedule",
     "/api/calendar",
     "/api/today",
+    "/api/operating-cycle",
+    "/api/operating-cycle/proactive",
     "/api/dw/followups",
     "/api/dw/latestJournal",
     "/api/mood/today",
@@ -209,14 +260,16 @@ export default function HomeCommandCenter() {
   }, [invalidateHomeQueries]);
 
   const triggersQ = useQuery<TriggerEventListResponse>({
-    queryKey: ["/api/trigger-events"],
+    queryKey: ["/api/trigger-events", user?.id],
+    queryFn: async () => (await apiRequest("GET", "/api/trigger-events")).json(),
+    enabled: Boolean(user),
   });
   const weekStats = triggersQ.data?.week;
 
-  const showOnboardingCard = !isConversationalOnboardingDone() && !isConversationalOnboardingSkipped() && !isE2ETestMode();
+  const showOnboardingCard = !done && !skipped && !isE2ETestMode();
 
-  const [finishSetupDismissed, setFinishSetupDismissed] = useState(() => isFinishSetupDismissedToday());
-  const [lifeRefreshDismissed, setLifeRefreshDismissed] = useState(() => isLifeRefreshSnoozed());
+  const [finishSetupDismissed, setFinishSetupDismissed] = useState(() => isFinishSetupDismissedToday(user?.id));
+  const [lifeRefreshDismissed, setLifeRefreshDismissed] = useState(() => isLifeRefreshSnoozed(user?.id));
 
   const onboardingProfileQ = useQuery<{
     profile: {
@@ -232,13 +285,13 @@ export default function HomeCommandCenter() {
     } | null;
   }>({
     queryKey: ["/api/onboarding/profile"],
-    enabled: !isE2ETestMode(),
+    enabled: Boolean(user) && !isE2ETestMode(),
     retry: false,
     staleTime: 5 * 60 * 1000,
   });
   const lifestylePreferencesQ = useQuery<Record<string, string>>({
     queryKey: ["/api/profile/lifestyle-preferences"],
-    enabled: !isE2ETestMode(),
+    enabled: Boolean(user) && !isE2ETestMode(),
     retry: false,
     staleTime: 5 * 60 * 1000,
   });
@@ -270,8 +323,8 @@ export default function HomeCommandCenter() {
 
   const showFinishSetupCard =
     !isE2ETestMode() &&
-    isConversationalOnboardingSkipped() &&
-    !isConversationalOnboardingDone() &&
+    skipped &&
+    !done &&
     !finishSetupDismissed;
 
   const profileIsStale = (() => {
@@ -286,7 +339,7 @@ export default function HomeCommandCenter() {
 
   const handleDismissFinishSetup = () => {
     try {
-      localStorage.setItem(LS_FINISH_SETUP_DISMISSED_PREFIX + todayDateKey(), "1");
+      localStorage.setItem(ownerStorageKey(LS_FINISH_SETUP_DISMISSED_PREFIX + todayDateKey(),user?.id), "1");
     } catch {
       // Ignore storage errors
     }
@@ -295,7 +348,7 @@ export default function HomeCommandCenter() {
 
   const handleDismissLifeRefresh = () => {
     try {
-      localStorage.setItem(LS_LIFE_REFRESH_DISMISSED_AT, String(Date.now()));
+      localStorage.setItem(ownerStorageKey(LS_LIFE_REFRESH_DISMISSED_AT,user?.id), String(Date.now()));
     } catch {
       // Ignore storage errors
     }
@@ -306,7 +359,7 @@ export default function HomeCommandCenter() {
   const [dismissedPromptId, setDismissedPromptId] = useState<string | null>(null);
   const progressivePromptQ = useQuery<{ prompt: ProgressivePrompt | null }>({
     queryKey: ["/api/onboarding/next-prompt"],
-    enabled: isConversationalOnboardingDone() && !isE2ETestMode(),
+    enabled: Boolean(user) && done && !isE2ETestMode(),
     staleTime: 5 * 60 * 1000,
   });
   const fetchedPrompt = progressivePromptQ.data?.prompt ?? null;
@@ -592,7 +645,7 @@ export default function HomeCommandCenter() {
             <Button
               size="sm"
               className="h-7 text-xs px-3"
-              onClick={() => navigate(`/talk?prefill=${encodeURIComponent(nextPrompt.prompt)}`)}
+              onClick={() => navigate(homeChatIntentHref(user?.id, nextPrompt.prompt))}
               data-testid="btn-answer-progressive-prompt"
             >
               Answer
@@ -621,7 +674,9 @@ export default function HomeCommandCenter() {
           message={proactiveCard.message}
           why={proactiveCard.why}
           actionLabel={proactiveCard.actionLabel}
-          onAction={proactiveCard.actionPath ? () => navigate(proactiveCard.actionPath!) : undefined}
+          onAction={proactiveCard.actionPrompt
+            ? () => navigate(homeChatIntentHref(user?.id, proactiveCard.actionPrompt!))
+            : proactiveCard.actionPath ? () => navigate(proactiveCard.actionPath!) : undefined}
           onDismiss={() => dismissCard(proactiveCard.type)}
           priority={proactiveCard.priority}
         />
@@ -661,48 +716,35 @@ export default function HomeCommandCenter() {
     return <InsightSnapshotCard summary={summary} />;
   };
 
-  if (summary.isLoading) {
-    return (
-      <div className="flex flex-col h-full bg-background">
-        <header className="flex items-center px-4 shrink-0" style={{ height: 68 }}>
+  const showSetupPriority = showOnboardingCard || showFinishSetupCard;
+  const priorityCard = renderPriorityCard();
+  const hasMoreDiscovery = isFeatureEnabled("exploreCard") || isFeatureEnabled("entertainmentCard")
+    || isFeatureEnabled("creatorsCard") || isFeatureEnabled("companionshipCard");
+  return (
+    <div className="lake-home flex min-h-0 flex-1 flex-col" data-testid="home-lake-scene" data-daypart={daypart}>
+      <header className="lake-sky shrink-0">
+        <div className="lake-home-header lake-dashboard">
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
-            className="p-2 -ml-2 rounded-lg text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="lake-header-menu"
             aria-label="Open menu"
             data-testid="btn-menu"
           >
-            <Menu className="h-5 w-5" />
+            <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
-          <div className="flex-1 text-center pr-7">
-            <p className="text-base font-semibold text-foreground font-display" data-testid="text-greeting">
-              {getGreeting()}
-            </p>
-          </div>
-        </header>
-        <div className="flex-1 flex items-center justify-center">
-          <Skeleton className="h-24 w-full max-w-lg rounded-3xl mx-4" />
+          <JourneyLink href="/command-center" aria-label="Return to lake home" className="lake-wordmark">Home</JourneyLink>
+          <div className="justify-self-end"><HomeSearch /></div>
         </div>
-        <HamburgerMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col h-full bg-background">
-      <header className="flex items-center px-4 shrink-0" style={{ height: 68 }}>
-        <button
-          type="button"
-          onClick={() => setMenuOpen(true)}
-          className="p-2 -ml-2 rounded-lg text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label="Open menu"
-          data-testid="btn-menu"
-        >
-          <Menu className="h-5 w-5" />
-        </button>
-        <div className="flex-1 text-center pr-7">
-          {editingName ? (
-            <div className="flex items-center justify-center gap-1.5">
+        <div className="lake-dashboard lake-hero-intro text-left">
+        <div className="lake-day-heading min-w-0">
+          {!editingName && (
+            <time dateTime={todayDateKey()} className="lake-date block">
+              {now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
+            </time>
+          )}
+          {user && editingName ? (
+            <div className="flex items-center gap-1.5">
               <Input
                 ref={nameInputRef}
                 value={nameInput}
@@ -711,14 +753,15 @@ export default function HomeCommandCenter() {
                   if (e.key === "Enter") saveName();
                   if (e.key === "Escape") setEditingName(false);
                 }}
+                aria-label="Your preferred name"
                 placeholder="Your preferred name"
-                className="h-7 text-sm text-center w-36 px-2"
+                className="h-10 min-w-0 text-sm text-center px-2"
                 data-testid="input-preferred-name"
               />
               <button
                 onClick={saveName}
                 disabled={updateNameMutation.isPending}
-                className="p-1 rounded text-green-500 hover:text-green-600 transition-colors"
+                className="min-h-10 shrink-0 rounded px-1.5 text-green-500 hover:text-green-600 transition-colors"
                 aria-label="Save name"
                 data-testid="btn-save-name"
               >
@@ -726,7 +769,7 @@ export default function HomeCommandCenter() {
               </button>
               <button
                 onClick={() => setEditingName(false)}
-                className="p-1 rounded text-muted-foreground hover:text-foreground transition-colors"
+                className="min-h-10 shrink-0 rounded px-1.5 text-muted-foreground hover:text-foreground transition-colors"
                 aria-label="Cancel"
                 data-testid="btn-cancel-name"
               >
@@ -734,42 +777,63 @@ export default function HomeCommandCenter() {
               </button>
             </div>
           ) : (
-            <div className="flex items-center justify-center gap-1">
-              <p className="text-base font-semibold text-foreground font-display" data-testid="text-greeting">
-                {getGreeting()}{firstName ? `, ${firstName}` : ""}
-              </p>
-              <button
+            <div className="lake-greeting-row">
+              <h1 className="lake-greeting" data-testid="text-greeting">
+                <span>{greetings[daypart]}{firstName ? "," : ""}</span>
+                {firstName && <span>{firstName}.</span>}
+              </h1>
+              {user && <button
                 onClick={startEditingName}
-                className="p-0.5 rounded text-muted-foreground/50 hover:text-muted-foreground transition-colors"
+                className="lake-edit-name"
                 aria-label="Edit preferred name"
                 data-testid="btn-edit-name"
               >
                 <Pencil className="h-3 w-3" />
-              </button>
+              </button>}
             </div>
           )}
-          <p className="text-xs text-muted-foreground/70 italic leading-tight mt-0.5" data-testid="text-affirmation">
-            {getDynamicAffirmation(summary.energyLevel, summary.moodLevel)}
-          </p>
-          {directionLine && (
-            <p className="text-xs text-muted-foreground italic leading-tight mt-1" data-testid="text-direction-line">
-              {directionLine}
-            </p>
-          )}
+        </div>
         </div>
       </header>
-
-      <div className="flex-1 overflow-y-auto">
-        <div className="w-full max-w-lg mx-auto px-4 pb-8 pt-3 space-y-4">
+      <div ref={homeScroll} className="min-h-0 flex-1 overflow-y-auto" data-testid="home-scroll-region">
+        <div className="lake-dashboard lake-dashboard-content space-y-4">
+          <HomeConversationComposer key={user?.id ?? "guest"} owner={user?.id} />
+          <AdaptiveHomeRail
+            reducedCapacity={checkedInWithLowCapacity}
+            setupCard={showSetupPriority ? <section data-testid="section-priority-card">{priorityCard}</section> : undefined}
+            following={
+              <div>
+                <JourneyLink href={discoveryResearchPath} className="lake-soft-link" data-testid="home-discovery-link">
+                  <Compass className="size-4" aria-hidden="true" /> Discover something <ChevronRight className="size-4" aria-hidden="true" />
+                </JourneyLink>
+              </div>
+            }
+          />
+          {!user && <JourneyLink href="/login" className="inline-flex min-h-11 items-center text-sm text-primary">Sign in to save your plan and activity</JourneyLink>}
+          {user && <div className="flex flex-wrap items-center justify-between gap-x-3 px-1">
+            <JourneyLink href="/my-life" className="lake-soft-link">Master Life Plan <ChevronRight className="size-4" aria-hidden="true" /></JourneyLink>
+            <JourneyLink href="/my-plan?view=support" className="lake-soft-link" aria-label="Support and quiet mode">
+              <Moon className="size-4" aria-hidden="true" />
+              {homeSupport.verified && homeSupport.quiet ? "Quiet is on" : "Quiet mode"}
+            </JourneyLink>
+          </div>}
+          <HomeDetails owner={user?.id} testId="home-life-areas" label="Life areas">
+            <CommandCenterOrbit shortcuts={<CosmicHomeShortcut ownerId={user?.id} />} />
+          </HomeDetails>
+          {/* Manual access stays available during quiet periods without unsolicited prompts. */}
+          {user && <HomeDetails key={holdDiscovery ? "manual" : "regular"} mode={holdDiscovery ? "manual" : "regular"} owner={user.id} testId="home-daily-details" label="Review today & check in">
+          {!summary.isLoading && !suppressPrompts && <p className="px-1 text-sm text-muted-foreground" data-testid="text-affirmation">
+            {getDynamicAffirmation(summary.energyLevel, summary.moodLevel)}
+          </p>}
           <DashboardCommandBlocks
             state={dashboardState}
             onNavigate={handleDashboardNavigate}
             onRealign={handleRealign}
           />
 
-          <section data-testid="section-priority-card">
-            {renderPriorityCard()}
-          </section>
+          <OperatingCycleCard />
+
+          {!showSetupPriority && !suppressPrompts && <section data-testid="section-priority-card">{priorityCard}</section>}
 
           <section className="w-full" data-testid="section-feeling-chips">
             <p className="text-xs text-muted-foreground/70 text-center mb-2">How are you feeling right now?</p>
@@ -823,16 +887,19 @@ export default function HomeCommandCenter() {
           </section>
 
           {/* Agentic Companion — proactive layer (SPEC_14) */}
-          {isFeatureEnabled("dwProactiveNotices") && <DwNoticed />}
+          {!suppressPrompts && isFeatureEnabled("dwProactiveNotices") && <DwNoticed />}
 
-          {/* Agentic Companion — doorway cards (SPEC_14) */}
-          <ExploreCard />
-          <EntertainmentCard />
-          <CreatorsCard />
-          <CompanionshipCard />
+          </HomeDetails>}
+          {hasMoreDiscovery && <HomeDetails owner={user?.id} testId="home-discovery-disclosure" label="More ways to explore with DW">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <ExploreCard /><EntertainmentCard /><CreatorsCard /><CompanionshipCard />
+            </div>
+          </HomeDetails>}
+          {user && (
+            <HomeDetails owner={user.id} testId="home-shortcuts-disclosure" label="Home shortcuts"><LifeShortcuts /></HomeDetails>
+          )}
         </div>
       </div>
-
       <HamburgerMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
       <TriggerProtocolSheet open={triggerOpen} onOpenChange={setTriggerOpen} />
       <JournalPromptSheet

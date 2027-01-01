@@ -1,3 +1,7 @@
+import { useAuth } from "@/hooks/use-auth";
+import {
+  mealStorage
+} from "@/lib/guest-storage";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,13 +18,7 @@ import {
   Sparkles,
   Check
 } from "lucide-react";
-import { 
-  getBannedIngredients, 
-  addBannedIngredient, 
-  removeBannedIngredient,
-  getAllExcludedIngredients,
-  getMealPrepPreferences
-} from "@/lib/guest-storage";
+
 import { useToast } from "@/hooks/use-toast";
 
 const COMMON_ALLERGENS = [
@@ -44,6 +42,7 @@ export function BannedIngredientsManager({
   onOpenChange,
   onUpdate
 }: BannedIngredientsManagerProps) {
+  const {getMealPrepPreferences,getAllExcludedIngredients,getBannedIngredients,addBannedIngredient,removeBannedIngredient}=mealStorage(useAuth().user?.id);
   const [searchQuery, setSearchQuery] = useState("");
   const [bannedList, setBannedList] = useState<string[]>(getBannedIngredients());
   const { toast } = useToast();
@@ -225,6 +224,7 @@ interface BannedIngredientsButtonProps {
 }
 
 export function BannedIngredientsButton({ className }: BannedIngredientsButtonProps) {
+  const {getAllExcludedIngredients}=mealStorage(useAuth().user?.id);
   const [open, setOpen] = useState(false);
   const bannedCount = getAllExcludedIngredients().length;
 

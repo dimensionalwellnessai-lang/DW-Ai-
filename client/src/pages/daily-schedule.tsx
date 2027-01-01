@@ -1,15 +1,19 @@
+import { useAuth } from "@/hooks/use-auth";
+import { calendarViewHref } from "@/lib/calendar-view";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/page-header";
 import { CalendarViewNav } from "@/components/calendar-view-nav";
+import { CalendarEventComposer } from "@/components/calendar-event-composer";
+import { calendarQueryKey, createCalendarEvent } from "@/lib/calendar-records";
+import { CalendarTogetherButton } from "@/components/calendar-together-button";
+import { calendarActivityHref, calendarDate, calendarDayHref } from "@/lib/calendar-activity";
+import { addDays, format, isSameDay } from "date-fns";
 import { 
   Calendar,
   Clock,
@@ -30,7 +34,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useSystemPreferences, useScheduleEvents } from "@/hooks/use-systems-data";
-import { type ScheduleEvent, type SystemType } from "@/lib/guest-storage";
+import { type SystemType } from "@/lib/guest-storage";
 import type { CalendarEvent } from "@shared/schema";
 import { usePageMeta } from "@/hooks/use-page-meta";
 
@@ -80,8 +84,11 @@ interface DisplayScheduleEvent {
   linkedId?: string | null;
   linkedRoute?: string | null;
   systemType?: SystemType | null;
+  isRecurring?: boolean | null;
+  linkedMeta?: unknown;
+  eventType?: string | null;
   scheduledTime: string;
-  source: "db" | "local";
+  source: "db" | "legacy";
 }
 
 const VIEW_MODE_KEY = "dw:schedule:viewMode";
@@ -96,55 +103,57 @@ function loadViewMode(): ViewMode {
   return "timeline";
 }
 
-const MIN_DAY_INDEX = 0; // Sunday
-const MAX_DAY_INDEX = 6; // Saturday
-
 export default function DailySchedulePage() {
   usePageMeta("Calendar", "Your full day schedule and plan.");
+  const { user } = useAuth();
   const [, setLocation] = useLocation();
   const searchParams = useSearch();
   const params = new URLSearchParams(searchParams);
   const selectedId = params.get("selected");
   const dayParam = params.get("day");
-  const { toast } = useToast();
-  const today = new Date().getDay();
-  const [selectedDay, setSelectedDay] = useState(() => {
-    const d = dayParam !== null ? parseInt(dayParam, 10) : today;
-    return Number.isFinite(d) && d >= MIN_DAY_INDEX && d <= MAX_DAY_INDEX ? d : today;
+  const today = new Date();
+  const oldWeekday = dayParam === null ? today.getDay() : Number(dayParam);
+  const { data: dbEvents = [], isLoading: dbEventsLoading } = useQuery<CalendarEvent[]>({
+    queryKey: calendarQueryKey,
+    enabled: Boolean(user),
   });
+  const linkedEvent = selectedId
+    ? dbEvents.find(event => event.id === selectedId)
+    : undefined;
+  const linkedEventId = linkedEvent?.id;
+  const selectedDate = calendarDate(linkedEvent?.startTime ?? "")
+    ?? calendarDate(params.get("date") ?? "") ?? (
+    Number.isInteger(oldWeekday) && oldWeekday >= 0 && oldWeekday < DAYS.length
+      ? addDays(today, oldWeekday - today.getDay())
+      : today
+  );
+  const selectedDay = selectedDate.getDay();
+  const { toast } = useToast();
   const [viewMode, setViewMode] = useState<ViewMode>(loadViewMode);
   const [addEventOpen, setAddEventOpen] = useState(false);
   const [eventDetailOpen, setEventDetailOpen] = useState(false);
-  const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const selectedEvent = dbEvents.find(event => event.id === selectedEventId);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
-  const [newEvent, setNewEvent] = useState({
-    title: "",
-    scheduledTime: "09:00",
-    endTime: "",
-    systemType: "" as SystemType | "",
-    notes: "",
-  });
+  const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   
   const { prefs, isLoading: prefsLoading, isSystemEnabled: checkSystemEnabled } = useSystemPreferences();
-  const { events: localEvents, isLoading: eventsLoading, createEvent } = useScheduleEvents(selectedDay);
+  const { events: legacyEvents, isLoading: eventsLoading } = useScheduleEvents(selectedDay);
   
-  const { data: dbEvents = [], isLoading: dbEventsLoading } = useQuery<CalendarEvent[]>({
-    queryKey: ["/api/calendar"],
-  });
-
-  // Handle deep link to specific event
   useEffect(() => {
-    if (selectedId && dbEvents.length > 0) {
-      const event = dbEvents.find(e => e.id === selectedId || e.linkedId === selectedId);
-      if (event) {
-        setSelectedEvent(event);
-        setEventDetailOpen(true);
-        setHighlightedId(event.id);
-        // Clear highlight after animation
-        setTimeout(() => setHighlightedId(null), 3000);
+    if (!linkedEventId) {
+      if (selectedId && !dbEventsLoading) {
+        setSelectedEventId(null);
+        setEventDetailOpen(false);
       }
+      return;
     }
-  }, [selectedId, dbEvents]);
+    setSelectedEventId(linkedEventId);
+    setEventDetailOpen(true);
+    setHighlightedId(linkedEventId);
+    const timer = setTimeout(() => setHighlightedId(null), 3000);
+    return () => clearTimeout(timer);
+  }, [linkedEventId, selectedId, dbEventsLoading]);
 
   const deleteEventMutation = useMutation({
     mutationFn: async (id: string) => {
@@ -154,33 +163,37 @@ export default function DailySchedulePage() {
       queryClient.invalidateQueries({ queryKey: ["/api/calendar"] });
       toast({ title: "Event deleted" });
       setEventDetailOpen(false);
-      setSelectedEvent(null);
+      setSelectedEventId(null);
     },
   });
 
-  const todaysDbEvents = dbEvents.filter(e => {
-    const now = new Date();
-    const todayStr = now.toISOString().split("T")[0];
-    if (e.startTime.includes("T") || e.startTime.includes("-")) {
-      return e.startTime.startsWith(todayStr);
-    }
-    return true;
+  const dayEvents = dbEvents.filter(event => {
+    const date = calendarDate(event.startTime);
+    return date ? isSameDay(date, selectedDate) : /^\d{1,2}:\d{2}$/.test(event.startTime);
   });
 
+  const displayTime = (value: string) => {
+    const date = calendarDate(value);
+    return date ? format(date, "HH:mm") : value;
+  };
+
   const allEvents: DisplayScheduleEvent[] = [
-    ...todaysDbEvents.map(e => ({
+    ...dayEvents.map(e => ({
       id: e.id,
       title: e.title,
       description: e.description,
       startTime: e.startTime,
-      endTime: e.endTime,
-      linkedType: e.linkedType,
+      endTime: e.endTime ? displayTime(e.endTime) : null,
+      linkedType: e.linkedType && e.linkedType !== "none" ? e.linkedType : e.eventType,
       linkedId: e.linkedId,
       linkedRoute: e.linkedRoute,
+      isRecurring: e.isRecurring,
+      linkedMeta: e.linkedMeta,
+      eventType: e.eventType,
       source: "db" as const,
-      scheduledTime: e.startTime.includes(":") ? e.startTime.split("T").pop()?.slice(0, 5) || e.startTime : e.startTime,
+      scheduledTime: displayTime(e.startTime).padStart(5, "0"),
     })),
-    ...localEvents.map(e => ({
+    ...legacyEvents.map(e => ({
       id: e.id,
       title: e.title,
       description: e.notes || "",
@@ -189,62 +202,20 @@ export default function DailySchedulePage() {
       linkedType: e.systemType || "none",
       linkedRoute: e.systemReference || null,
       systemType: e.systemType,
-      source: "local" as const,
+      source: "legacy" as const,
       scheduledTime: e.scheduledTime,
     })),
   ].sort((a, b) => a.scheduledTime.localeCompare(b.scheduledTime));
 
-  const handleAddEvent = () => {
-    if (!newEvent.title || !newEvent.scheduledTime) return;
-    
-    createEvent({
-      title: newEvent.title,
-      scheduledTime: newEvent.scheduledTime,
-      endTime: newEvent.endTime || null,
-      dayOfWeek: selectedDay,
-      systemReference: newEvent.systemType ? SYSTEM_INFO[newEvent.systemType]?.route || null : null,
-      systemType: (newEvent.systemType as SystemType) || null,
-      isRecurring: false,
-      notes: newEvent.notes,
-      createdAt: Date.now(),
-    });
-    
-    setAddEventOpen(false);
-    setNewEvent({ title: "", scheduledTime: "09:00", endTime: "", systemType: "", notes: "" });
-  };
-
   const handleEventClick = (event: DisplayScheduleEvent) => {
-    if (event.linkedRoute) {
-      setLocation(event.linkedRoute);
-      return;
-    }
-    
-    if (event.linkedType && event.linkedType !== "none") {
-      const typeRoutes: Record<string, string> = {
-        workout: "/workout",
-        meal: "/meal-prep",
-        routine: "/routines",
-        meditation: "/spiritual",
-      };
-      const route = typeRoutes[event.linkedType];
-      if (route) {
-        const targetRoute = event.linkedId ? `${route}?selected=${event.linkedId}` : route;
-        setLocation(targetRoute);
-        return;
-      }
-    }
-    
-    if (event.systemType && SYSTEM_INFO[event.systemType]) {
-      setLocation(SYSTEM_INFO[event.systemType].route);
-      return;
-    }
-    
     if (event.source === "db") {
-      const dbEvent = dbEvents.find(e => e.id === event.id);
-      if (dbEvent) {
-        setSelectedEvent(dbEvent);
-        setEventDetailOpen(true);
-      }
+      setSelectedEventId(event.id);
+      setEventDetailOpen(true);
+      return;
+    }
+    const activityHref = calendarActivityHref(event);
+    if (activityHref) {
+      setLocation(activityHref);
     }
   };
 
@@ -274,7 +245,7 @@ export default function DailySchedulePage() {
   };
 
   const hasDeepLink = (event: DisplayScheduleEvent) => {
-    return !!(event.linkedRoute || (event.linkedType && event.linkedType !== "none") || event.systemType);
+    return Boolean(calendarActivityHref(event) || event.systemType);
   };
 
   const toggleViewMode = () => {
@@ -288,7 +259,10 @@ export default function DailySchedulePage() {
   return (
     <div className="flex flex-col h-full bg-background">
       <PageHeader 
-        title="Calendar" 
+        title="Calendar"
+        backPath={calendarViewHref("day", selectedDate)}
+        replaceBack
+        backLabel="Back to calendar"
         rightContent={
           <div className="flex items-center gap-2">
             <Button
@@ -311,6 +285,9 @@ export default function DailySchedulePage() {
           </div>
         }
       />
+      {selectedId && !linkedEvent && !dbEventsLoading && (
+        <p role="status" className="px-4 py-2 text-sm text-muted-foreground">That event is unavailable. Choose an event from this day.</p>
+      )}
       <div className="px-4 py-2 border-b border-border/40">
         <CalendarViewNav active="day" />
       </div>
@@ -323,13 +300,15 @@ export default function DailySchedulePage() {
               key={day}
               variant={selectedDay === idx ? "default" : "outline"}
               size="sm"
-              onClick={() => setSelectedDay(idx)}
+              onClick={() => setLocation(calendarDayHref(addDays(selectedDate, idx - selectedDay)))}
               className="px-1 text-xs w-full"
               data-testid={`button-day-${idx}`}
             >
               <span className="flex flex-col items-center">
                 <span>{day.slice(0, 3)}</span>
-                {idx === today && <span className="text-[10px] opacity-70">Today</span>}
+                {isSameDay(addDays(selectedDate, idx - selectedDay), today) && (
+                  <span className="text-[10px] opacity-70">Today</span>
+                )}
               </span>
             </Button>
           ))}
@@ -365,7 +344,7 @@ export default function DailySchedulePage() {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">
-                {DAYS[selectedDay]}'s Schedule
+                {format(selectedDate, "EEEE, MMM d")}
               </h2>
               <Badge variant="outline" className="text-xs capitalize">
                 {viewMode === "timeline" ? "Timeline" : "Block"} view
@@ -418,6 +397,7 @@ export default function DailySchedulePage() {
                                 <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
                               )}
                             </div>
+                            {event.source === "db" && <CalendarTogetherButton event={event} />}
                           </CardContent>
                         </Card>
                       </div>
@@ -465,6 +445,7 @@ export default function DailySchedulePage() {
                             <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0" />
                           )}
                         </div>
+                        {event.source === "db" && <CalendarTogetherButton event={event} />}
                       </CardContent>
                     </Card>
                   );
@@ -505,75 +486,24 @@ export default function DailySchedulePage() {
           </Card>
         </div>
 
-        <Dialog open={addEventOpen} onOpenChange={setAddEventOpen}>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Add Schedule Event</DialogTitle>
-              <DialogDescription>
-                Create an event that references a life system
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div className="space-y-2">
-                <Label htmlFor="title">Event Title</Label>
-                <Input
-                  id="title"
-                  placeholder="e.g., Morning Routine"
-                  value={newEvent.title}
-                  onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })}
-                  data-testid="input-event-title"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="time">Start Time</Label>
-                  <Input
-                    id="time"
-                    type="time"
-                    value={newEvent.scheduledTime}
-                    onChange={(e) => setNewEvent({ ...newEvent, scheduledTime: e.target.value })}
-                    data-testid="input-event-time"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="endTime">End Time (optional)</Label>
-                  <Input
-                    id="endTime"
-                    type="time"
-                    value={newEvent.endTime}
-                    onChange={(e) => setNewEvent({ ...newEvent, endTime: e.target.value })}
-                    data-testid="input-event-end-time"
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label>Link to System (optional)</Label>
-                <Select
-                  value={newEvent.systemType}
-                  onValueChange={(v) => setNewEvent({ ...newEvent, systemType: v as SystemType })}
-                >
-                  <SelectTrigger data-testid="select-system">
-                    <SelectValue placeholder="Select a system" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="wake_up">Morning Anchor</SelectItem>
-                    <SelectItem value="meals">Nourishment</SelectItem>
-                    <SelectItem value="training">Movement Practice</SelectItem>
-                    <SelectItem value="wind_down">Wind Down</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setAddEventOpen(false)} className="flex-1">
-                Cancel
-              </Button>
-              <Button onClick={handleAddEvent} className="flex-1" data-testid="button-save-event">
-                Add Event
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+        {(addEventOpen || editingEvent) && (
+          <CalendarEventComposer
+            date={selectedDate}
+            event={editingEvent ?? undefined}
+            onClose={() => { setAddEventOpen(false); setEditingEvent(null); }}
+            onSave={async (draft, requestId) => {
+              const saved = editingEvent
+                ? await (await apiRequest("PATCH", "/api/calendar/" + editingEvent.id, draft)).json() as CalendarEvent
+                : await createCalendarEvent(draft, requestId);
+              if (editingEvent) await queryClient.invalidateQueries({ queryKey: calendarQueryKey });
+              setAddEventOpen(false);
+              setEditingEvent(null);
+              setLocation(calendarDayHref(new Date(saved.startTime), saved.id));
+              setSelectedEventId(saved.id);
+              setEventDetailOpen(true);
+            }}
+          />
+        )}
 
         <Dialog open={eventDetailOpen} onOpenChange={setEventDetailOpen}>
           <DialogContent className="sm:max-w-md">
@@ -593,15 +523,18 @@ export default function DailySchedulePage() {
                 </div>
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Clock className="w-4 h-4" />
-                  <span>{selectedEvent.startTime}</span>
+                  <span>{format(selectedDate, "EEE, MMM d")} · {formatTime12Hour(displayTime(selectedEvent.startTime))}</span>
                   {selectedEvent.endTime && (
                     <>
                       <span>-</span>
-                      <span>{selectedEvent.endTime}</span>
+                      <span>{formatTime12Hour(displayTime(selectedEvent.endTime))}</span>
                     </>
                   )}
                 </div>
-                <div className="flex gap-2 pt-2">
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <CalendarTogetherButton event={selectedEvent} onOpen={() => setEventDetailOpen(false)} />
+                  <Button variant="outline" size="sm" onClick={() => { setEventDetailOpen(false); setEditingEvent(selectedEvent); }}>Edit event</Button>
+                  {calendarActivityHref(selectedEvent) && <Button variant="outline" asChild size="sm"><Link href={calendarActivityHref(selectedEvent)!}>Open related plan</Link></Button>}
                   <Button 
                     variant="destructive" 
                     size="sm"

@@ -179,7 +179,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 export function AIWorkspace() {
   usePageMeta("Talk to DW", "Talk with your AI wellness coach for guidance, planning, and support.");
   const { toast } = useToast();
-  const { logout } = useAuth();
+  const { logout, user: authUser, isLoading: authLoading } = useAuth();
   const [location, setLocation] = useLocation();
   useTutorialStart("chat", 1500);
   const { state: tutorialState, hasSeenNavigationTutorial, startNavigationTutorial, requiresMenuOpen } = useTutorial();
@@ -505,7 +505,13 @@ export function AIWorkspace() {
 
   // Database conversations for authenticated users
   const { data: dbConversations = [], refetch: refetchDbConversations } = useQuery<Conversation[]>({
-    queryKey: ["/api/conversations"],
+    queryKey: ["/api/conversations",user?.id],
+    queryFn: async ({signal})=>{
+      const r=await fetch("/api/conversations",{credentials:"include",signal});
+      if(!r.ok)throw Error("Account chats unavailable");
+      const rows:Conversation[]=await r.json();
+      return rows.filter(row=>row.userId===user?.id);
+    },
     enabled: isUserAuthenticated,
     staleTime: 10000,
   });
@@ -625,30 +631,7 @@ export function AIWorkspace() {
     },
   });
 
-  // Sync guest conversations to database on login
-  const syncConversationsMutation = useMutation({
-    mutationFn: async () => {
-      const guestConvos = getAllConversations();
-      if (guestConvos.length === 0) return { imported: 0 };
-      
-      const res = await apiRequest("POST", "/api/conversations/sync", { conversations: guestConvos });
-      return res.json() as Promise<{ imported: number }>;
-    },
-    onSuccess: (data) => {
-      if (data.imported > 0) {
-        toast({ title: `${data.imported} conversation(s) synced to your account` });
-        refetchDbConversations();
-      }
-    },
-  });
-
-  // Auto-sync guest conversations when user logs in
-  useEffect(() => {
-    if (isUserAuthenticated && getAllConversations().length > 0 && dbConversations.length === 0) {
-      syncConversationsMutation.mutate();
-    }
-  }, [isUserAuthenticated, dbConversations.length]);
-  
+  // Guest transcripts stay on the guest device. Signing in does not authorize an import.
   useEffect(() => {
     // Re-read the active conversation after messages are added
     const updated = getActiveConversation();
@@ -914,14 +897,15 @@ export function AIWorkspace() {
   }, []);
 
   const buildLifeSystemContext = () => {
-    const guestContext = getLifeSystemContext();
-    const mealPrefs = getMealPrepPreferences();
-    const workoutPrefs = getWorkoutPreferences();
-    const importedDocs = getImportedDocuments();
+    const guest = !authLoading && !authUser && !isUserAuthenticated && !isAuthenticated;
+    const guestContext:Record<string,unknown> = guest ? getLifeSystemContext() : {};
+    const mealPrefs = guest ? getMealPrepPreferences() : undefined;
+    const workoutPrefs = guest ? getWorkoutPreferences() : undefined;
+    const importedDocs = guest ? getImportedDocuments() : [];
 
     // Onboarding preferences: pass name and voice vibe to the AI for personalization
-    const userName = localStorage.getItem("dw_user_name") || undefined;
-    const voiceVibe = localStorage.getItem("dw_voice_vibe") || undefined;
+    const userName = guest ? localStorage.getItem("dw_user_name") || undefined : user?.firstName;
+    const voiceVibe = guest ? localStorage.getItem("dw_voice_vibe") || undefined : undefined;
     
     return {
       preferences: {
@@ -980,7 +964,7 @@ export function AIWorkspace() {
       messagesOverride?: ChatMessage[];
     }) => {
       const lifeContext = buildLifeSystemContext();
-      const energyContext = getEnergyContextForAPI();
+      const energyContext = getEnergyContextForAPI(user?.id);
       
       // Cancel any existing stream before starting a new one
       if (activeStreamAbortController.current) {
@@ -1021,7 +1005,7 @@ export function AIWorkspace() {
           userProfile: userProfile || undefined,
           lifeSystemContext: lifeContext,
           energyContext,
-          cosmicConsent: getCosmicConsent(),
+          cosmicConsent: !authLoading && !authUser ? getCosmicConsent() : undefined,
           documentIds: documentIds || [],
         }),
         signal: abortController.signal,
@@ -1232,7 +1216,7 @@ export function AIWorkspace() {
         queryClient.invalidateQueries({ queryKey: ["/api/schedule-blocks"] });
         queryClient.invalidateQueries({ queryKey: ["/api/goals"] });
         queryClient.invalidateQueries({ queryKey: ["/api/habits"] });
-        queryClient.invalidateQueries({ queryKey: ["/api/mood-logs"] });
+        queryClient.invalidateQueries({ queryKey: ["/api/mood"] });
         queryClient.invalidateQueries({ queryKey: ["/api/calendar"] });
         queryClient.invalidateQueries({ queryKey: ["/api/journal"] });
         queryClient.invalidateQueries({ queryKey: ["/api/reminders"] });
@@ -1386,7 +1370,7 @@ export function AIWorkspace() {
         const truncatedMessages = (activeDbConversation.messages as ChatMessage[]).slice(0, editingMessageIndex);
         messagesOverride = truncatedMessages;
         // Update local state immediately
-        queryClient.setQueryData<Conversation[]>(["/api/conversations"], (old) =>
+        queryClient.setQueryData<Conversation[]>(["/api/conversations",user?.id], (old) =>
           (old || []).map((c) =>
             c.id === activeDbConversation.id ? { ...c, messages: truncatedMessages } : c
           )
@@ -1906,7 +1890,7 @@ export function AIWorkspace() {
                       .slice(0, 5)
                   : getAllConversations()
                       .filter(c => c.messages.length > 0)
-                      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+                      .sort((a, b) => (b.lastMessageAt ?? b.createdAt ?? 0) - (a.lastMessageAt ?? a.createdAt ?? 0))
                       .slice(0, 5);
 
                 if (recentConvos.length === 0) return null;
@@ -1914,7 +1898,7 @@ export function AIWorkspace() {
                 const formatConvoTime = (convo: GuestConversation | Conversation) => {
                   const ts = isUserAuthenticated
                     ? new Date((convo as Conversation).lastMessageAt ?? (convo as Conversation).createdAt ?? 0).getTime()
-                    : ((convo as GuestConversation).updatedAt ?? 0);
+                    : ((convo as GuestConversation).lastMessageAt ?? (convo as GuestConversation).createdAt ?? 0);
                   const now = Date.now();
                   const diff = now - ts;
                   if (diff < 24 * 60 * 60 * 1000) return "Today";
@@ -2270,7 +2254,7 @@ export function AIWorkspace() {
                               let prunedMessages: ChatMessage[];
                               if (isUserAuthenticated && activeDbConversation) {
                                 prunedMessages = (activeDbConversation.messages as ChatMessage[]).filter((_, i) => i !== index);
-                                queryClient.setQueryData<Conversation[]>(["/api/conversations"], (old) =>
+                                queryClient.setQueryData<Conversation[]>(["/api/conversations",user?.id], (old) =>
                                   (old || []).map((c) =>
                                     c.id === activeDbConversation.id ? { ...c, messages: prunedMessages } : c
                                   )
@@ -2336,7 +2320,7 @@ export function AIWorkspace() {
                             <MessageActions
                               messageIndex={index}
                               messageContent={message.content}
-                              isUserMessage={message.role === "user"}
+                              isUserMessage={false}
                               isOpen={longPressMenuIndex === index}
                               onOpenChange={(open) => {
                                 if (!open) setLongPressMenuIndex(null);
@@ -2382,7 +2366,7 @@ export function AIWorkspace() {
                                   let prunedMessages: ChatMessage[];
                                   if (isUserAuthenticated && activeDbConversation) {
                                     prunedMessages = (activeDbConversation.messages as ChatMessage[]).filter((_, i) => i !== index);
-                                    queryClient.setQueryData<Conversation[]>(["/api/conversations"], (old) =>
+                                    queryClient.setQueryData<Conversation[]>(["/api/conversations",user?.id], (old) =>
                                       (old || []).map((c) =>
                                         c.id === activeDbConversation.id ? { ...c, messages: prunedMessages } : c
                                       )

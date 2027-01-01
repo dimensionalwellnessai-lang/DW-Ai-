@@ -31,11 +31,31 @@ export function VoiceModeButton({
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
   const autoTriggerRef = useRef(0);
+  const current = useRef<AbortController>();
+  const latest = useRef(onTranscript);
+  latest.current = onTranscript;
+  function cancelCapture() {
+    current.current?.abort();
+    current.current = undefined;
+    const recorder = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    if (recorder) {
+      recorder.onstop = null;
+      recorder.ondataavailable = null;
+      if (recorder.state !== "inactive") recorder.stop();
+    }
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    chunksRef.current = [];
+  }
 
-  const setVS = useCallback((s: VoiceState) => {
-    setVoiceState(s);
-    onStateChange?.(s);
-  }, [onStateChange]);
+  const setVS = useCallback(
+    (s: VoiceState) => {
+      setVoiceState(s);
+      onStateChange?.(s);
+    },
+    [onStateChange]
+  );
 
   const stopRecording = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
@@ -43,79 +63,87 @@ export function VoiceModeButton({
     }
   }, []);
 
-  const transcribeAudio = useCallback(async (blob: Blob) => {
-    setVS("processing");
-    try {
-      const formData = new FormData();
-      const mimeType = blob.type || "audio/webm";
-      const ext = mimeType.includes("mp4") ? "mp4" : mimeType.includes("ogg") ? "ogg" : "webm";
-      formData.append("audio", blob, `recording.${ext}`);
-
-      const resp = await fetch("/api/transcribe", {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!resp.ok) throw new Error("Transcription failed");
-      const data = await resp.json();
-      const text = data.text?.trim();
-      if (text) {
-        onTranscript(text);
-      } else {
-        onError?.("Couldn't make out what you said — try again.");
-      }
-    } catch (e: any) {
-      onError?.(e?.message ?? "Transcription failed. Please try again.");
-    } finally {
-      setVS("idle");
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-        streamRef.current = null;
-      }
-    }
-  }, [onTranscript, onError, setVS]);
-
   const startRecording = useCallback(async () => {
+    if (current.current || document.hidden || disabled) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    current.current = controller;
+    const fail = (message: string) => {
+      if (signal.aborted) return;
+      cancelCapture();
+      setVS("idle");
+      onError?.(message);
+    };
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (signal.aborted) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
-      chunksRef.current = [];
-
-      const mimeType = [
-        "audio/webm;codecs=opus",
-        "audio/webm",
-        "audio/mp4",
-        "audio/ogg",
-      ].find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
-
-      const mr = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-      mediaRecorderRef.current = mr;
-
-      mr.ondataavailable = (e) => {
-        if (e.data.size > 0) chunksRef.current.push(e.data);
+      const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((m) =>
+        MediaRecorder.isTypeSupported(m)
+      );
+      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      const chunks: Blob[] = [];
+      mediaRecorderRef.current = recorder;
+      recorder.ondataavailable = (e) => {
+        if (!signal.aborted && e.data.size) chunks.push(e.data);
       };
-
-      mr.onstop = async () => {
-        const blob = new Blob(chunksRef.current, { type: mimeType || "audio/webm" });
-        await transcribeAudio(blob);
+      recorder.onerror = () => fail("Recording stopped. Try again or type.");
+      stream
+        .getAudioTracks()
+        .forEach((t) =>
+          t.addEventListener("ended", () => fail("Microphone disconnected."), { signal })
+        );
+      recorder.onstop = async () => {
+        if (signal.aborted) return;
+        stream.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+        setVS("processing");
+        const type = recorder.mimeType || mime || "audio/webm";
+        const blob = new Blob(chunks, { type });
+        if (!blob.size) return fail("No sound was recorded. Try again.");
+        const form = new FormData();
+        form.append(
+          "audio",
+          blob,
+          "recording." + (type.includes("mp4") ? "mp4" : type.includes("ogg") ? "ogg" : "webm")
+        );
+        const timeout = setTimeout(
+          () => fail("Transcription timed out. Type instead or try again."),
+          20000
+        );
+        try {
+          const res = await fetch("/api/transcribe", { method: "POST", body: form, signal });
+          if (!res.ok) throw Error();
+          const { text } = await res.json();
+          if (signal.aborted) return;
+          if (typeof text !== "string" || !text.trim())
+            return fail("No words detected. Please try again.");
+          cancelCapture();
+          setVS("idle");
+          latest.current(text.trim());
+        } catch {
+          fail("Transcription unavailable. Your typed draft is still here.");
+        } finally {
+          clearTimeout(timeout);
+        }
       };
-
-      mr.start();
+      recorder.start();
       setVS("recording");
-
-      // Auto-stop after 30 seconds as a safety net
-      setTimeout(() => {
-        if (mr.state !== "inactive") mr.stop();
+      const stopTimer = setTimeout(() => {
+        if (!signal.aborted && recorder.state === "recording") recorder.stop();
       }, 30000);
-    } catch (e: any) {
-      const msg = e?.name === "NotAllowedError"
-        ? "Microphone permission denied — check your browser settings."
-        : "Could not access microphone.";
-      onError?.(msg);
-      setVS("error");
-      setTimeout(() => setVS("idle"), 2500);
+      signal.addEventListener("abort", () => clearTimeout(stopTimer), { once: true });
+    } catch (e) {
+      fail(
+        e instanceof DOMException && e.name === "NotAllowedError"
+          ? "Microphone access is off. Allow access or type instead."
+          : "Could not start the microphone."
+      );
     }
-  }, [transcribeAudio, onError, setVS]);
+  }, [disabled, onError, setVS]);
 
   const handleClick = useCallback(() => {
     if (voiceState === "recording") {
@@ -129,16 +157,28 @@ export function VoiceModeButton({
   useEffect(() => {
     if (!autoListenTrigger || autoListenTrigger === autoTriggerRef.current) return;
     autoTriggerRef.current = autoListenTrigger;
-    setTimeout(() => startRecording(), 400);
+    const timer = setTimeout(() => startRecording(), 400);
+    return () => clearTimeout(timer);
   }, [autoListenTrigger, startRecording]);
 
-  // Cleanup on unmount
   useEffect(() => {
-    return () => {
-      if (mediaRecorderRef.current?.state !== "inactive") {
-        mediaRecorderRef.current?.stop();
+    function dismiss() {
+      if (current.current) {
+        cancelCapture();
+        setVS("idle");
       }
-      streamRef.current?.getTracks().forEach((t) => t.stop());
+    }
+    function hide() {
+      if (document.hidden) dismiss();
+    }
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", dismiss);
+    window.addEventListener("dwai:interrupt-media", dismiss);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", dismiss);
+      window.removeEventListener("dwai:interrupt-media", dismiss);
+      cancelCapture();
     };
   }, []);
 
@@ -175,8 +215,8 @@ export function VoiceModeButton({
         voiceState === "recording"
           ? "Stop recording"
           : voiceState === "processing"
-          ? "Transcribing..."
-          : "Start voice input"
+            ? "Transcribing..."
+            : "Start voice input"
       }
     >
       {voiceState === "recording" && (

@@ -1,14 +1,24 @@
 import express, { type Request, Response, NextFunction } from "express";
 import helmet from "helmet";
 import { registerRoutes } from "./routes";
+import { registerOperatingCycleRoutes } from "./routes/operating-cycle";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+import { createServer as createHttpsServer } from "https";
+import { readFileSync } from "fs";
 import { runMigrations } from "./migrate";
 import { registerBillingWebhook } from "./routes/billing";
 import { installRouteDuplicateAudit } from "./lib/route-audit";
 
 const app = express();
 app.set("trust proxy", 1);
+const privateTestCert = process.env.DWAI_TEST_TLS_CERT;
+const privateTestKey = process.env.DWAI_TEST_TLS_KEY;
+const bindHost = process.env.DWAI_BIND_HOST;
+if ((privateTestCert || privateTestKey) && (!privateTestCert || !privateTestKey || !bindHost)) {
+  throw new Error("Private test HTTPS requires a certificate, key, and explicit bind address.");
+}
+const privateTestTls = Boolean(privateTestCert && privateTestKey);
 
 // Security headers — applied before any route
 app.use(
@@ -16,10 +26,10 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'", "https://cdn.plaid.com"],
+        scriptSrc: ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", "https://cdn.plaid.com"],
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         imgSrc: ["'self'", "data:", "blob:", "https://images.unsplash.com", "https://img.youtube.com"],
-        connectSrc: ["'self'", "https://api.openai.com", "https://api.stripe.com", "https://cdn.plaid.com", "https://production.plaid.com", "https://sandbox.plaid.com", "https://development.plaid.com"],
+        connectSrc: ["'self'", "https://api.openai.com", "https://api.stripe.com", "https://cdn.plaid.com", "https://production.plaid.com", "https://sandbox.plaid.com", "https://development.plaid.com", "https://storage.googleapis.com/mediapipe-models/"],
         fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
         objectSrc: ["'none'"],
         frameSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://cdn.plaid.com"],
@@ -45,7 +55,9 @@ app.use(
 // route, so duplicates become silent dead code (see Task #139 fallout).
 // Install BEFORE any route registration so every registration is audited.
 installRouteDuplicateAudit(app);
-const httpServer = createServer(app);
+const httpServer = privateTestCert && privateTestKey
+  ? createHttpsServer({ cert: readFileSync(privateTestCert), key: readFileSync(privateTestKey) }, app)
+  : createServer(app);
 
 declare module "http" {
   interface IncomingMessage {
@@ -82,22 +94,15 @@ export function log(message: string, source = "express") {
 app.use((req, res, next) => {
   const start = Date.now();
   const path = req.path;
-  let capturedJsonResponse: Record<string, any> | undefined = undefined;
-
-  const originalResJson = res.json;
-  res.json = function (bodyJson, ...args) {
-    capturedJsonResponse = bodyJson;
-    return originalResJson.apply(res, [bodyJson, ...args]);
-  };
-
+  // API bodies can contain owner-private sources, credentials or chat output.
+  // Log transport status and duration only, even in development.
   res.on("finish", () => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
-      let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse && process.env.NODE_ENV !== "production") {
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
-      }
-
+      // Use the registered template. The actual path can contain an invite
+      // token or private record identifier, including on rejected requests.
+      const template = typeof req.route?.path === "string" ? req.route.path : "/api";
+      const logLine = `${req.method} ${template} ${res.statusCode} in ${duration}ms`;
       log(logLine);
     }
   });
@@ -118,6 +123,9 @@ app.use((req, res, next) => {
   }
 
   await registerRoutes(httpServer, app);
+  // This mode terminates TLS itself, so trust the socket for client addresses.
+  if (privateTestTls) app.disable("trust proxy");
+  registerOperatingCycleRoutes(app);
 
   // Initialize web push + start the server-side reminder scheduler so
   // pre-task and post-task notifications fire even when the user's tab/PWA
@@ -128,6 +136,14 @@ app.use((req, res, next) => {
     await startReminderScheduler();
   } catch (err) {
     console.error("[push] Failed to start reminder scheduler:", err);
+  }
+
+  // Background headquarters reviews run without a browser session or AI calls.
+  try {
+    const { startOperatingCycleScheduler } = await import("./operating-cycle-scheduler");
+    startOperatingCycleScheduler();
+  } catch (err) {
+    console.error("[operating-cycle] Failed to start scheduler:", err);
   }
 
   // Start the background mood-insights refresh so the Correlations tab is
@@ -202,12 +218,15 @@ app.use((req, res, next) => {
     console.error("[plaid] Failed to start sync scheduler:", err);
   }
 
-  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-    const status = err.status || err.statusCode || 500;
-    const message = err.message || "Internal Server Error";
-
-    res.status(status).json({ message });
-    throw err;
+  app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) return next(err);
+    const code = err?.status ?? err?.statusCode;
+    const status = Number.isInteger(code) && code >= 400 && code < 600 ? code : 500;
+    if (status >= 500) console.error("[http] Request failed", status);
+    const message = status >= 500 ? "Internal Server Error" : err?.message || "Request failed";
+    // Rethrowing after res.json makes Express close the connection mid-response.
+    // WebKit needs the complete 403 JSON to refresh its CSRF token and retry.
+    res.set("Cache-Control", "no-store").status(status).json({ message });
   });
 
   // importantly only setup vite in development and after
@@ -228,8 +247,8 @@ app.use((req, res, next) => {
   httpServer.listen(
     {
       port,
-      host: "0.0.0.0",
-      reusePort: true,
+      host: bindHost || "0.0.0.0",
+      reusePort: process.platform === "linux" && !privateTestTls,
     },
     () => {
       log(`serving on port ${port}`);

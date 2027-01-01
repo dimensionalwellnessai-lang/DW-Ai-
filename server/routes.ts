@@ -1,3 +1,19 @@
+import { serveReadAloud } from "./lib/read-aloud";
+import { DW_TEXT_MODEL, DW_TRANSCRIBE_MODEL } from "./lib/openai-models";
+import { DISCOVER_STATIC_LIBRARY } from "./discover-static";
+import { registerArchive } from "./routes/account-archive";
+import { recordDimensionStep, recordMeal, recordPractice, staleOwner } from "./routes/record-once";
+import { registerOwnedSync } from "./routes/owned-sync";
+import { createCalendarOccurrence } from "./calendar-create";
+import { registerCalendarOccurrenceRoutes } from "./routes/calendar-occurrences";
+import {prepareChatSupport,isLocalChatRequest} from "./lib/chat-preflight";
+import {passiveSupport,permitsTool} from "@shared/support-modes";
+import { parseKnowledgeCommand } from "@shared/knowledge";
+import { parseExecutionCommand } from "@shared/execution";
+import { resolveCosmicGuidanceConsent } from "@shared/cosmic-guidance";
+import { handleExecutionMessage } from "./lib/execution-chat";
+import { generateCookSessionRecipe } from "./openai";
+import { getSavedInterests } from "./lib/saved-interests";
 import type { Express, Request, Response, NextFunction } from "express";
 import { parseLifeSystemRuleBased } from "./life-system-parser-rules";
 import { detectTriggerSuggestion } from "./routes/trigger-detection";
@@ -34,6 +50,10 @@ import { registerFinancesRoutes } from "./routes/finances";
 import { registerSpiritualRoutes } from "./routes/spiritual";
 import { registerWearablesRoutes, getMoodCorrelationFactors, safeGetWearablesYesterday } from "./routes/wearables";
 import { registerTodayRoutes } from "./routes/today";
+import { registerTransitionRoutes } from "./routes/transitions";
+import { isTransitionHelp } from "@shared/transitions";
+import { parseJourneyCommand } from "@shared/transformation";
+import { isCustomPlanCommand } from "@shared/journey";
 import { registerChatImportRoutes } from "./routes/imports-chat";
 import { registerBillingRoutes } from "./routes/billing";
 import { requirePaidOrQuota, makeIcalToken, verifyIcalToken } from "./routes/_shared";
@@ -61,6 +81,7 @@ import { registerLearningThreadRoutes } from "./routes/learning-threads";
 import { registerExperienceStateRoutes } from "./routes/experience-state";
 import { registerEnergyTransmutationRoutes } from "./routes/energy-transmutation";
 import { sendPasswordResetEmail, sendFeedbackEmail, sendAccountDeletionEmail, sendSupportReportEmail, sendWelcomeEmail } from "./email";
+import { visualReading } from "./visual-reading";
 import { generateChatResponse, generateLifeSystemRecommendations, generateDashboardInsight, generateFullAnalysis, detectIntentAndRespond, detectIntentAndRespondStreaming, generateLearnModeQuestion, generateWorkoutPlan, generateMeditationSuggestions, analyzeMealPlanDocument, generateInteractionInsights, generateContextualSearch, generateIngredientSubstitutes, processConversationIntoInsights, generateElevationPlanStructure, openai, getAiConfigStatus, generateDiscoverRandomContent, enforceOneQuestion, type SearchCategory } from "./openai";
 import { generateProactiveNudges, generateMorningBriefing } from "./proactive";
 import { chatComplete } from "./ai-engine";
@@ -93,7 +114,6 @@ import {
   insertUserSystemPreferencesSchema,
   insertShoppingListSchema,
   insertShoppingListItemSchema,
-  insertAstrologyPredictionSchema,
   insertDimensionBlueprintSchema,
   insertResetProtocolSchema,
   insertUserPatternSchema,
@@ -591,10 +611,36 @@ export async function registerRoutes(
   });
 
   app.use("/api", doubleCsrfProtection);
+  // Bind multi-request private operations to the session that initiated them.
+  app.use("/api",(req,res,next)=>{
+    const expected=req.get("X-DWAI-Owner");
+    if(expected!==undefined){
+      res.set("Cache-Control","private, no-store");
+      if(!req.session.userId)return res.status(401).json({error:"Sign in again."});
+      if(expected!==req.session.userId)return res.status(409).json({error:"Account changed. Reopen this page."});
+    }
+    next();
+  });
 
   // Relationships / Social Environment routes (people, interactions, aliveness)
   registerRelationshipsRoutes(app);
   registerAccountabilityRoutes(app);
+  // Reject before quota checks, upload parsing, OCR or document analysis.
+  app.use(["/api/import/upload", "/api/import/analyze"], (req, res, next) => {
+    if (process.env.DWAI_CHAT_LOCAL_ONLY === "1" && req.method === "POST") {
+      return res.status(503).json({
+        error: "Document reading is unavailable in local mode. Enter the details manually.",
+      });
+    }
+    next();
+  });
+  // Keep local builds offline, including audio requests made outside chat.
+  app.use(["/api/realtime", "/api/tts", "/api/transcribe"], (req,res,next)=>{
+    if (process.env.DWAI_CHAT_LOCAL_ONLY === "1" && req.method === "POST") {
+      return res.status(503).json({error:"Live audio is unavailable in local mode. Continue with text."});
+    }
+    next();
+  });
   registerRealtimeRoutes(app);
 
   // Life System pillars / projects / generated document
@@ -629,6 +675,7 @@ export async function registerRoutes(
 
   // Unified daily brief — the "Today" / "Tonight" card on home.
   registerTodayRoutes(app);
+  registerTransitionRoutes(app);
 
   // ChatGPT export + raw paste import → seeded DW continuation chat
   registerChatImportRoutes(app);
@@ -640,8 +687,9 @@ export async function registerRoutes(
   // Once the seed finishes, kick off a throttled pre-warm of the TTS audio
   // cache so the first user request after a deploy serves from memory
   // (sub-second) instead of paying the OpenAI TTS round-trip.
+  // Generating missing audio can spend provider credits; require explicit operator opt-in.
   void seedMeditationLibrary().then(() => {
-    if (process.env.MEDITATION_AUDIO_PREWARM === "0") return;
+    if (process.env.MEDITATION_AUDIO_PREWARM !== "1") return;
     void preWarmMeditationAudio();
   });
 
@@ -1237,7 +1285,7 @@ export async function registerRoutes(
         await sendAccountDeletionEmail(userEmail);
       } catch (emailError) {
         // Log error but don't fail the deletion
-        console.error('Failed to send account deletion email:', emailError);
+        console.error("DW-ACCOUNT-DELETE-MAIL");
       }
       
       // Destroy session
@@ -1245,7 +1293,7 @@ export async function registerRoutes(
         res.json({ success: true, message: "Account deleted successfully" });
       });
     } catch (error) {
-      console.error('Error deleting account:', error);
+      console.error("DW-ACCOUNT-DELETE");
       res.status(500).json({ error: "Failed to delete account" });
     }
   });
@@ -1583,20 +1631,20 @@ export async function registerRoutes(
       }
     }
 
-    sendSupportReportEmail(
-      userEmail,
-      userId,
-      description,
-      reportType,
-      includeTechDetails,
-      includeConversation,
-      includeContext,
-      includeTechDetails ? (techDetails ?? null) : null,
-      includeConversation ? (conversationSummary ?? null) : null,
-      includeContext ? (contextSummary ?? null) : null
-    ).catch((err) => {
-      console.error("Failed to send support report email:", err);
-    });
+    try {
+      const sent = await sendSupportReportEmail({
+        category: reportType,
+        description,
+        createdAt: new Date().toISOString(),
+        technicalDetails: includeTechDetails ? { ...(techDetails ?? {}), ...(userId ? { userId, userEmail } : {}) } : undefined,
+        conversationSnippet: includeConversation && conversationSummary ? { lastUserMessage: conversationSummary } : undefined,
+        recentContext: includeContext && contextSummary ? { summary: contextSummary } : undefined,
+      });
+      if (!sent) return res.status(502).json({ error: "Support report could not be delivered." });
+    } catch (error) {
+      console.error("Failed to send support report email:", error);
+      return res.status(502).json({ error: "Support report could not be delivered." });
+    }
 
     res.json({ success: true });
   });
@@ -1627,51 +1675,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/conversations/sync", requireAuth, async (req, res) => {
-    try {
-      const { conversations: guestConvos } = req.body;
-      if (!Array.isArray(guestConvos)) {
-        return res.status(400).json({ error: "conversations array required" });
-      }
-      
-      // Get existing conversations to check for duplicates
-      const existingConvos = await storage.getConversations(req.session.userId!);
-      const existingTitles = new Set(existingConvos.map(c => c.title));
-      
-      const results = [];
-      for (const convo of guestConvos) {
-        if (!convo.messages || convo.messages.length === 0) continue;
-        
-        // Skip if a conversation with same title already exists (simple dedup)
-        if (existingTitles.has(convo.title)) continue;
-        
-        // Validate and sanitize messages
-        const validatedMessages = convo.messages
-          .filter((m: any) => m && typeof m.content === "string" && ["user", "assistant"].includes(m.role))
-          .map((m: any) => ({
-            role: m.role,
-            content: m.content,
-            timestamp: m.timestamp || Date.now(),
-          }));
-        
-        if (validatedMessages.length === 0) continue;
-        
-        const conversation = await storage.createConversation({
-          userId: req.session.userId!,
-          title: convo.title || "Imported Chat",
-          category: convo.category || "general",
-          messages: validatedMessages,
-        });
-        results.push(conversation);
-        existingTitles.add(convo.title);
-      }
-      
-      res.json({ imported: results.length, conversations: results });
-    } catch (error) {
-      console.error("Sync conversations error:", error);
-      res.status(500).json({ error: "Failed to sync conversations" });
-    }
-  });
+  registerArchive(app, requireAuth);
 
   app.get("/api/conversations/:id", requireAuth, async (req, res) => {
     try {
@@ -1721,189 +1725,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/sync/sessions", requireAuth, async (req, res) => {
-    try {
-      const sessions = await storage.getSyncSessions(req.session.userId!);
-      res.json(sessions);
-    } catch (error) {
-      console.error("Get sync sessions error:", error);
-      res.status(500).json({ error: "Failed to get sync sessions" });
-    }
-  });
-
-  app.get("/api/sync/sessions/active", requireAuth, async (req, res) => {
-    try {
-      const session = await storage.getActiveSyncSession(req.session.userId!);
-      if (!session) {
-        return res.json(null);
-      }
-      const items = await storage.getSyncItems(session.id);
-      const groupedItems: Record<string, typeof items> = {};
-      const ungroupedItems: typeof items = [];
-      
-      for (const item of items) {
-        if (item.recurrenceGroupKey) {
-          if (!groupedItems[item.recurrenceGroupKey]) {
-            groupedItems[item.recurrenceGroupKey] = [];
-          }
-          groupedItems[item.recurrenceGroupKey].push(item);
-        } else {
-          ungroupedItems.push(item);
-        }
-      }
-      
-      res.json({ session, items, groupedItems, ungroupedItems });
-    } catch (error) {
-      console.error("Get active sync session error:", error);
-      res.status(500).json({ error: "Failed to get active sync session" });
-    }
-  });
-
-  app.post("/api/sync/sessions", requireAuth, async (req, res) => {
-    const parsed = insertAiSyncSessionSchema
-      .partial()
-      .safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return res.status(400).json(zodError(parsed.error));
-    }
-    try {
-      const session = await storage.createSyncSession({
-        userId: req.session.userId!,
-        conversationId: parsed.data.conversationId ?? null,
-        status: "processing",
-        totalItems: parsed.data.totalItems ?? 0,
-        sourceType: parsed.data.sourceType ?? "chat",
-      });
-      res.json(session);
-    } catch (error) {
-      console.error("Create sync session error:", error);
-      res.status(500).json({ error: "Failed to create sync session" });
-    }
-  });
-
-  app.get("/api/sync/sessions/:id", requireAuth, async (req, res) => {
-    try {
-      const session = await storage.getSyncSession(req.params.id);
-      if (!session) {
-        return res.status(404).json({ error: "Sync session not found" });
-      }
-      const items = await storage.getSyncItems(session.id);
-      res.json({ session, items });
-    } catch (error) {
-      console.error("Get sync session error:", error);
-      res.status(500).json({ error: "Failed to get sync session" });
-    }
-  });
-
-  app.patch("/api/sync/sessions/:id", requireAuth, async (req, res) => {
-    const parsed = aiSyncSessionUpdateSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return res.status(400).json({ error: "Invalid sync session payload", details: parsed.error.flatten() });
-    }
-    try {
-      const updated = await storage.updateSyncSession(req.params.id, parsed.data);
-      res.json(updated);
-    } catch (error) {
-      console.error("Update sync session error:", error);
-      res.status(500).json({ error: "Failed to update sync session" });
-    }
-  });
-
-  app.post("/api/sync/items", requireAuth, async (req, res) => {
-    const arraySchema = z.array(insertAiSyncItemSchema);
-    if (Array.isArray(req.body)) {
-      const parsed = arraySchema.safeParse(req.body);
-      if (!parsed.success) {
-        return res.status(400).json(zodError(parsed.error));
-      }
-      try {
-        const items = await storage.createSyncItems(parsed.data);
-        res.json(items);
-      } catch (error) {
-        console.error("Create sync items error:", error);
-        res.status(500).json({ error: "Failed to create sync items" });
-      }
-      return;
-    }
-
-    const parsed = insertAiSyncItemSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json(zodError(parsed.error));
-    }
-    try {
-      const item = await storage.createSyncItem(parsed.data);
-      res.json(item);
-    } catch (error) {
-      console.error("Create sync item error:", error);
-      res.status(500).json({ error: "Failed to create sync item" });
-    }
-  });
-
-  app.patch("/api/sync/items/:id", requireAuth, async (req, res) => {
-    const parsed = aiSyncItemUpdateSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return res.status(400).json({ error: "Invalid sync item payload", details: parsed.error.flatten() });
-    }
-    try {
-      const updated = await storage.updateSyncItem(req.params.id, {
-        ...parsed.data,
-        decidedAt: parsed.data.userDecision ? new Date() : undefined,
-      });
-      res.json(updated);
-    } catch (error) {
-      console.error("Update sync item error:", error);
-      res.status(500).json({ error: "Failed to update sync item" });
-    }
-  });
-
-  app.post("/api/sync/items/group/:sessionId/:groupKey/accept", requireAuth, async (req, res) => {
-    try {
-      await storage.updateSyncItemsByGroup(req.params.sessionId, req.params.groupKey, {
-        status: "accepted",
-        userDecision: "accepted",
-        decidedAt: new Date(),
-      });
-      
-      const items = await storage.getSyncItemsByGroup(req.params.sessionId, req.params.groupKey);
-      for (const item of items) {
-        if (item.itemType === "event" && item.startTime && item.title) {
-          const startTimeStr = item.startTime.toISOString();
-          const endTimeStr = item.endTime 
-            ? item.endTime.toISOString() 
-            : new Date(item.startTime.getTime() + 60 * 60 * 1000).toISOString();
-          await storage.createCalendarEvent({
-            userId: req.session.userId!,
-            title: item.title,
-            description: item.description || undefined,
-            startTime: startTimeStr,
-            endTime: endTimeStr,
-            isRecurring: !!item.recurrencePattern,
-            recurrenceRule: item.recurrencePattern || undefined,
-            dimensionTags: item.dimensionTags || undefined,
-          });
-        }
-      }
-      
-      res.json({ success: true, itemsAccepted: items.length });
-    } catch (error) {
-      console.error("Accept sync group error:", error);
-      res.status(500).json({ error: "Failed to accept sync group" });
-    }
-  });
-
-  app.post("/api/sync/items/group/:sessionId/:groupKey/reject", requireAuth, async (req, res) => {
-    try {
-      await storage.updateSyncItemsByGroup(req.params.sessionId, req.params.groupKey, {
-        status: "rejected",
-        userDecision: "rejected",
-        decidedAt: new Date(),
-      });
-      res.json({ success: true });
-    } catch (error) {
-      console.error("Reject sync group error:", error);
-      res.status(500).json({ error: "Failed to reject sync group" });
-    }
-  });
+  registerOwnedSync(app, requireAuth);
 
   app.post("/api/interactions", requireAuth, async (req, res) => {
     // Always trust the session for userId — never accept it from req.body.
@@ -1939,11 +1761,12 @@ export async function registerRoutes(
 
   // AI engine health status — shows which providers are active/circuit-open
   app.get("/api/ai/status", async (_req, res) => {
+    const conversationLocalOnly = process.env.DWAI_CHAT_LOCAL_ONLY === "1";
     try {
       const { getAIEngineStatus } = await import("./ai-engine");
-      res.json(getAIEngineStatus());
+      res.json({ ...getAIEngineStatus(), conversationLocalOnly });
     } catch {
-      res.json({ status: "unknown" });
+      res.json({ status: "unknown", conversationLocalOnly });
     }
   });
 
@@ -2300,12 +2123,16 @@ export async function registerRoutes(
   // ./routes/chat-handlers.ts so they can be mounted into a fresh Express
   // app for integration tests without dragging in this file's startup
   // side-effects (passport, OAuth, seeders, schedulers).
-  app.post("/api/chat", chatLimiter, requirePaidOrQuota("chat"), chatHandler);
+  const transitionOrChatQuota = (anonymous: boolean) => (req: Request, res: Response, next: NextFunction) => {
+    if (isLocalChatRequest(req.body?.message)) return next();
+    return requirePaidOrQuota("chat", undefined, { allowAnonymous: anonymous })(req, res, next);
+  };
+  app.post("/api/chat", chatLimiter, transitionOrChatQuota(false), chatHandler);
   app.post(
     "/api/chat/smart",
     chatLimiter,
     anonymousChatLimiter,
-    requirePaidOrQuota("chat", undefined, { allowAnonymous: true }),
+    transitionOrChatQuota(true),
     smartChatHandler,
   );
 
@@ -2313,7 +2140,8 @@ export async function registerRoutes(
   // ── DW Command endpoint ──────────────────────────────────────────────────────
   // Processes a short command/question from the floating widget.
   // Returns a text response plus an optional navigation action.
-  app.post("/api/chat/command", chatLimiter, requirePaidOrQuota("chat"), async (req, res) => {
+  const executionOrChatQuota=(req:Request,res:Response,next:NextFunction)=>isLocalChatRequest(req.body?.message)?next():requirePaidOrQuota("chat")(req,res,next);
+  app.post("/api/chat/command", chatLimiter, executionOrChatQuota, async (req, res) => {
     try {
       const { message } = req.body as { message?: string };
       if (!message || typeof message !== "string" || !message.trim()) {
@@ -2324,6 +2152,8 @@ export async function registerRoutes(
         return res.status(400).json({ error: `Message is too long (max ${DW_MAX_MESSAGE_CONTENT_LENGTH} characters)` });
       }
 
+      const {support,meta,local}=await prepareChatSupport(message,req.session?.userId,req.body?.context,res);
+      if(local)return res.json({...local,...meta,action:req.session?.userId&&(parseKnowledgeCommand(message)||parseExecutionCommand(message))?{type:"navigate",path:parseKnowledgeCommand(message)?.kind==="status"?"/my-plan?view=health":parseKnowledgeCommand(message)?"/my-plan?view=knowledge":"/my-plan?view=assignments"}:null});
       // Detect Cosmic navigation intent before calling the full AI
       type CosmicTab = "calendar" | "insights" | "astrology" | "numerology";
       const lower = message.toLowerCase();
@@ -2333,7 +2163,7 @@ export async function registerRoutes(
       else if (/\bnumerology\b|\blife path\b/.test(lower)) cosmicTab = "numerology";
       else if (/\bcosmic\b/.test(lower)) cosmicTab = "insights";
 
-      const action: { type: "navigate"; path: string; tab?: string } | null = cosmicTab
+      const action: { type: "navigate"; path: string; tab?: string } | null = cosmicTab&&!passiveSupport(support.decision)
         ? { type: "navigate", path: `/cosmic?tab=${cosmicTab}`, tab: cosmicTab }
         : null;
       const userId = req.session?.userId;
@@ -2348,12 +2178,12 @@ export async function registerRoutes(
         message,
         [],
         undefined,
-        undefined,
+        support.prompt,
         companionContextBlock,
       );
       const response = typeof rawAI === "string" ? rawAI : rawAI.content;
 
-      res.json({ response, action });
+      res.json({ response, action,...meta });
     } catch (error) {
       console.error("Command chat error:", error);
       res.status(500).json({ error: "Failed to process command" });
@@ -2361,7 +2191,7 @@ export async function registerRoutes(
   });
 
   // Streaming chat endpoint for improved performance
-  app.post("/api/chat/stream", chatLimiter, requirePaidOrQuota("chat"), async (req, res) => {
+  app.post("/api/chat/stream", chatLimiter, executionOrChatQuota, async (req, res) => {
     try {
       const { message, conversationHistory, context, userProfile: clientProfile, lifeSystemContext, energyContext, documentIds, cosmicConsent } = req.body;
 
@@ -2379,6 +2209,11 @@ export async function registerRoutes(
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Connection', 'keep-alive');
       
+      const {support,meta,local}=await prepareChatSupport(message,req.session?.userId,context,res);
+      if(local){
+        res.write(`data: ${JSON.stringify({content:local.response,...meta})}\n\n`);
+        res.write('data: [DONE]\n\n');res.end();return;
+      }
       // Handle document attachments
       let documentContext = "";
       if (documentIds && Array.isArray(documentIds) && documentIds.length > 0) {
@@ -2398,10 +2233,9 @@ export async function registerRoutes(
         : message;
 
       const snapshot = await getUserContextSnapshot(userId);
+      const guidanceConsent = resolveCosmicGuidanceConsent(snapshot.spirit.cosmicConsent, cosmicConsent);
       const companion = await buildCompanionContext(userId, {
-        useAstrologyInGuidance: cosmicConsent && typeof cosmicConsent === "object"
-          ? Boolean(cosmicConsent.useAstrologyInGuidance)
-          : snapshot.spirit.cosmicConsent.useAstrologyInGuidance,
+        useAstrologyInGuidance: guidanceConsent.useAstrologyInGuidance,
       });
       const userContext = {
         ...toUserLifeContext(snapshot, {
@@ -2411,12 +2245,7 @@ export async function registerRoutes(
         }),
         companionContextPrompt: companionContextPromptBlock(companion),
         profile: clientProfile || null,
-        cosmicConsent: cosmicConsent && typeof cosmicConsent === "object"
-          ? {
-              useAstrologyInGuidance: Boolean(cosmicConsent.useAstrologyInGuidance),
-              useNumerologyInGuidance: Boolean(cosmicConsent.useNumerologyInGuidance),
-            }
-          : snapshot.spirit.cosmicConsent,
+        cosmicConsent: guidanceConsent,
       };
 
       // Strip any non-standard roles (e.g. 'insight') that OpenAI rejects
@@ -2429,7 +2258,9 @@ export async function registerRoutes(
         enhancedMessage,
         safeStreamHistory,
         userContext,
-        res
+        res,
+        undefined,
+        support.prompt
       );
       
       // Execute tool calls if any (same as smart endpoint)
@@ -2437,6 +2268,7 @@ export async function registerRoutes(
       let navigationActionS: { path: string; reason: string } | null = null;
       if (result.toolCalls && result.toolCalls.length > 0) {
         for (const toolCall of result.toolCalls) {
+          if(!userId||!support.available||!permitsTool(message,toolCall.name,support.decision))continue;
           try {
             const args = typeof toolCall.arguments === 'string' 
               ? JSON.parse(toolCall.arguments) 
@@ -2499,10 +2331,10 @@ export async function registerRoutes(
                 }
                 break;
               case 'create_workout_plan':
-                actionsTaken.push(`Generated workout plan based on your preferences`);
+                // Draft only; no verified saved workout.
                 break;
               case 'navigate_to':
-                if (args.path) {
+                if (typeof args.path==="string" && /^\/(?!\/)[a-z0-9][a-z0-9/_-]*(?:\?[a-z0-9=&%_-]*)?$/i.test(args.path)) {
                   navigationActionS = { path: args.path, reason: args.reason || '' };
                   actionsTaken.push(`Opening ${args.path}${args.reason ? ': ' + args.reason : ''}`);
                 }
@@ -2521,15 +2353,16 @@ export async function registerRoutes(
                 break;
               case 'log_habit_completion':
                 if (args.habitId && args.habitTitle) {
-                  const existingLog = await storage.getTodaysHabitLog(args.habitId);
+                  const ownedHabit = (await storage.getHabits(userId)).find(h => h.id === args.habitId);
+                  if (!ownedHabit) break;
+                  const existingLog = await storage.getTodaysHabitLog(ownedHabit.id);
                   if (!existingLog) {
                     await storage.createHabitLog({
-                      habitId: args.habitId,
-                      userId,
+                      habitId: ownedHabit.id,
                       notes: args.notes,
                     });
                   }
-                  actionsTaken.push(`Marked "${args.habitTitle}" as complete for today`);
+                  actionsTaken.push(`Marked "${ownedHabit.title}" as complete for today`);
                 }
                 break;
               case 'create_reminder':
@@ -2557,7 +2390,7 @@ export async function registerRoutes(
                 }
                 break;
               case 'update_goal_progress':
-                if (args.goalId && typeof args.progress === 'number') {
+                if (args.goalId && typeof args.progress === 'number' && Number.isFinite(args.progress)&&args.progress>=0&&args.progress<=100&&(await storage.getGoal(args.goalId))?.userId===userId) {
                   await storage.updateGoal(args.goalId, {
                     progress: args.progress,
                   });
@@ -2572,7 +2405,7 @@ export async function registerRoutes(
       }
       
       // Handle syncable items (same as smart endpoint)
-      const syncableItems = extractSyncableItems(message, result.response || "");
+      const syncableItems = userId&&support.available&&!passiveSupport(support.decision)&&support.decision.source==="explicit"&&support.decision.modes.includes("execute")?extractSyncableItems(message,result.response||""):[];
       let syncSessionId: string | undefined;
       
       if (syncableItems.length > 0) {
@@ -2934,7 +2767,7 @@ Return ONLY this JSON:
       if (!top) return res.json({ message: null });
 
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [
           {
             role: "system",
@@ -3479,12 +3312,14 @@ Keep it to 1–2 sentences. Sound like a person, not a notification. Don't start
 
   app.post("/api/mood", requireAuth, async (req, res) => {
     const userId = req.session.userId!;
+    if (staleOwner(req.body, userId) || (req.body?.userId !== undefined && req.body.userId !== userId)) {
+      return res.status(409).json({ error: "Account changed. Reopen your mood check-in." });
+    }
+    const input = insertMoodLogSchema.safeParse({ ...req.body, userId });
+    if (!input.success) return res.status(400).json({ error: "Check your mood and energy levels." });
     let log;
     try {
-      log = await storage.createMoodLog({
-        userId,
-        ...req.body,
-      });
+      log = await storage.createMoodLog(input.data);
     } catch (error) {
       return res.status(500).json({ error: "Failed to log mood" });
     }
@@ -3712,8 +3547,8 @@ Keep it to 1–2 sentences. Sound like a person, not a notification. Don't start
   app.post("/api/schedule", requireAuth, async (req, res) => {
     try {
       const block = await storage.createScheduleBlock({
-        userId: req.session.userId!,
         ...req.body,
+        userId: req.session.userId!,
       });
       res.json(block);
     } catch (error) {
@@ -4195,7 +4030,7 @@ Keep it to 1–2 sentences. Sound like a person, not a notification. Don't start
     const { templateId, templateTitle, defaultSteps } = body;
 
     try {
-      if (!aiConfig.configured) {
+      if (!getAiConfigStatus().configured) {
         return res.json({ steps: defaultSteps, aiGenerated: false, reason: "AI not configured" });
       }
 
@@ -4236,7 +4071,7 @@ Return ONLY a valid JSON object:
 { "steps": ["step 1", "step 2", ...], "whySuggested": "One sentence explaining the routine's focus" }`;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [{ role: "user", content: prompt }],
         response_format: { type: "json_object" },
         max_completion_tokens: 400,
@@ -4376,7 +4211,7 @@ Return ONLY:
 {"articles":[{"id":"ai-article-1","title":"...","synopsis":"...","whySuggested":"...","url":"https://...","category":"article","readTimeMinutes":5}]}`;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [{ role: "user", content: prompt }],
         response_format: { type: "json_object" },
         max_completion_tokens: 900,
@@ -4446,7 +4281,7 @@ Return ONLY:
         "night": "light evening snack or sleep-supportive food",
       };
 
-      let userId: number | undefined;
+      let userId: string | undefined;
       let userTopics = "";
       if (req.session?.userId) {
         userId = req.session.userId;
@@ -4607,9 +4442,16 @@ Return ONLY this exact JSON structure, no other text:
   });
 
   app.post("/api/tasks", requireAuth, async (req, res) => {
+    if (staleOwner(req.body, req.session.userId!)) {
+      return res.status(409).json({error:"Account changed. Reopen Tasks."});
+    }
     try {
       const data = insertTaskSchema.parse({ ...req.body, userId: req.session.userId! });
-      const created = await storage.createTask(data);
+      if (data.goalId && (await storage.getGoal(data.goalId))?.userId!==data.userId)
+        return res.status(400).json({error:"Choose a goal in your account."});
+      const created = req.body.requestId && (data.dimensionTags?.length||data.goalId)
+        ? await recordDimensionStep(data, req.body.requestId) : await storage.createTask(data);
+      if (!created) return res.status(409).json({error:"This step changed. Refresh Tasks."});
       res.json(created);
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -4631,10 +4473,12 @@ Return ONLY this exact JSON structure, no other text:
         return res.status(400).json({ error: "Invalid task payload", details: parsed.error.flatten() });
       }
       const updateData = parsed.data;
+      if (updateData.goalId && (await storage.getGoal(updateData.goalId))?.userId!==userId)
+        return res.status(400).json({error:"Choose a goal in your account."});
       const updated = await storage.updateTaskForUser(req.params.id, userId, updateData);
 
       // Bidirectional sync: propagate completion to a linked elevation plan action
-      if (updateData.isCompleted !== undefined && existing.blueprintActionId) {
+      if (typeof updateData.isCompleted === "boolean" && existing.blueprintActionId) {
         try {
           await storage.updateElevationPlanAction(existing.blueprintActionId, userId, {
             isCompleted: updateData.isCompleted,
@@ -4816,7 +4660,7 @@ Return ONLY this exact JSON structure, no other text:
   app.get("/api/calendar/ical-token", requireAuth, (req, res) => {
     const token = makeIcalToken(req.session.userId!);
     const base = process.env.APP_BASE_URL || `https://${req.hostname}`;
-    res.json({ url: `${base}/api/ical/${token}.ics` });
+    res.set("Cache-Control", "private, no-store").json({ url: `${base}/api/ical/${token}.ics` });
   });
 
   // Public endpoint: Apple/Google Calendar subscribes to this URL
@@ -4864,6 +4708,7 @@ Return ONLY this exact JSON structure, no other text:
   });
   // ─────────────────────────────────────────────────────────────────────────────
 
+  registerCalendarOccurrenceRoutes(app);
   app.get("/api/calendar/:id", requireAuth, async (req, res) => {
     try {
       const event = await storage.getCalendarEventForUser(req.params.id, req.session.userId!);
@@ -4878,8 +4723,11 @@ Return ONLY this exact JSON structure, no other text:
 
   app.post("/api/calendar", requireAuth, async (req, res) => {
     try {
-      const data = insertCalendarEventSchema.parse({ ...req.body, userId: req.session.userId! });
-      const created = await storage.createCalendarEvent(data);
+      const owner = req.session.userId!;
+      if (req.body?.expectedOwner !== undefined && req.body.expectedOwner !== owner) {
+        return res.status(409).json({ error: "The signed-in account changed. Reopen Calendar to continue." });
+      }
+      const created = await createCalendarOccurrence(req.body ?? {}, owner);
       res.json(created);
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -4958,9 +4806,13 @@ Return ONLY this exact JSON structure, no other text:
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid task payload", details: parsed.error.flatten() });
       }
+      const userId = req.session.userId!;
+      const event = await storage.getCalendarEventForUser(req.params.eventId, userId);
+      if (!event) return res.status(404).json({ error: "Event not found" });
+
       const task = await storage.createEventTask({
-        calendarEventId: req.params.eventId,
-        userId: req.session.userId!,
+        calendarEventId: event.id,
+        userId,
         title: parsed.data.title,
         dwSuggested: parsed.data.dwSuggested,
         linkedRoute: parsed.data.linkedRoute,
@@ -5105,7 +4957,7 @@ Return only valid JSON, no markdown, no extra text.`;
       }
 
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [{ role: "user", content: prompt }],
         temperature: 0.8,
         max_tokens: 600,
@@ -5278,14 +5130,32 @@ Return only valid JSON, no markdown, no extra text.`;
   });
 
   // ── Body Scan AI Analysis ─────────────────────────────────────────────────
+  const canAnalyzeBodyScan = () => process.env.DWAI_CHAT_LOCAL_ONLY !== "1" && getAiConfigStatus().configured;
+  app.post("/api/visual-reading", requireAuth, publicAiLimiter, visualReading);
+  app.get("/api/body-scan/availability", requireAuth, (_req, res) => {
+    res.set("Cache-Control", "private, no-store").json({ available: canAnalyzeBodyScan() });
+  });
+
   app.post("/api/body-scan/analyze", requireAuth, async (req, res) => {
     try {
-      const { photoDataUrl, measurements, bodyGoal, focusAreas, currentState, exercise } = req.body;
+      if (!canAnalyzeBodyScan()) {
+        return res.status(503).json({ error: "AI image feedback is unavailable here. The local body profile and camera remain available.", code: "body_scan_ai_unavailable" });
+      }
+      const { photoDataUrl, measurements, bodyGoal, focusAreas, currentState, exercise, photoConsent } = req.body ?? {};
+      if (photoDataUrl !== undefined && photoDataUrl !== null) {
+        if (photoConsent !== true) {
+          return res.status(400).json({ error: "Approve sending this image before requesting analysis." });
+        }
+        if (typeof photoDataUrl !== "string" || photoDataUrl.length > 1_600_000 ||
+            !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(photoDataUrl)) {
+          return res.status(400).json({ error: "Choose a JPEG, PNG, or WebP image under 1.2 MB." });
+        }
+      }
       const isFormCheck = !!exercise;
 
       const systemPrompt = isFormCheck
         ? `You are DW, a professional fitness coach. The user is performing "${exercise}". Analyze their form in the photo and give short, direct coaching feedback. Focus on: alignment, posture, safety, and technique. Be encouraging but specific. Keep it under 80 words.`
-        : `You are DW, a wellness AI. Analyze the user's body photo and measurements to provide personalized, compassionate insights. Cover: posture assessment, body type observation, key areas to focus on, and 3 specific recommendations for their stated goal. Be honest, supportive, and specific. Keep it under 200 words. Start with a positive observation.`;
+        : `You are DW, a wellness AI. Give supportive, general movement suggestions based on the user’s stated goal and clearly visible positioning. Mention when a single photo cannot support a conclusion. Do not infer body fat, medical conditions, or fitness from appearance. Keep it under 200 words.`;
 
       const userContent: any[] = [];
 
@@ -5306,7 +5176,7 @@ Return only valid JSON, no markdown, no extra text.`;
       userContent.push({ type: "text", text: contextText });
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: photoDataUrl ? userContent : contextText },
@@ -5316,7 +5186,7 @@ Return only valid JSON, no markdown, no extra text.`;
 
       res.json({ analysis: response.choices[0].message.content });
     } catch (error: any) {
-      console.error("Body scan analyze error:", error);
+      console.error("Body scan analysis failed:", error instanceof Error ? error.name : "unknown");
       res.status(500).json({ error: "Failed to analyze. Please try again." });
     }
   });
@@ -5332,12 +5202,12 @@ Return only valid JSON, no markdown, no extra text.`;
         storage.getOnboardingProfile(userId),
       ]);
 
-      const activeGoals = goals.filter((g: any) => g.status === "active").slice(0, 5);
+      const activeGoals = goals.filter(g => g.isActive !== false && (g.progress ?? 0) < (g.targetValue ?? 100)).slice(0, 5);
       const activeHabits = habits.filter((h: any) => h.isActive !== false).slice(0, 8);
 
       const context = [
-        user?.name && `User: ${user.name}`,
-        profile?.fitnessGoal && `Fitness goal: ${profile.fitnessGoal}`,
+        user?.firstName && `User: ${user.firstName}`,
+        profile?.shortTermGoals && `Near-term goals: ${profile.shortTermGoals}`,
         activeGoals.length && `Active goals: ${activeGoals.map((g: any) => g.title).join(", ")}`,
         activeHabits.length && `Daily habits: ${activeHabits.map((h: any) => h.title).join(", ")}`,
       ].filter(Boolean).join("\n");
@@ -5363,7 +5233,7 @@ Return ONLY valid JSON in this exact shape:
 }`;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: `Create my personalized 7-day plan based on:\n${context || "General wellness and balance"}` },
@@ -6227,7 +6097,7 @@ Return only valid JSON, no other text.`;
       const analysisPrompt = generateDocumentAnalysisPrompt(doc.rawText);
       
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: "You are a document analysis AI that extracts structured data. Always respond with valid JSON only." },
           { role: "user", content: analysisPrompt }
@@ -6849,6 +6719,18 @@ Return only valid JSON, no other text.`;
     }
   });
 
+  app.get("/api/meals/:id", requireAuth, async (req, res) => {
+    try {
+      const meal = await storage.getMeal(req.params.id);
+      if (!meal || meal.userId !== req.session.userId) {
+        return res.status(404).json({ error: "Meal not found" });
+      }
+      res.json(meal);
+    } catch {
+      res.status(500).json({ error: "Failed to load meal" });
+    }
+  });
+
   // Update a meal
   app.patch("/api/meals/:id", requireAuth, async (req, res) => {
     try {
@@ -7022,7 +6904,8 @@ Return only valid JSON, no other text.`;
     }
   });
 
-  app.get("/api/workout-sessions/:id", requireAuth, async (req, res) => {
+  app.get("/api/workout-sessions/:id", requireAuth, async (req, res, next) => {
+    if (req.params.id === "analytics") return next();
     try {
       const session = await storage.getWorkoutSession(req.params.id);
       if (!session || session.userId !== req.session.userId) {
@@ -7049,10 +6932,10 @@ Return only valid JSON, no other text.`;
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.errors[0].message });
       }
-      const session = await storage.createWorkoutSession({
-        userId: req.session.userId!,
-        ...parsed.data,
-      });
+      const owner = req.session.userId!;
+      if (staleOwner(req.body, owner)) return res.status(409).json({ error: "Check account and request ID" });
+      const session = await recordPractice({ userId: owner, ...parsed.data }, req.body.requestId);
+      if (!session) return res.status(409).json({error:"Workout request changed or plan unavailable"});
       res.status(201).json(session);
     } catch (error) {
       console.error("Create workout session error:", error);
@@ -7071,8 +6954,8 @@ Return only valid JSON, no other text.`;
         return res.status(400).json({ error: "Invalid workout session payload", details: parsed.error.flatten() });
       }
       const updateData: {
-        status?: string;
-        voiceCoachEnabled?: boolean;
+        status?: string | null;
+        voiceCoachEnabled?: boolean | null;
         notes?: string | null;
         durationSeconds?: number | null;
         completedAt?: Date | null;
@@ -7477,7 +7360,7 @@ Rules:
 - For meals, capture the meal type (breakfast/lunch/dinner) from context`;
 
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: `Extract actionable items from this message:\n\n${content}` }
@@ -7950,6 +7833,7 @@ Rules:
   });
 
   app.post("/api/astrology/chart", requireAuth, async (req, res) => {
+    if (staleOwner(req.body, req.session.userId!)) return res.status(409).json({error:"Account changed. Reopen Cosmic."});
     try {
       const userId = req.session.userId!;
       const {
@@ -7973,8 +7857,12 @@ Rules:
       if (!birthDate || typeof birthDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) {
         return res.status(400).json({ error: "A valid birth date (YYYY-MM-DD) is required" });
       }
-      if (birthTime && !/^\d{1,2}:\d{2}/.test(String(birthTime))) {
-        return res.status(400).json({ error: "Birth time must be in HH:MM format" });
+      const date = new Date(birthDate+"T00:00:00Z");
+      if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==birthDate||
+        (birthTime && (typeof birthTime!=="string" || !/^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(birthTime)))||
+        (latitude!=null && (typeof latitude!=="number"||Math.abs(latitude)>90))||
+        (longitude!=null && (typeof longitude!=="number"||Math.abs(longitude)>180))){
+        return res.status(400).json({error:"Check your date, time and location."});
       }
 
       // Accept either structured city/country fields or a single free-text
@@ -8227,30 +8115,6 @@ Return ONLY the JSON array, no other text. Return 3-5 relevant results.`
 
   // ===== ADMIN ANALYTICS ROUTES =====
   
-  // Check user role
-  app.get("/api/auth/role", requireAuth, async (req, res) => {
-    try {
-      const user = await storage.getUser(req.session.userId!);
-      if (!user) {
-        return res.status(404).json({ error: "User not found" });
-      }
-      res.json({ role: user.role || "user" });
-    } catch (error) {
-      res.status(500).json({ error: "Failed to get user role" });
-    }
-  });
-
-  // Helper to compute date ranges
-  const getDateRange = (range: string) => {
-    const now = new Date();
-    const endDate = now.toISOString().split('T')[0];
-    let days = 7;
-    if (range === '30d') days = 30;
-    if (range === '14d') days = 14;
-    if (range === '21d') days = 21;
-    const startDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-    return { range, startDate, endDate, generatedAt: now.toISOString() };
-  };
 
   // Reminder scheduler slot ownership – ops visibility for the plug-and-play
   // sharding system. Returns each instance's current slot, instance id, last
@@ -8369,373 +8233,9 @@ Return ONLY the JSON array, no other text. Return 3-5 relevant results.`
     },
   );
 
-  // Admin metrics - summary
-  app.get("/api/admin/metrics/summary", requireAdmin, async (req, res) => {
-    try {
-      const range = (req.query.range as string) || "7d";
-      const dateInfo = getDateRange(range);
-      
-      const metrics = await storage.getAdminMetricsSummary(range);
-      res.json({
-        ...dateInfo,
-        kpis: {
-          dau: metrics.dau || 0,
-          wau: metrics.wau || 0,
-          mau: metrics.mau || 0,
-          activationRate7d: metrics.activationRate7d || 0,
-          d1Retention: metrics.d1Retention || 0,
-          d7Retention: metrics.d7Retention || 0,
-          d7MeaningfulRetention: metrics.d7MeaningfulRetention || 0,
-          helpedPositiveRate: metrics.helpedPositiveRate || 0,
-          avgCompletionsPerActiveUser: metrics.avgCompletionsPerActiveUser || 0,
-          swapRate: metrics.swapRate || 0,
-          errorsPerSession: metrics.errorsPerSession || 0,
-        },
-        counts: {
-          sessions: metrics.sessions || 0,
-          planGenerated: metrics.planGenerated || 0,
-          planSaved: metrics.planSaved || 0,
-          planItemCompleted: metrics.planItemCompleted || 0,
-          postActionCheckins: metrics.postActionCheckins || 0,
-          recommendationsViewed: metrics.recommendationsViewed || 0,
-          recommendationsSwapped: metrics.recommendationsSwapped || 0,
-          errors: metrics.errors || 0,
-        },
-      });
-    } catch (error) {
-      console.error("Admin metrics summary error:", error);
-      res.status(500).json({ error: "Failed to get metrics summary" });
-    }
-  });
-
-  // Admin metrics - funnel
-  app.get("/api/admin/metrics/funnel", requireAdmin, async (req, res) => {
-    try {
-      const range = (req.query.range as string) || "7d";
-      const dateInfo = getDateRange(range);
-      
-      const funnel = await storage.getAdminMetricsFunnel(range);
-      res.json({
-        ...dateInfo,
-        steps: [
-          { stepId: "onboarding_started", label: "Onboarding Started", users: funnel.onboardingStarted || 0, conversionFromPrev: null },
-          { stepId: "onboarding_completed", label: "Onboarding Completed", users: funnel.onboardingCompleted || 0, conversionFromPrev: funnel.onboardingStarted ? (funnel.onboardingCompleted / funnel.onboardingStarted) : 0 },
-          { stepId: "plan_generated", label: "Plan Generated", users: funnel.planGenerated || 0, conversionFromPrev: funnel.onboardingCompleted ? (funnel.planGenerated / funnel.onboardingCompleted) : 0 },
-          { stepId: "plan_saved", label: "Plan Saved", users: funnel.planSaved || 0, conversionFromPrev: funnel.planGenerated ? (funnel.planSaved / funnel.planGenerated) : 0 },
-          { stepId: "plan_item_completed", label: "Plan Item Completed", users: funnel.planItemCompleted || 0, conversionFromPrev: funnel.planSaved ? (funnel.planItemCompleted / funnel.planSaved) : 0 },
-          { stepId: "post_action_checkin", label: "Post-action Check-in", users: funnel.postActionCheckin || 0, conversionFromPrev: funnel.planItemCompleted ? (funnel.postActionCheckin / funnel.planItemCompleted) : 0 },
-        ],
-      });
-    } catch (error) {
-      console.error("Admin metrics funnel error:", error);
-      res.status(500).json({ error: "Failed to get funnel metrics" });
-    }
-  });
-
-  // Admin metrics - switches
-  app.get("/api/admin/metrics/switches", requireAdmin, async (req, res) => {
-    try {
-      const range = (req.query.range as string) || "7d";
-      const dateInfo = getDateRange(range);
-      
-      const switchIds = ["body", "mind", "time", "purpose", "money", "relationships", "environment", "identity"];
-      const switchData = await storage.getAdminMetricsSwitches(range);
-      
-      const switches = switchIds.map(switchId => {
-        const data = switchData[switchId] || {};
-        return {
-          switchId,
-          detailViews: data.detailViews || 0,
-          plansGenerated: data.plansGenerated || 0,
-          plansSaved: data.plansSaved || 0,
-          itemsCompleted: data.itemsCompleted || 0,
-          helped: {
-            yes: data.helpedYes || 0,
-            some: data.helpedSome || 0,
-            no: data.helpedNo || 0,
-            positiveRate: data.helpedTotal ? ((data.helpedYes + data.helpedSome) / data.helpedTotal) : 0,
-          },
-        };
-      });
-      
-      const totals = switches.reduce((acc, s) => ({
-        detailViews: acc.detailViews + s.detailViews,
-        plansGenerated: acc.plansGenerated + s.plansGenerated,
-        plansSaved: acc.plansSaved + s.plansSaved,
-        itemsCompleted: acc.itemsCompleted + s.itemsCompleted,
-      }), { detailViews: 0, plansGenerated: 0, plansSaved: 0, itemsCompleted: 0 });
-      
-      res.json({ ...dateInfo, switches, totals });
-    } catch (error) {
-      console.error("Admin metrics switches error:", error);
-      res.status(500).json({ error: "Failed to get switch metrics" });
-    }
-  });
-
-  // Admin metrics - recommendations
-  app.get("/api/admin/metrics/recommendations", requireAdmin, async (req, res) => {
-    try {
-      const range = (req.query.range as string) || "7d";
-      const dateInfo = getDateRange(range);
-      
-      const recData = await storage.getAdminMetricsRecommendations(range);
-      res.json({
-        ...dateInfo,
-        recommendations: {
-          viewed: recData.viewed || 0,
-          swapped: recData.swapped || 0,
-          accepted: recData.accepted || 0,
-          completedWithin24h: recData.completedWithin24h || 0,
-          swapRate: recData.viewed ? (recData.swapped / recData.viewed) : 0,
-          acceptRate: recData.viewed ? (recData.accepted / recData.viewed) : 0,
-          completion24hRate: recData.accepted ? (recData.completedWithin24h / recData.accepted) : 0,
-        },
-        byReason: recData.byReason || [],
-        bySwitch: recData.bySwitch || [],
-      });
-    } catch (error) {
-      console.error("Admin metrics recommendations error:", error);
-      res.status(500).json({ error: "Failed to get recommendation metrics" });
-    }
-  });
-
-  // Admin metrics - timeband
-  app.get("/api/admin/metrics/timeband", requireAdmin, async (req, res) => {
-    try {
-      const range = (req.query.range as string) || "7d";
-      const dateInfo = getDateRange(range);
-      
-      const tbData = await storage.getAdminMetricsTimeband(range);
-      res.json({
-        ...dateInfo,
-        timeBandDistribution: {
-          tiny: tbData.distribution?.tiny || 0,
-          small: tbData.distribution?.small || 0,
-          medium: tbData.distribution?.medium || 0,
-          large: tbData.distribution?.large || 0,
-        },
-        modeDistribution: {
-          restoring: tbData.modeDistribution?.restoring || 0,
-          training: tbData.modeDistribution?.training || 0,
-          maintaining: tbData.modeDistribution?.maintaining || 0,
-        },
-        helpedByTimeBand: tbData.helpedByTimeBand || [],
-        helpedByMode: tbData.helpedByMode || [],
-        completionByTimeBand: tbData.completionByTimeBand || [],
-      });
-    } catch (error) {
-      console.error("Admin metrics timeband error:", error);
-      res.status(500).json({ error: "Failed to get timeband metrics" });
-    }
-  });
-
-  // Admin metrics - flags
-  app.get("/api/admin/metrics/flags", requireAdmin, async (req, res) => {
-    try {
-      const range = (req.query.range as string) || "14d";
-      const dateInfo = getDateRange(range);
-      
-      const flagData = await storage.getAdminMetricsFlags(range);
-      res.json({
-        ...dateInfo,
-        topFlags: flagData.topFlags || [],
-        flagToOutcome: flagData.flagToOutcome || [],
-      });
-    } catch (error) {
-      console.error("Admin metrics flags error:", error);
-      res.status(500).json({ error: "Failed to get flag metrics" });
-    }
-  });
-
-  // Admin metrics - errors
-  app.get("/api/admin/metrics/errors", requireAdmin, async (req, res) => {
-    try {
-      const range = (req.query.range as string) || "7d";
-      const dateInfo = getDateRange(range);
-      
-      const errorData = await storage.getAdminMetricsErrors(range);
-      res.json({
-        ...dateInfo,
-        errorsPerSession: errorData.errorsPerSession || 0,
-        topErrorCodes: errorData.topErrorCodes || [],
-        topScreens: errorData.topScreens || [],
-      });
-    } catch (error) {
-      console.error("Admin metrics errors error:", error);
-      res.status(500).json({ error: "Failed to get error metrics" });
-    }
-  });
-
-  // Legacy admin analytics endpoint
-  app.get("/api/admin/analytics", requireAdmin, async (req, res) => {
-    try {
-      const analytics = await storage.getAdminAnalytics();
-      res.json(analytics);
-    } catch (error) {
-      console.error("Admin analytics error:", error);
-      res.status(500).json({ error: "Failed to get analytics" });
-    }
-  });
-
-  // ===== USER PROGRESS ROUTES =====
-
-  // User progress - summary
-  app.get("/api/progress/summary", requireAuth, async (req, res) => {
-    try {
-      const userId = req.session.userId!;
-      const range = (req.query.range as string) || "14d";
-      const dateInfo = getDateRange(range);
-      
-      const summary = await storage.getUserProgressSummary(userId, range);
-      res.json({
-        ...dateInfo,
-        snapshot: {
-          energyLevel: summary.energyLevel || "medium",
-          stressLevel: summary.stressLevel || "medium",
-          timeBand: summary.timeBand || "small",
-          consistencyDays14d: summary.consistencyDays || 0,
-        },
-        wins: {
-          actionsCompleted: summary.actionsCompleted || 0,
-          bestDay: summary.bestDay || null,
-          helped: {
-            yes: summary.helpedYes || 0,
-            some: summary.helpedSome || 0,
-            no: summary.helpedNo || 0,
-          },
-        },
-      });
-    } catch (error) {
-      console.error("User progress summary error:", error);
-      res.status(500).json({ error: "Failed to get progress summary" });
-    }
-  });
-
-  // User progress - switches
-  app.get("/api/progress/switches", requireAuth, async (req, res) => {
-    try {
-      const userId = req.session.userId!;
-      const range = (req.query.range as string) || "21d";
-      const dateInfo = getDateRange(range);
-      
-      const switches = await storage.getUserProgressSwitches(userId, range);
-      res.json({
-        ...dateInfo,
-        switches: switches.map(s => ({
-          switchId: s.switchId,
-          status: s.status || "off",
-          lastTrainedAt: s.lastTrainedAt || null,
-          completedCount21d: s.completedCount || 0,
-        })),
-      });
-    } catch (error) {
-      console.error("User progress switches error:", error);
-      res.status(500).json({ error: "Failed to get switch progress" });
-    }
-  });
-
-  // User progress - patterns
-  app.get("/api/progress/patterns", requireAuth, async (req, res) => {
-    try {
-      const userId = req.session.userId!;
-      const range = (req.query.range as string) || "14d";
-      const dateInfo = getDateRange(range);
-      
-      const patterns = await storage.getUserProgressPatterns(userId, range);
-      const friendlyLabels: Record<string, string> = {
-        overwhelm: "Felt overwhelmed",
-        timeChaos: "Days felt scattered",
-        lowEnergy: "Energy dips",
-        moneyStress: "Financial pressure",
-        relationshipDrain: "People felt draining",
-        envMess: "Space caused friction",
-        lowMotivation: "Low motivation",
-        sleepDebt: "Sleep debt",
-      };
-      
-      res.json({
-        ...dateInfo,
-        patterns: patterns.map(p => ({
-          label: friendlyLabels[p.flagKey] || p.flagKey,
-          count: p.count,
-        })),
-      });
-    } catch (error) {
-      console.error("User progress patterns error:", error);
-      res.status(500).json({ error: "Failed to get patterns" });
-    }
-  });
-
-  // User recommendation - today
-  app.get("/api/recommendation/today", requireAuth, async (req, res) => {
-    try {
-      const userId = req.session.userId!;
-      const recommendation = await storage.getUserRecommendationToday(userId);
-      
-      res.json({
-        generatedAt: new Date().toISOString(),
-        recommendedSwitchId: recommendation.switchId || "time",
-        alternativeSwitchId: recommendation.alternativeId || "mind",
-        timeBand: recommendation.timeBand || "tiny",
-        mode: recommendation.mode || "training",
-        title: recommendation.title || "Quick Training (10 min)",
-        reasonLine: recommendation.reason || "Start with what feels manageable today.",
-        primaryAction: { label: "Start", action: "START_PLAN" },
-        secondaryAction: { label: "Save for Later", action: "SAVE_PLAN" },
-      });
-    } catch (error) {
-      console.error("User recommendation error:", error);
-      res.status(500).json({ error: "Failed to get recommendation" });
-    }
-  });
-
-  // Legacy user progress endpoint
-  app.get("/api/user/progress", requireAuth, async (req, res) => {
-    try {
-      const userId = req.session.userId!;
-      const progress = await storage.getUserProgress(userId);
-      res.json(progress);
-    } catch (error) {
-      console.error("User progress error:", error);
-      res.status(500).json({ error: "Failed to get progress" });
-    }
-  });
-
   // ── Wearable device + manual-sync endpoints moved to ────────────────────
   // server/routes/wearables.ts (the canonical /api/wearables/* module).
   // See Task #201.
-
-  // Astrology Predictions Endpoints
-  app.get("/api/astrology/predictions", requireAuth, async (req, res) => {
-    try {
-      const userId = req.session.userId!;
-      const startDate = req.query.startDate ? new Date(req.query.startDate as string) : new Date();
-      const endDate = req.query.endDate ? new Date(req.query.endDate as string) : new Date(startDate.getTime() + 30 * 24 * 60 * 60 * 1000);
-      
-      const predictions = await storage.getAstrologyPredictions(userId, startDate, endDate);
-      res.json(predictions);
-    } catch (error) {
-      console.error("Astrology predictions error:", error);
-      res.status(500).json({ error: "Failed to get astrology predictions" });
-    }
-  });
-
-  app.post("/api/astrology/predictions", requireAuth, async (req, res) => {
-    try {
-      const data = insertAstrologyPredictionSchema.parse({
-        ...req.body,
-        userId: req.session.userId!,
-      });
-      const prediction = await storage.createAstrologyPrediction(data);
-      res.json(prediction);
-    } catch (error) {
-      if (error instanceof z.ZodError) {
-        return res.status(400).json({ error: error.errors });
-      }
-      console.error("Create astrology prediction error:", error);
-      res.status(500).json({ error: "Failed to create astrology prediction" });
-    }
-  });
 
   // ========================================
   // DW.AI PHASE 1 - NEW API ENDPOINTS
@@ -8926,7 +8426,9 @@ Return ONLY the JSON array, no other text. Return 3-5 relevant results.`
         ...req.body,
         userId: req.session.userId!,
       });
-      const log = await storage.createMealLog(data);
+      if (staleOwner(req.body, req.session.userId!)) return res.status(409).json({ error: "Check account and request ID" });
+      const log = await recordMeal(data, req.body?.requestId);
+      if (!log) return res.status(409).json({error:"Meal request changed or plan unavailable"});
       res.json(log);
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -9075,7 +8577,7 @@ Return ONLY the JSON array, no other text. Return 3-5 relevant results.`
   // Achievements endpoints
   app.get("/api/achievements", requireAuth, async (req, res) => {
     try {
-      const achievements = await storage.getAchievements(req.user!.id);
+      const achievements = await storage.getAchievements(req.session.userId!);
       res.json(achievements);
     } catch (error) {
       console.error("Get achievements error:", error);
@@ -9086,8 +8588,8 @@ Return ONLY the JSON array, no other text. Return 3-5 relevant results.`
   app.post("/api/achievements", requireAuth, async (req, res) => {
     try {
       const achievement = await storage.createAchievement({
-        userId: req.user!.id,
         ...req.body,
+        userId: req.session.userId!,
       });
       res.json(achievement);
     } catch (error) {
@@ -9101,7 +8603,7 @@ Return ONLY the JSON array, no other text. Return 3-5 relevant results.`
     try {
       const { streakType } = req.query;
       const streaks = await storage.getStreaks(
-        req.user!.id,
+        req.session.userId!,
         streakType as string | undefined
       );
       res.json(streaks);
@@ -9114,8 +8616,8 @@ Return ONLY the JSON array, no other text. Return 3-5 relevant results.`
   app.post("/api/streaks", requireAuth, async (req, res) => {
     try {
       const streak = await storage.createStreak({
-        userId: req.user!.id,
         ...req.body,
+        userId: req.session.userId!,
       });
       res.json(streak);
     } catch (error) {
@@ -10168,7 +9670,7 @@ Return ONLY the JSON array, no other text. Return 3-5 relevant results.`
         moodData.logs,
         moodData.hasPriorLogs,
         // Only pass learning profile when personalization is enabled
-        (learningProfile?.learningEnabled !== false) ? (learningProfile ?? undefined) : undefined,
+        learningProfile && learningProfile.learningEnabled !== false ? { preferredActionTypes: learningProfile.preferredActionTypes ?? [], frictionPoints: learningProfile.frictionPoints ?? [], wins: learningProfile.wins ?? [] } : undefined,
       );
 
       const check = await storage.upsertElevationCheck({
@@ -11419,7 +10921,7 @@ TONE: Warm, grounded, non-prescriptive. Never preachy. Match the user's energy l
       ];
 
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages,
         temperature: 0.7,
         max_tokens: 1200,
@@ -11618,7 +11120,7 @@ Return ONLY this JSON, no other text:
       }
       if (!shows.length) {
         const completion = await openai.chat.completions.create({
-          model: "gpt-4o-mini",
+          model: DW_TEXT_MODEL,
           messages: [{ role: "user", content: prompt }],
           temperature: 0.7, max_tokens: 1000,
         });
@@ -11761,7 +11263,7 @@ Return ONLY this JSON:
       }
       if (!resources.length) {
         const completion = await openai.chat.completions.create({
-          model: "gpt-4o-mini", messages: [{ role: "user", content: prompt }],
+          model: DW_TEXT_MODEL, messages: [{ role: "user", content: prompt }],
           temperature: 0.7, max_tokens: 900,
         });
         const raw = completion.choices[0]?.message?.content?.trim() ?? "{}";
@@ -11777,39 +11279,6 @@ Return ONLY this JSON:
     }
   });
 
-
-  // ── DISCOVER FEED STATIC LIBRARY ────────────────────────────────────────────
-  // Rich curated fallback content when AI is unavailable
-  const DISCOVER_STATIC_LIBRARY = [
-    // ── FOR YOU ──
-    { type: "article", bucket: "for_you", title: "The 5-Minute Morning Reset That Changes Everything", summary: "A simple ritual used by top performers to start every day with intention rather than reaction.", synopsis: "Most people start their day by reaching for their phone. This simple reset takes just 5 minutes and rewires your morning for focus and calm. It involves three breaths, one intention, and one thing you're grateful for — nothing more. Over time, this micro-habit compounds into a life that feels authored, not accidental.", dwConnection: "Starting the day with intention directly nurtures your emotional and mental wellness dimensions.", url: "https://www.healthline.com/health/morning-routine", source: "Healthline", dimension: "emotional", readTime: "4 min read" },
-    { type: "video", bucket: "for_you", title: "Andrew Huberman: The Science of a Perfect Morning", summary: "Stanford neuroscientist explains exactly what to do in the first 60 minutes after waking up.", synopsis: "Dr. Andrew Huberman walks through the neuroscience of morning light, cortisol timing, and how your first hour sets your dopamine baseline for the entire day. He explains why viewing natural light within 30 minutes of waking is the single most powerful biological lever available to you. This video changed the morning routines of millions.", dwConnection: "Understanding your biology is the foundation of sustainable physical and emotional wellness.", url: "https://www.youtube.com/watch?v=gR_f-iwUGY4", source: "YouTube", dimension: "physical", readTime: "Watch" },
-    { type: "article", bucket: "for_you", title: "How to Build Habits That Actually Stick", summary: "James Clear's framework from Atomic Habits: why tiny changes create remarkable results.", synopsis: "Most people try to change too much at once. James Clear's research shows that 1% improvement, done consistently, leads to 37x improvement over a year. The key insight: don't set goals, design systems. Every habit has a cue, craving, response, and reward — and you can engineer all four. This framework has been applied by millions worldwide.", dwConnection: "Building sustainable habits is the foundation of every wellness dimension you're working to improve.", url: "https://jamesclear.com/atomic-habits", source: "James Clear", dimension: "general", readTime: "8 min read" },
-    { type: "article", bucket: "for_you", title: "The Hidden Cost of Never Saying No", summary: "Why boundaries aren't walls — they're the architecture of a life that actually belongs to you.", synopsis: "Research from Brené Brown and others shows that people who struggle with boundaries often suffer chronic depletion, resentment, and a sense that their life is happening to them rather than by them. Saying no to the wrong things is saying yes to the right ones. This piece walks through practical scripts and the psychological shift required to make boundaries feel natural.", dwConnection: "Healthy boundaries are the bedrock of emotional wellness and sustainable social connection.", url: "https://brenebrown.com/resources/", source: "Brené Brown", dimension: "emotional", readTime: "6 min read" },
-    { type: "video", bucket: "for_you", title: "This Is Your Brain on Gratitude", summary: "Neuroscientist explains what happens in the brain when you practice gratitude — and why it works.", synopsis: "Dr. Rick Hanson breaks down how gratitude physically rewires your brain over time. The brain has a negativity bias baked in from evolution — gratitude practice counteracts this by strengthening neural pathways associated with positive emotion, social connection, and resilience. Even 30 seconds a day has measurable effects within weeks.", dwConnection: "A regular gratitude practice is one of the most evidence-based tools for emotional regulation.", url: "https://www.youtube.com/watch?v=JMd1CcGZYwU", source: "YouTube", dimension: "emotional", readTime: "Watch" },
-    { type: "article", bucket: "for_you", title: "Money Mindset: The Psychology Behind Financial Stress", summary: "Why your relationship with money is mostly emotional — and how to change it.", synopsis: "Financial therapists have found that most money problems aren't about math — they're about meaning. Our money scripts (beliefs formed in childhood) drive adult financial decisions unconsciously. Understanding and rewriting these scripts is the first step toward real financial peace. This article walks through three common money wounds and how to heal them.", dwConnection: "Your financial wellness dimension starts with self-awareness, not spreadsheets.", url: "https://www.psychologytoday.com/us/blog/financial-therapy", source: "Psychology Today", dimension: "financial", readTime: "7 min read" },
-    { type: "article", bucket: "for_you", title: "Why Walking Is the Most Underrated Health Practice", summary: "Science keeps finding new benefits of daily walking — from brain health to longevity.", synopsis: "Walking 7,000–10,000 steps a day is associated with a 50–70% reduction in all-cause mortality risk. But beyond the cardiovascular benefits, walking is the only exercise that meaningfully reduces cortisol while simultaneously boosting creativity and mood. A 2019 Stanford study found that walking increased creative output by 81%. It's free, requires no gym, and works immediately.", dwConnection: "Movement is medicine — especially the kind that doesn't feel like medicine.", url: "https://www.health.harvard.edu/staying-healthy/5-surprising-benefits-of-walking", source: "Harvard Health", dimension: "physical", readTime: "5 min read" },
-    { type: "video", bucket: "for_you", title: "Mel Robbins: How to Stop Screwing Yourself Over", summary: "One of the most-watched TED Talks ever — and the 5-second rule that changed millions of lives.", synopsis: "Mel Robbins discovered that the moment you feel resistance to doing something you know you should do, you have exactly 5 seconds before your brain talks you out of it. The 5-second rule is simple: count down 5-4-3-2-1 and physically move. It interrupts the habit loop and activates your prefrontal cortex. Simple, ridiculous, and it works.", dwConnection: "Taking action in the face of fear is the core of building momentum in any life dimension.", url: "https://www.youtube.com/watch?v=Lp7E973zozc", source: "YouTube", dimension: "general", readTime: "Watch" },
-    // ── EXPLORE ──
-    { type: "article", bucket: "explore", title: "The Japanese Art of Kintsugi: Beauty in Broken Things", summary: "The 500-year-old philosophy of repairing broken objects with gold — and what it teaches us about resilience.", synopsis: "Kintsugi, the Japanese art of repairing broken pottery with gold lacquer, is a profound metaphor for human resilience. Instead of hiding damage, kintsugi highlights it, treating breakage as part of the object's history rather than something to conceal. The philosophy behind it — wabi-sabi and mono no aware — suggests that imperfection is not just acceptable but beautiful. Psychologists have started using this concept in trauma therapy.", dwConnection: "Your breaks and scars are not weaknesses — they're where your light gets in. This is a deeply emotional and spiritual insight.", url: "https://en.wikipedia.org/wiki/Kintsugi", source: "Wikipedia", dimension: "spiritual", readTime: "5 min read" },
-    { type: "article", bucket: "explore", title: "The Science of Flow: How to Enter Your Peak State", summary: "Mihaly Csikszentmihalyi's research on the state where time disappears and work becomes effortless.", synopsis: "Flow is the state of complete absorption where self-consciousness disappears and performance peaks. Psychologist Mihaly Csikszentmihalyi spent decades studying this state, interviewing artists, surgeons, chess players, and athletes. He found flow emerges when challenge slightly exceeds current skill level — not too easy (boredom), not too hard (anxiety). Learning to engineer flow conditions can transform any area of your life.", dwConnection: "Flow states are where your best work lives — and they're accessible in any dimension of your life.", url: "https://www.ted.com/talks/mihaly_csikszentmihalyi_flow_the_secret_to_happiness", source: "TED", dimension: "intellectual", readTime: "Watch" },
-    { type: "article", bucket: "explore", title: "Forest Bathing: What the Japanese Have Known for Decades", summary: "Shinrin-yoku, the practice of spending time in forests, has extraordinary measurable health effects.", synopsis: "Japanese researchers have documented that spending time in forests reduces cortisol by 15%, blood pressure by 7%, and significantly boosts NK (natural killer) immune cells. These effects last 30 days after a single weekend in nature. The practice is called Shinrin-yoku — forest bathing — and it's now prescribed by some Japanese doctors. The key mechanism is phytoncides, organic compounds released by trees.", dwConnection: "Your environment shapes your biology. Environmental wellness isn't just about tidying your space — it's about what environments you choose.", url: "https://www.nationalgeographic.com/travel/article/forest-bathing", source: "National Geographic", dimension: "environmental", readTime: "6 min read" },
-    { type: "article", bucket: "explore", title: "The Forgotten Science of Belonging", summary: "Loneliness is more dangerous than smoking 15 cigarettes a day. Here's what the research says.", synopsis: "Surgeon General Vivek Murthy declared loneliness an epidemic in 2023. The research is stark: chronic loneliness increases mortality risk by 26%, equivalent to smoking 15 cigarettes daily. Social connection isn't a nice-to-have — it's a biological necessity. Our nervous systems are literally calibrated to regulate via other humans. This article walks through the neuroscience of belonging and practical ways to build deeper connection.", dwConnection: "Social wellness is not about having many connections — it's about the quality of the ones you do have.", url: "https://www.hhs.gov/sites/default/files/surgeon-general-social-connection-advisory.pdf", source: "U.S. Surgeon General", dimension: "social", readTime: "8 min read" },
-    { type: "video", bucket: "explore", title: "The Most Unknown Thing About How Memory Works", summary: "Every time you remember something, you rewrite it. Memory is reconstruction, not recording.", synopsis: "Memory researcher Elizabeth Loftus reveals one of the most counterintuitive findings in psychology: human memory is not a recording — it's a reconstruction. Every time you recall a memory, you subtly alter it. This means our memories of the past are partly fictional, edited by our present emotions and beliefs. The implications for identity, relationships, and self-improvement are profound.", dwConnection: "Understanding how your mind works is core to intellectual wellness and self-compassion.", url: "https://www.youtube.com/watch?v=PB2OegI6wvI", source: "YouTube", dimension: "intellectual", readTime: "Watch" },
-    { type: "article", bucket: "explore", title: "Why Stoicism Is the Most Practical Philosophy Ever Written", summary: "Marcus Aurelius governed an empire while writing private notes to himself about not losing his mind.", synopsis: "The Stoics — Epictetus, Seneca, Marcus Aurelius — developed a philosophy for navigating chaos, loss, and uncertainty with equanimity. Epictetus was a slave. Marcus Aurelius was an emperor. Both concluded the same thing: the only thing you control is your response. Stoicism offers concrete daily practices (negative visualization, voluntary discomfort, memento mori) that train psychological resilience.", dwConnection: "Stoic practices directly build emotional regulation, resilience, and purposeful living.", url: "https://dailystoic.com/what-is-stoicism-a-definition-3-stoic-exercises-to-get-you-started/", source: "Daily Stoic", dimension: "spiritual", readTime: "7 min read" },
-    { type: "article", bucket: "explore", title: "The Polyvagal Theory: Your Nervous System Is Running Your Life", summary: "Why you can't just 'think' your way out of anxiety — and what to do instead.", synopsis: "Dr. Stephen Porges' Polyvagal Theory explains that the autonomic nervous system has three states: safe and social, fight-or-flight, and shutdown. Most people shift between these states without knowing why. Once you understand your neuroception — how your nervous system reads safety — you can learn to regulate these states with specific somatic practices. This is the missing piece in most mental health conversations.", dwConnection: "Understanding your nervous system is foundational to emotional wellness and building safe, authentic relationships.", url: "https://www.nicabm.com/trauma-how-to-help-your-clients-understand-the-window-of-tolerance/", source: "NICABM", dimension: "emotional", readTime: "8 min read" },
-    // ── RANDOM / SURPRISE ──
-    { type: "fact", bucket: "random", title: "Cleopatra Lived Closer to the Moon Landing Than to the Building of the Pyramids", summary: "The Great Pyramid was built around 2560 BCE. Cleopatra lived in 69 BCE — 2,500 years later. The moon landing was 1969 CE — just 2,038 years after her. Time is genuinely strange.", synopsis: "The Great Pyramid of Giza was built around 2560 BCE. Cleopatra lived from 69–30 BCE — nearly 2,500 years after the pyramids. The Apollo 11 moon landing happened in 1969 CE, only 2,038 years after Cleopatra. This means she was temporally closer to Neil Armstrong's first step on the moon than to the pyramids she likely gazed upon as ancient history. History is not as evenly spaced as we imagine.", dwConnection: "Perspective is a superpower. When you zoom out on time, your current challenges find their proper proportion.", url: "", source: "Historical Research", dimension: "intellectual", readTime: "1 min" },
-    { type: "quote", bucket: "random", title: "\"The cave you fear to enter holds the treasure you seek.\" — Joseph Campbell", summary: "Campbell spent his life studying mythology and found one story repeated across every culture: the hero's journey. The monster at the gate is always the guardian of the gift.", synopsis: "Joseph Campbell spent decades studying myths from every human culture and found a single pattern: the hero must descend into darkness, face their greatest fear, and only then return with the gift that heals their world. The cave metaphor is universal. Whatever you're avoiding — the difficult conversation, the creative risk, the vulnerable honesty — inside it is exactly what you need. The fear is the sign, not the warning.", dwConnection: "This applies to every dimension of your life. What are you circling around instead of entering?", url: "", source: "Joseph Campbell", dimension: "spiritual", readTime: "1 min" },
-    { type: "spiritual", bucket: "random", title: "The Zen Teaching of 'Beginner's Mind'", summary: "In the beginner's mind there are many possibilities. In the expert's mind there are few. — Shunryu Suzuki", synopsis: "Shunryu Suzuki, the Zen master who brought Zen Buddhism to America, wrote: 'In the beginner's mind there are many possibilities. In the expert's mind there are few.' Beginner's mind means approaching each moment — a conversation, a meal, a problem — as if encountering it for the first time. The opposite is being so full of what you already know that nothing new can enter. Most of our suffering comes from insisting reality match our existing maps.", dwConnection: "Beginner's mind is the antidote to rigidity in any dimension — relationships, work, health habits, beliefs.", url: "", source: "Shunryu Suzuki, Zen Mind, Beginner's Mind", dimension: "spiritual", readTime: "1 min" },
-    { type: "fact", bucket: "random", title: "Trees Communicate Through Underground Fungal Networks", summary: "Forests are not individual trees — they're communities. Mother trees send nutrients to young seedlings and dying trees redistribute resources to their neighbors.", synopsis: "Ecologist Suzanne Simard discovered that trees in forests are connected by vast underground fungal networks — sometimes called the 'Wood Wide Web.' Through these networks, older 'mother trees' send carbon, water, and nutrients to younger, struggling seedlings, including those of different species. When a tree is dying, it redistributes its resources to neighboring trees. Forests are not collections of individuals competing for resources — they're cooperative superorganisms.", dwConnection: "We are built for interdependence, not independence. This is true of trees, of neurons, and of human communities.", url: "https://www.youtube.com/watch?v=Un2yBgIAxYs", source: "TED Talk", dimension: "environmental", readTime: "1 min" },
-    { type: "lesson", bucket: "random", title: "The 10-10-10 Rule for Hard Decisions", summary: "Ask yourself: how will I feel about this in 10 minutes? 10 months? 10 years? The answers usually make the right choice obvious.", synopsis: "Suzy Welch developed the 10-10-10 rule for cutting through the emotional fog of hard decisions. When facing a difficult choice, ask: How will I feel about this decision in 10 minutes? In 10 months? In 10 years? The short-term answer addresses immediate emotion. The medium-term grounds you in your season of life. The long-term connects you to your values. Most regrets live in the 10-year column — and so do most of the things that matter.", dwConnection: "Good decision-making is a foundational life skill that improves every dimension — relationships, career, health, money.", url: "", source: "Suzy Welch", dimension: "intellectual", readTime: "1 min" },
-    { type: "spiritual", bucket: "random", title: "Viktor Frankl's Discovery in the Concentration Camp", summary: "Everything can be taken from a man but one thing: the last of the human freedoms — to choose one's attitude in any given set of circumstances.", synopsis: "Viktor Frankl, psychiatrist and Holocaust survivor, observed in Auschwitz that the prisoners who survived the longest were not the physically strongest — they were the ones who maintained a sense of meaning. He wrote: 'When we are no longer able to change a situation, we are challenged to change ourselves.' From his experience emerged logotherapy — the idea that meaning is the primary human motivational force, not pleasure or power.", dwConnection: "Meaning-making is not passive — it's an active, daily practice. This touches your purpose and spiritual dimensions profoundly.", url: "", source: "Viktor Frankl, Man's Search for Meaning", dimension: "purpose", readTime: "1 min" },
-    { type: "fact", bucket: "random", title: "Your Body Replaces Almost Every Cell Every 7–10 Years", summary: "The 'you' of 10 years ago is physically almost entirely gone. You are always becoming, never just being.", synopsis: "Most of the cells in your body are replaced over time. Your red blood cells live 120 days. Liver cells: about a year. Bone cells: 10 years. Even neurons, long thought to be permanent, have some turnover. The implication is profound: you are not a fixed object but a continuous process. The 'you' who made a mistake 10 years ago is literally, atomically, not the same person. Transformation is not metaphorical — it's biological.", dwConnection: "You are built to change. Stagnation is the anomaly, not the norm. This truth belongs to your physical and emotional dimensions.", url: "", source: "Scientific Research", dimension: "physical", readTime: "1 min" },
-    { type: "quote", bucket: "random", title: "\"The present moment always will have been.\" — Eckhart Tolle", summary: "Whatever good you experience right now is permanent in a way nothing can undo. It happened. It's real. Forever.", synopsis: "Eckhart Tolle offers a radical comfort: the present moment, once lived, is eternally woven into the fabric of what has happened. No future suffering can un-happen your joy. The kindness you gave, the peace you felt, the love you experienced — these are indestructible facts. This realization shifts our relationship with impermanence. We don't need to cling to good moments because they're already safe. They will always have been.", dwConnection: "This perspective is a profound gift for emotional wellness, especially during difficult seasons.", url: "", source: "Eckhart Tolle", dimension: "spiritual", readTime: "1 min" },
-    { type: "lesson", bucket: "random", title: "The Ownership Paradox: Why Accepting Responsibility Feels Like Freedom", summary: "The moment you take full ownership of your situation is the moment you regain the power to change it.", synopsis: "Jocko Willink, in Extreme Ownership, argues that the most powerful shift available to any person is total personal responsibility. Not blame, not self-flagellation — ownership. When you own a problem completely, you also own the solution. This is counterintuitive: accepting that something is 'your fault' feels like losing, but it's actually the only path to agency. Victims wait. Owners act.", dwConnection: "Ownership thinking transforms every life dimension — from relationships to finances to health. It's not about blame. It's about power.", url: "", source: "Jocko Willink, Extreme Ownership", dimension: "purpose", readTime: "1 min" },
-    { type: "fact", bucket: "random", title: "Humans Are the Only Animals That Voluntarily Delay Sleep", summary: "Every other species sleeps when it's tired. Only humans override this biological signal — and it's destroying our health.", synopsis: "Sleep scientist Matthew Walker calls voluntary sleep deprivation a catastrophic modern phenomenon. No other animal on earth voluntarily stays awake when its body signals sleep. Humans alone override this with artificial light, deadlines, and entertainment. The costs are staggering: impaired immunity, emotional dysregulation, cognitive decline, increased cancer risk, and reduced lifespan. Sleeping less to do more is, mathematically, doing less — because everything you do suffers.", dwConnection: "Sleep is the foundation. Without it, every other wellness habit is undermined. This belongs to your physical dimension.", url: "https://www.sleepfoundation.org/how-sleep-works/why-do-we-need-sleep", source: "Sleep Foundation", dimension: "physical", readTime: "1 min" },
-  ];
 
   // ── DISCOVER FEED ──────────────────────────────────────────────────────────
   // GET /api/discover/feed?page=1
@@ -11843,16 +11312,14 @@ Return ONLY this JSON:
       if (userId) {
         try {
           const profile = await storage.getUserProfile(userId);
-          const goals = (await storage.getGoals(userId)).filter((g: any) => g.status === "active");
+          const goals = (await storage.getGoals(userId)).filter(g => g.isActive !== false && (g.progress ?? 0) < (g.targetValue ?? 100));
           firstGoalTitle = goals[0]?.title || "";
           userGoals = goals.map((goal: any) => String(goal.title || "")).filter(Boolean);
-          userInterests = Array.isArray(profile?.interests)
-            ? (profile?.interests as string[]).filter(Boolean)
-            : [];
+          userInterests = await getSavedInterests(userId);
+          const interests = userInterests;
           const lp = (profile as any)?.lifestylePreferences;
           const parts = [
-            profile?.occupation && `Occupation: ${profile.occupation}`,
-            profile?.interests?.length && `Interests: ${(profile.interests as string[]).join(", ")}`,
+                        interests.length && `Interests: ${interests.join(", ")}`,
             lp?.identityVision && `Identity vision: ${lp.identityVision}`,
             lp?.styleLikes && `Style: ${lp.styleLikes}`,
             lp?.watchLikes && `Watches: ${lp.watchLikes}`,
@@ -12129,10 +11596,13 @@ Return ONLY this JSON:
   app.post("/api/notifications/dw-daily", requireAuth, async (req, res) => {
     try {
       const userId = req.session.userId!;
+      const {readSupport}=await import("./lib/recovery-cycle");
+      const {quietAllows}=await import("@shared/support-modes");
+      if(!quietAllows((await readSupport(userId)).interaction,"dw_affirmation"))return res.json({sent:false,suppressed:true});
       const today = new Date().toISOString().split("T")[0];
       // Check if we already sent one today
       const existing = await storage.getUserNotifications(userId);
-      const alreadySent = existing.some((n: any) => n.type === "dw_affirmation" && n.created_at?.toISOString?.()?.startsWith(today));
+      const alreadySent = existing.some((n: any) => n.type === "dw_affirmation" && (n.createdAt ?? n.created_at)?.toISOString?.()?.startsWith(today));
       if (alreadySent) return res.json({ sent: false });
 
       const user = await storage.getUser(userId);
@@ -12142,8 +11612,10 @@ Return ONLY this JSON:
 
       let affirmation = `Good ${timeOfDay}, ${name}. Today is a fresh opportunity to move toward who you're becoming. You don't have to do it all — just one step.`;
       try {
-        const { generateAffirmation } = await import("./openai");
-        affirmation = await generateAffirmation(name, timeOfDay);
+        if (process.env.DWAI_DAILY_AFFIRMATION_AI === "1") {
+          const { generateAffirmation } = await import("./openai");
+          affirmation = await generateAffirmation(name, timeOfDay);
+        }
       } catch (_) {}
 
       const notif = await storage.createNotification({
@@ -12222,10 +11694,11 @@ Return ONLY this JSON:
       if (userId) {
         try {
           const profile = await storage.getUserProfile(userId);
-          const goals = (await storage.getGoals(userId)).filter((g: any) => g.status === "active");
+          const goals = (await storage.getGoals(userId)).filter(g => g.isActive !== false && (g.progress ?? 0) < (g.targetValue ?? 100));
+          const interests = await getSavedInterests(userId);
           const lp = (profile as any)?.lifestylePreferences;
           profileCtx = [
-            profile?.interests?.length && `Interests: ${(profile.interests as string[]).join(", ")}`,
+            interests.length && `Interests: ${interests.join(", ")}`,
             lp?.identityVision && `Identity: ${lp.identityVision}`,
             goals.length && `Goals: ${goals.map((g: any) => g.title).join(", ")}`,
           ].filter(Boolean).join(". ");
@@ -12302,7 +11775,7 @@ Return ONLY this JSON:
         existingCalKeys.add(key);
         const enriched = {
           ...eventData,
-          linkedMeta: { ...(eventData.linkedMeta ?? {}), source: "life_system_import" },
+          linkedMeta: { ...(eventData.linkedMeta && typeof eventData.linkedMeta === "object" && !Array.isArray(eventData.linkedMeta) ? eventData.linkedMeta : {}), source: "life_system_import" },
         };
         return storage.createCalendarEvent(enriched);
       };
@@ -12847,39 +12320,7 @@ Return ONLY this JSON:
     message: { error: "Too many TTS requests. Please slow down." },
   });
 
-  app.post("/api/tts", ttsLimiter, async (req, res) => {
-    try {
-      const { text, voice = "alloy", speed = 1.0 } = req.body as {
-        text?: string;
-        voice?: string;
-        speed?: number;
-      };
-
-      if (!text || typeof text !== "string" || text.trim().length === 0) {
-        return res.status(400).json({ error: "text is required" });
-      }
-
-      const trimmedText = text.trim().slice(0, 1000); // cap at 1000 chars
-
-      const response = await openai.audio.speech.create({
-        model: "tts-1",
-        voice: voice as "alloy" | "echo" | "fable" | "onyx" | "nova" | "shimmer",
-        input: trimmedText,
-        speed: Math.max(0.25, Math.min(4.0, speed)),
-      });
-
-      const buffer = Buffer.from(await response.arrayBuffer());
-      res.set({
-        "Content-Type": "audio/mpeg",
-        "Content-Length": buffer.length.toString(),
-        "Cache-Control": "public, max-age=300",
-      });
-      res.send(buffer);
-    } catch (err: any) {
-      console.error("[TTS] Error:", err?.message ?? err);
-      res.status(500).json({ error: "TTS generation failed" });
-    }
-  });
+  app.post("/api/tts", ttsLimiter, serveReadAloud);
 
   // ── Speech-to-text transcription ─────────────────────────────────────────
   app.post("/api/transcribe", publicAiLimiter, async (req, res) => {
@@ -12894,9 +12335,9 @@ Return ONLY this JSON:
           type: file.mimetype || "audio/webm",
         });
         const transcription = await openai.audio.transcriptions.create({
-          model: "gpt-4o-mini-transcribe",
+          model: DW_TRANSCRIBE_MODEL,
           file: audioFile,
-          language: "en",
+          response_format: "json",
         });
         res.json({ text: transcription.text });
       } catch (e: any) {
@@ -12926,17 +12367,17 @@ Return ONLY this JSON:
 
   // ─── Workout Analytics ─────────────────────────────────────────────────────
   app.get("/api/workout-sessions/analytics", requireAuth, async (req: any, res) => {
-    const userId = req.user!.id;
+    const userId = req.session.userId!;
     try {
       const weeklyResult = await db.execute(sql`
         SELECT
-          to_char(DATE_TRUNC('week', started_at), 'IYYY-"W"IW') as week,
+          to_char(DATE_TRUNC('week', COALESCE(completed_at, started_at)), 'IYYY-"W"IW') as week,
           COUNT(*) as session_count,
           COALESCE(SUM(duration_seconds), 0) as total_seconds
         FROM workout_sessions
         WHERE user_id = ${userId} AND status = 'completed'
-          AND started_at > NOW() - INTERVAL '16 weeks'
-        GROUP BY DATE_TRUNC('week', started_at)
+          AND COALESCE(completed_at, started_at) > NOW() - INTERVAL '16 weeks'
+        GROUP BY DATE_TRUNC('week', COALESCE(completed_at, started_at))
         ORDER BY week
       `);
 
@@ -12945,11 +12386,12 @@ Return ONLY this JSON:
           title,
           MAX(sets_completed) as max_sets,
           MAX(logged_at) as last_logged,
-          MAX(CASE WHEN weight_per_set IS NOT NULL
-            THEN (regexp_match(weight_per_set, '[0-9]+\.?[0-9]*'))[1]::numeric
-            ELSE NULL END) as max_weight
-        FROM workout_session_steps
-        WHERE user_id = ${userId} AND step_type = 'strength' AND completed = true
+          MAX((load_match.part)[1]::numeric) as max_weight
+        FROM workout_session_steps AS step
+        LEFT JOIN LATERAL regexp_matches(weight_per_set, '[0-9]+(?:[.][0-9]+)?', 'g') AS load_match(part) ON TRUE
+        WHERE step.user_id = ${userId} AND step_type = 'strength' AND completed = true
+          AND EXISTS (SELECT 1 FROM workout_sessions AS parent
+            WHERE parent.id = step.session_id AND parent.user_id = step.user_id AND parent.status = 'completed')
         GROUP BY title
         ORDER BY max_weight DESC NULLS LAST, max_sets DESC NULLS LAST
         LIMIT 10
@@ -12969,6 +12411,7 @@ Return ONLY this JSON:
         weeklyActivity: weeklyResult.rows,
         personalRecords: prResult.rows,
         totalSessions: Number(stats?.total_completed || 0),
+        totalSeconds: Number(stats?.total_seconds || 0),
         totalMinutes: Math.round(Number(stats?.total_seconds || 0) / 60),
         thisWeek: Number(stats?.this_week || 0),
       });
@@ -12979,7 +12422,7 @@ Return ONLY this JSON:
 
   // ─── Push Notification Subscriptions ────────────────────────────────────────
   app.post("/api/push/subscribe", requireAuth, async (req: any, res) => {
-    const userId = req.user!.id;
+    const userId = req.session.userId!;
     const parsed = pushSubscribeSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json(zodError(parsed.error));
@@ -13002,7 +12445,7 @@ Return ONLY this JSON:
   });
 
   app.delete("/api/push/subscribe", requireAuth, async (req: any, res) => {
-    const userId = req.user!.id;
+    const userId = req.session.userId!;
     const parsed = pushUnsubscribeSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json(zodError(parsed.error));
@@ -13019,7 +12462,7 @@ Return ONLY this JSON:
   });
 
   app.post("/api/push/test", requireAuth, async (req: any, res) => {
-    const userId = req.user!.id;
+    const userId = req.session.userId!;
     try {
       const { sendPushToUser, getUserSubscriptions } = await import("./push");
       const subs = await getUserSubscriptions(userId);

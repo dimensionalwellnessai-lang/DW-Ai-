@@ -46,9 +46,15 @@ describe("persistBirthData", () => {
     expect(loadBirthDataFor("user-a")).toEqual(data);
     expect(loadBirthDataFor(null)).toBeNull();      // guests can't read it
     expect(loadBirthDataFor("user-b")).toBeNull();  // other accounts can't read it
-    expect(hoisted.apiRequest).toHaveBeenCalledWith("POST", "/api/astrology/chart", data);
+    expect(hoisted.apiRequest).toHaveBeenCalledWith("POST", "/api/astrology/chart", {...data,expectedOwner:"user-a"});
     expect(hoisted.invalidateQueries).toHaveBeenCalledWith({
       queryKey: ["/api/astrology/chart", "user-a"],
+    });
+    expect(hoisted.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["/api/cosmic/today", "user-a"],
+    });
+    expect(hoisted.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["/api/cosmic/personal", "user-a"],
     });
   });
 

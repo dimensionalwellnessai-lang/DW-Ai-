@@ -18,7 +18,7 @@ import {
   type NotificationPreferences,
   type AccountabilityPartner,
 } from "@shared/schema";
-import { eq, and, gte, lte, desc, or } from "drizzle-orm";
+import { eq, and, gte, lte, desc, ne, or, sql } from "drizzle-orm";
 
 /**
  * Record a user's commitment response to a task
@@ -208,7 +208,7 @@ async function incrementTasksCommitted(userId: string): Promise<void> {
   await db
     .update(accountabilityStats)
     .set({
-      tasksCommitted: stats.tasksCommitted + 1,
+      tasksCommitted: (stats.tasksCommitted ?? 0) + 1,
       updatedAt: new Date()
     })
     .where(eq(accountabilityStats.userId, userId));
@@ -230,7 +230,7 @@ async function updateStatsForCompletion(
 
   // Update counts based on status
   if (completionStatus === 'completed') {
-    updates.tasksCompleted = stats.tasksCompleted + 1;
+    updates.tasksCompleted = (stats.tasksCompleted ?? 0) + 1;
     updates.lastCompletedDate = new Date();
     
     // Update streak
@@ -247,8 +247,8 @@ async function updateStatsForCompletion(
         updates.currentStreak = stats.currentStreak;
       } else if (daysSince === 1) {
         // Consecutive day, increment streak
-        updates.currentStreak = stats.currentStreak + 1;
-        if (updates.currentStreak > stats.longestStreak) {
+        updates.currentStreak = (stats.currentStreak ?? 0) + 1;
+        if (updates.currentStreak > (stats.longestStreak ?? 0)) {
           updates.longestStreak = updates.currentStreak;
         }
       } else {
@@ -261,21 +261,21 @@ async function updateStatsForCompletion(
       updates.longestStreak = 1;
     }
   } else if (completionStatus === 'partial') {
-    updates.tasksPartial = stats.tasksPartial + 1;
+    updates.tasksPartial = (stats.tasksPartial ?? 0) + 1;
   } else if (completionStatus === 'skipped') {
-    updates.tasksSkipped = stats.tasksSkipped + 1;
+    updates.tasksSkipped = (stats.tasksSkipped ?? 0) + 1;
     // Skipped task resets streak
     updates.currentStreak = 0;
   }
 
   // Calculate follow-through rate
-  const totalTasks = (updates.tasksCompleted || stats.tasksCompleted) + 
-                     (updates.tasksPartial || stats.tasksPartial) + 
-                     (updates.tasksSkipped || stats.tasksSkipped);
+  const totalTasks = (updates.tasksCompleted ?? stats.tasksCompleted ?? 0) +
+                     (updates.tasksPartial ?? stats.tasksPartial ?? 0) +
+                     (updates.tasksSkipped ?? stats.tasksSkipped ?? 0);
   
   if (totalTasks > 0) {
-    const completed = updates.tasksCompleted || stats.tasksCompleted;
-    const partial = updates.tasksPartial || stats.tasksPartial;
+    const completed = updates.tasksCompleted ?? stats.tasksCompleted ?? 0;
+    const partial = updates.tasksPartial ?? stats.tasksPartial ?? 0;
     updates.followThroughRate = ((completed + partial * 0.5) / totalTasks) * 100;
   }
 
@@ -461,7 +461,7 @@ export async function getWeeklySynopsis(
   if (bestDays.length > 0) {
     patterns.push(`Most productive on ${bestDays.join(' and ')}`);
   }
-  if (stats && stats.currentStreak >= 3) {
+  if (stats && (stats.currentStreak ?? 0) >= 3) {
     patterns.push(`Building momentum with ${stats.currentStreak}-day streak`);
   }
 
@@ -548,6 +548,26 @@ export async function invitePartner(
   return { ...invite, requesterEmail: requester?.email ?? null };
 }
 
+// The invite link identifies a pending record, and the signed-in email
+// identifies the person allowed to see or respond to it.
+async function findPendingInviteForRecipient(
+  token: string,
+  recipientId: string,
+): Promise<AccountabilityPartner | null> {
+  const [result] = await db
+    .select({ invite: accountabilityPartners })
+    .from(accountabilityPartners)
+    .innerJoin(users, eq(users.id, recipientId))
+    .where(and(
+      eq(accountabilityPartners.inviteToken, token),
+      eq(accountabilityPartners.status, "pending"),
+      ne(accountabilityPartners.requesterId, recipientId),
+      sql`lower(${users.email}) = lower(${accountabilityPartners.invitedEmail})`,
+    ))
+    .limit(1);
+  return result?.invite ?? null;
+}
+
 /**
  * Accept an accountability partner invite via token.
  * Sets the recipientId and marks the link as active.
@@ -556,36 +576,8 @@ export async function acceptPartnerInvite(
   token: string,
   recipientId: string
 ): Promise<AccountabilityPartner | null> {
-  const [invite] = await db
-    .select()
-    .from(accountabilityPartners)
-    .where(
-      and(
-        eq(accountabilityPartners.inviteToken, token),
-        eq(accountabilityPartners.status, "pending")
-      )
-    )
-    .limit(1);
-
+  const invite = await findPendingInviteForRecipient(token, recipientId);
   if (!invite) return null;
-
-  // Prevent self-linking
-  if (invite.requesterId === recipientId) return null;
-
-  // Verify the accepting user's email matches the invited email to prevent
-  // link forwarding / unauthorized linking
-  const [recipientUser] = await db
-    .select({ email: users.email })
-    .from(users)
-    .where(eq(users.id, recipientId))
-    .limit(1);
-
-  if (
-    recipientUser &&
-    recipientUser.email.toLowerCase() !== invite.invitedEmail.toLowerCase()
-  ) {
-    return null;
-  }
 
   // UPDATE is conditioned on status='pending' to guard against race conditions
   const [updated] = await db
@@ -614,19 +606,8 @@ export async function declinePartnerInvite(
   token: string,
   recipientId: string
 ): Promise<AccountabilityPartner | null> {
-  const [invite] = await db
-    .select()
-    .from(accountabilityPartners)
-    .where(
-      and(
-        eq(accountabilityPartners.inviteToken, token),
-        eq(accountabilityPartners.status, "pending")
-      )
-    )
-    .limit(1);
-
+  const invite = await findPendingInviteForRecipient(token, recipientId);
   if (!invite) return null;
-  if (invite.requesterId === recipientId) return null;
 
   // UPDATE is conditioned on status='pending' to guard against race conditions
   const [updated] = await db
@@ -764,15 +745,11 @@ export async function cancelInvite(inviteId: string, requesterId: string): Promi
 /**
  * Look up an invite by token (for the accept-invite page).
  */
-export async function getInviteByToken(
-  token: string
+export async function getInviteForRecipient(
+  token: string,
+  recipientId: string,
 ): Promise<(AccountabilityPartner & { requesterEmail: string; requesterName: string | null }) | null> {
-  const [invite] = await db
-    .select()
-    .from(accountabilityPartners)
-    .where(eq(accountabilityPartners.inviteToken, token))
-    .limit(1);
-
+  const invite = await findPendingInviteForRecipient(token, recipientId);
   if (!invite) return null;
 
   const [requester] = await db

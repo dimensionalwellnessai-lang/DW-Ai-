@@ -1,3 +1,4 @@
+import { scheduleDeviceActivity } from "@/lib/calendar-records";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -8,7 +9,7 @@ import { PageHeader } from "@/components/page-header";
 import { useToast } from "@/hooks/use-toast";
 import { Sparkles, Clock, Calendar, Check, ChevronRight } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { saveCalendarEvent, type WellnessDimension } from "@/lib/guest-storage";
+import { type WellnessDimension } from "@/lib/guest-storage";
 
 export interface GuidedExperienceItem {
   id: string;
@@ -110,7 +111,7 @@ export function GuidedExperienceLayout({
     setConfirmCalendarOpen(true);
   };
 
-  const confirmAddToCalendar = () => {
+  const confirmAddToCalendar = async () => {
     if (!selectedItem) return;
     
     const tomorrow = new Date();
@@ -120,7 +121,8 @@ export function GuidedExperienceLayout({
     const endTime = new Date(tomorrow);
     endTime.setMinutes(endTime.getMinutes() + (selectedItem.duration || 30));
     
-    saveCalendarEvent({
+    try {
+      await scheduleDeviceActivity({
       title: selectedItem.title,
       description: selectedItem.description,
       dimension: dimension || null,
@@ -135,7 +137,11 @@ export function GuidedExperienceLayout({
       recurrenceEndDate: null,
       relatedFoundationIds: [],
       tags: selectedItem.tags || [selectedItem.category],
-    });
+      }, "event");
+    } catch {
+      toast({ title: "Calendar couldn’t confirm the save", description: "Try again when connected.", variant: "destructive" });
+      return;
+    }
     
     toast({
       title: "Added to calendar.",

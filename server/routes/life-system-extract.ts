@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 
 import { storage } from "../storage";
@@ -78,7 +79,7 @@ Rules:
 - For meals, capture the meal type (breakfast/lunch/dinner) from context`;
 
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: `Extract actionable items from this message:\n\n${content}` }

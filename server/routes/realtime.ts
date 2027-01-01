@@ -1,3 +1,4 @@
+import { DW_TRANSCRIBE_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 import { z } from "zod";
 
@@ -16,9 +17,8 @@ import {
 
 const sessionBodySchema = z.object({
   mode: z.string().optional(),
-  // Optional client override. When provided we trust the caller and use it
-  // verbatim; otherwise we derive a fresh snapshot server-side so the
-  // realtime model never operates on stale data.
+  includeContext: z.boolean().optional(),
+  expectedOwner: z.string().optional(),
   userContextSummary: z.string().max(4000).optional(),
 });
 
@@ -29,14 +29,14 @@ function getRealtimeConfig(): { apiKey: string; sessionsUrl: string } | null {
   if (integrationKey && integrationBaseUrl) {
     return {
       apiKey: integrationKey,
-      sessionsUrl: `${integrationBaseUrl.replace(/\/$/, "")}/realtime/sessions`,
+      sessionsUrl: `${integrationBaseUrl.replace(/\/$/, "")}/realtime/client_secrets`,
     };
   }
 
   if (process.env.OPENAI_API_KEY) {
     return {
       apiKey: process.env.OPENAI_API_KEY,
-      sessionsUrl: "https://api.openai.com/v1/realtime/sessions",
+      sessionsUrl: "https://api.openai.com/v1/realtime/client_secrets",
     };
   }
 
@@ -47,12 +47,18 @@ export function registerRealtimeRoutes(app: Express): void {
   // Mints an ephemeral OpenAI Realtime client_secret so the browser can
   // open a WebRTC session directly with OpenAI without our API key
   // ever touching the client.
-  app.post("/api/realtime/session", requireAuth, requirePaidOrQuota("voice"), async (req, res) => {
+  app.use("/api/realtime", requireAuth, (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    if (req.body?.expectedOwner !== undefined && req.body.expectedOwner !== req.session.userId)
+      return res.status(409).json({ error: "Account changed. Reopen voice." });
+    if (process.env.DWAI_CHAT_LOCAL_ONLY === "1")
+      return res.status(503).json({ error: "Voice is unavailable in local mode." });
+    next();
+  });
+  app.post("/api/realtime/session", requirePaidOrQuota("voice"), async (req, res) => {
     const realtimeConfig = getRealtimeConfig();
     if (!realtimeConfig) {
-      return res
-        .status(503)
-        .json({ error: "Voice mode is not configured on this server." });
+      return res.status(503).json({ error: "Voice mode is not configured on this server." });
     }
 
     const parsed = sessionBodySchema.safeParse(req.body ?? {});
@@ -67,36 +73,36 @@ export function registerRealtimeRoutes(app: Express): void {
     let initialPick: { reason: string; confidence: number } | null = null;
 
     let userName: string | null = null;
-    // Client-supplied text (e.g. recent spoken turns) supplements — never
-    // replaces — the server-derived snapshot, so guide context (role map,
-    // group challenge) always reaches voice sessions.
-    const clientSummary = (parsed.data.userContextSummary ?? "").trim();
+    const clientSummary = parsed.data.includeContext
+      ? (parsed.data.userContextSummary?.trim() ?? "")
+      : "";
     let contextSummary: string | null = clientSummary || null;
-    try {
-      // Always mint realtime sessions with a fresh snapshot — voice mode
-      // is the most context-sensitive surface and a 60s stale window is
-      // unacceptable when the user is mid-conversation.
-      const snap = await getUserContextSnapshot(userId, { forceFresh: true });
-      userName = snap.identity.firstName || null;
-      const serverSummary = toPromptString(snap);
-      contextSummary = clientSummary
-        ? `${serverSummary}\n\nRECENT CONVERSATION (from the client):\n${clientSummary}`
-        : serverSummary;
-      if (!parsed.data.mode) {
-        const opener = pickInitialRole(snap);
-        mode = opener.mode;
-        initialPick = { reason: opener.reason, confidence: opener.confidence };
-      }
-    } catch {
-      // Fall back to a minimal user lookup so the session still mints if
-      // the snapshot fetch fails for any reason.
+    if (parsed.data.includeContext)
       try {
-        const user = await storage.getUser(userId);
-        userName = (user?.firstName || user?.username || "").trim() || null;
+        // Always mint realtime sessions with a fresh snapshot — voice mode
+        // is the most context-sensitive surface and a 60s stale window is
+        // unacceptable when the user is mid-conversation.
+        const snap = await getUserContextSnapshot(userId, { forceFresh: true });
+        userName = snap.identity.firstName || null;
+        const serverSummary = toPromptString(snap);
+        contextSummary = clientSummary
+          ? `${serverSummary}\n\nRECENT CONVERSATION (from the client):\n${clientSummary}`
+          : serverSummary;
+        if (!parsed.data.mode) {
+          const opener = pickInitialRole(snap);
+          mode = opener.mode;
+          initialPick = { reason: opener.reason, confidence: opener.confidence };
+        }
       } catch {
-        userName = null;
+        // Fall back to a minimal user lookup so the session still mints if
+        // the snapshot fetch fails for any reason.
+        try {
+          const user = await storage.getUser(userId);
+          userName = (user?.firstName || user?.username || "").trim() || null;
+        } catch {
+          userName = null;
+        }
       }
-    }
 
     const instructions = buildDWInstructions({
       mode,
@@ -112,50 +118,61 @@ export function registerRealtimeRoutes(app: Express): void {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: DW_REALTIME_MODEL,
-          voice: DW_REALTIME_VOICE,
-          modalities: ["audio", "text"],
-          instructions,
-          input_audio_transcription: { model: "gpt-4o-mini-transcribe" },
-          turn_detection: {
-            type: "server_vad",
-            threshold: 0.5,
-            prefix_padding_ms: 300,
-            silence_duration_ms: 600,
+          session: {
+            type: "realtime",
+            model: DW_REALTIME_MODEL,
+            reasoning: { effort: "low" },
+            instructions,
+            output_modalities: ["audio"],
+            audio: {
+              input: {
+                transcription: { model: DW_TRANSCRIBE_MODEL },
+                turn_detection: {
+                  type: "server_vad",
+                  threshold: 0.5,
+                  prefix_padding_ms: 300,
+                  silence_duration_ms: 600,
+                  create_response: true,
+                  interrupt_response: true,
+                },
+              },
+              output: { voice: DW_REALTIME_VOICE },
+            },
           },
-          temperature: 0.85,
         }),
+        signal: AbortSignal.timeout(15000),
       });
 
       if (!upstream.ok) {
-        const errText = await upstream.text().catch(() => "");
-        console.error("[realtime] session create failed", upstream.status, errText);
+        console.error("[realtime] session create failed", upstream.status);
         return res.status(502).json({
           error: "Could not start voice session. Please try again.",
         });
       }
 
-      const sessionData = (await upstream.json()) as {
-        client_secret?: { value?: string; expires_at?: number };
-        id?: string;
-      };
-
-      const secret = sessionData.client_secret?.value;
-      if (!secret) {
+      const sessionData = z
+        .object({
+          value: z.string().min(1),
+          expires_at: z.number(),
+          session: z.object({ id: z.string().optional(), model: z.literal(DW_REALTIME_MODEL).optional() }).optional(),
+        })
+        .safeParse(await upstream.json());
+      const secret = sessionData.success && sessionData.data.value;
+      if (!sessionData.success || !secret || sessionData.data.expires_at <= Date.now() / 1000) {
         return res.status(502).json({ error: "Voice session response was malformed." });
       }
 
       res.json({
         clientSecret: secret,
-        expiresAt: sessionData.client_secret?.expires_at ?? null,
-        sessionId: sessionData.id ?? null,
+        expiresAt: sessionData.data.expires_at,
+        sessionId: sessionData.data.session?.id ?? null,
         model: DW_REALTIME_MODEL,
         voice: DW_REALTIME_VOICE,
         mode,
         modeReason: initialPick?.reason ?? null,
       });
     } catch (err) {
-      console.error("[realtime] session create exception", err);
+      console.error("[realtime] session create exception");
       res.status(500).json({ error: "Could not start voice session." });
     }
   });
@@ -172,6 +189,7 @@ export function registerRealtimeRoutes(app: Express): void {
       // Hysteresis: client tells us which lane the user is currently in so
       // the picker requires a clearly stronger signal to switch lanes.
       previousMode: z.string().optional(),
+      includeContext: z.boolean().optional(),
     });
     const parsed = schema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -205,13 +223,11 @@ export function registerRealtimeRoutes(app: Express): void {
 
     let snap = null;
     try {
-      snap = await getUserContextSnapshot(userId);
+      if (parsed.data.includeContext) snap = await getUserContextSnapshot(userId);
     } catch {
       // picker handles missing snapshot
     }
-    const prevModeForPicker = parsed.data.previousMode
-      ? getDWMode(parsed.data.previousMode)
-      : null;
+    const prevModeForPicker = parsed.data.previousMode ? getDWMode(parsed.data.previousMode) : null;
     const picked = await pickDWRole(parsed.data.message, snap, { previousMode: prevModeForPicker });
     const def = DW_MODES.find((m) => m.id === picked.mode)!;
     const applied = picked.confidence >= PICKER_APPLY_THRESHOLD;

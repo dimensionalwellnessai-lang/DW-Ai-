@@ -1,4 +1,5 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
+import { lifeProjectionKeys } from "./life-cache";
 
 /**
  * Tracks the last redirect time so a burst of failing requests doesn't bounce
@@ -51,6 +52,14 @@ export async function apiRequest(
   });
 
   await throwIfResNotOk(res);
+  for (const key of lifeProjectionKeys(method, url)) {
+    void queryClient.invalidateQueries({queryKey:[key]});
+  }
+  if(res.headers?.get?.("X-DW-Support-Changed")==="1" || (method==="PUT"&&url==="/api/recovery/support")){
+    void queryClient.invalidateQueries({queryKey:["/api/recovery/support"]});
+    void queryClient.invalidateQueries({queryKey:["/api/recovery"]});
+    void queryClient.invalidateQueries({queryKey:["/api/transitions"]});
+  }
   return res;
 }
 

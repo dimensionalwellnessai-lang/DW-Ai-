@@ -1,6 +1,13 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import express from "express";
 import Stripe from "stripe";
+
+function subscriptionPeriodEnd(sub: Stripe.Subscription): Date | null {
+  const legacy = "current_period_end" in sub && typeof sub.current_period_end === "number" ? sub.current_period_end : null;
+  const ends = sub.items.data.map(item => item.current_period_end).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  const end = legacy ?? (ends.length ? Math.min(...ends) : null);
+  return end === null ? null : new Date(end * 1000);
+}
 import { z } from "zod";
 
 import { storage } from "../storage";
@@ -28,7 +35,7 @@ function getStripe(): StripeConfig | null {
   stripeSingleton = {
     // The account uses Stripe Managed Payments, which requires API version
     // 2025-03-31.basil or newer.
-    client: new Stripe(key, { apiVersion: "2025-03-31.basil" as Stripe.LatestApiVersion }),
+    client: new Stripe(key, { apiVersion: "2025-03-31.basil" as NonNullable<ConstructorParameters<typeof Stripe>[1]>["apiVersion"] }),
     webhookSecret,
     priceMonthly,
     priceAnnual,
@@ -76,7 +83,7 @@ async function applySubscriptionToUser(
 ): Promise<void> {
   const isActive = ["active", "trialing"].includes(sub.status);
   const tier = isActive ? "plus" : "free";
-  const periodEnd = sub.current_period_end ? new Date(sub.current_period_end * 1000) : null;
+  const periodEnd = subscriptionPeriodEnd(sub);
   const priceId = sub.items.data[0]?.price?.id ?? null;
   await storage.updateUser(userId, {
     subscriptionTier: tier,
@@ -159,7 +166,7 @@ export function registerBillingWebhook(app: Express): void {
               await storage.updateUser(user.id, {
                 subscriptionTier: "free",
                 subscriptionUpdatedAt: new Date(),
-                subscriptionPeriodEnd: sub.current_period_end ? new Date(sub.current_period_end * 1000) : null,
+                subscriptionPeriodEnd: subscriptionPeriodEnd(sub),
                 stripeSubscriptionId: null,
                 stripePriceId: null,
               });

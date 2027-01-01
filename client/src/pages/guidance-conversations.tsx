@@ -10,6 +10,8 @@
  */
 
 import { useState } from "react";
+import { Link } from "wouter";
+import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { PageHeader } from "@/components/page-header";
@@ -71,9 +73,11 @@ function formatRelativeDate(dateStr: string): string {
 function ThreadCard({
   thread,
   onDelete,
+  target,
 }: {
   thread: LearningThreadSummary;
   onDelete: (id: string) => void;
+  target?: { type: string; id: string; title: string };
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -141,7 +145,12 @@ function ThreadCard({
                   variant="outline"
                   className="text-[10px] h-4 px-1.5 py-0 text-primary border-primary/30"
                 >
-                  Linked to {thread.linkedToType}
+                  {target ? (
+                    <Link href={target.type === "life-system-project" ? `/life-system/project/${encodeURIComponent(target.id)}` :
+                      target.type === "goal" ? "/goals" : target.type === "project" ? "/projects" : "/life-blueprint"}>
+                      <span>Linked to {target.title}</span>
+                    </Link>
+                  ) : <>Linked to {thread.linkedToType.replace(/-/g, " ")}</>}
                 </Badge>
               )}
             </div>
@@ -214,6 +223,13 @@ export default function GuidanceConversationsPage() {
   });
 
   const threads = data?.threads ?? [];
+  const { user } = useAuth();
+  const { data: links } = useQuery<{ targets: Array<{ type: string; id: string; title: string }> }>({
+    queryKey: ["/api/learning-threads/link-targets", user?.id],
+    enabled: !!user?.id && threads.some(t => !!t.linkedToId),
+    queryFn: async () => (await apiRequest("GET", "/api/learning-threads/link-targets")).json(),
+    retry: false,
+  });
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) =>
@@ -283,6 +299,7 @@ export default function GuidanceConversationsPage() {
               <ThreadCard
                 key={thread.id}
                 thread={thread}
+                target={links?.targets.find(item => item.type === thread.linkedToType && item.id === thread.linkedToId)}
                 onDelete={(id) => deleteMutation.mutate(id)}
               />
             ))}

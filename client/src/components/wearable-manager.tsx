@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { motion } from "framer-motion";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -22,16 +23,18 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Watch, Plus, Activity, Heart, TrendingUp, RefreshCw, Loader2 } from "lucide-react";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { Watch, Plus, Activity, Heart, TrendingUp, Loader2 } from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
+import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 
 interface WearableDevice {
   id: string;
   deviceType: string;
-  deviceName: string;
-  manufacturer?: string;
+  deviceName: string | null;
+  manufacturer?: string | null;
   isActive: boolean;
+  source?: string | null;
   lastSyncedAt?: string;
 }
 
@@ -43,6 +46,7 @@ interface WearableData {
   sleepQuality?: number;
   activityLevel?: number;
   detectedMood?: string;
+  source?: string | null;
 }
 
 const DEVICE_TYPES = [
@@ -51,36 +55,30 @@ const DEVICE_TYPES = [
   { value: "fitness-tracker", label: "Fitness Tracker" },
 ];
 
-// Mock biometric data generator for testing
-function generateMockBiometricData(deviceId: string) {
-  return {
-    deviceId,
-    heartRate: Math.floor(Math.random() * 40) + 60, // 60-100 bpm
-    stressLevel: Math.floor(Math.random() * 100),
-    activityLevel: Math.floor(Math.random() * 100),
-    hrvScore: Math.floor(Math.random() * 50) + 50,
-  };
+export function WearableManager() {
+  const { user } = useAuth();
+  return user ? <OwnerWearables key={user.id} ownerId={user.id} /> : null;
 }
 
-export function WearableManager() {
+function OwnerWearables({ ownerId }: { ownerId: string }) {
   const { toast } = useToast();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deviceType, setDeviceType] = useState("smartwatch");
   const [deviceName, setDeviceName] = useState("");
   const [manufacturer, setManufacturer] = useState("");
 
-  const { data: devices = [], isLoading: devicesLoading, refetch: refetchDevices } = useQuery({
-    queryKey: ["wearable-devices"],
+  const { data: devices = [], isLoading: devicesLoading, refetch: refetchDevices } = useQuery<WearableDevice[]>({
+    queryKey: ["/api/wearables/devices", ownerId],
     queryFn: async () => {
       const res = await apiRequest("GET", "/api/wearables/devices");
       return res.json();
     },
   });
 
-  const { data: wearablesResponse, isLoading: dataLoading } = useQuery<{ data: WearableData[] }>({
-    queryKey: ["wearable-data"],
+  const { data: wearablesResponse } = useQuery<{ data: WearableData[] }>({
+    queryKey: ["/api/wearables/data", ownerId, "legacy"],
     queryFn: async () => {
-      const res = await apiRequest("GET", "/api/wearables/data?days=7");
+      const res = await apiRequest("GET", "/api/wearables/data?days=7&legacy=true");
       return res.json();
     },
   });
@@ -94,7 +92,7 @@ export function WearableManager() {
     onSuccess: () => {
       toast({
         title: "Device Added",
-        description: "Your wearable device has been successfully connected.",
+        description: "Your device label is saved. You can connect or import readings from Wearables & Screen Time.",
       });
       setDialogOpen(false);
       setDeviceName("");
@@ -105,30 +103,6 @@ export function WearableManager() {
       toast({
         title: "Error",
         description: "Failed to add wearable device. Please try again.",
-        variant: "destructive",
-      });
-    },
-  });
-
-  const syncDataMutation = useMutation({
-    mutationFn: async (deviceId: string) => {
-      const mockData = generateMockBiometricData(deviceId);
-      const res = await apiRequest("POST", "/api/wearables/sync", mockData);
-      return res.json();
-    },
-    onSuccess: (data) => {
-      toast({
-        title: "Sync Successful",
-        description: data.detectedMood 
-          ? `Data synced! Mood detected: ${data.detectedMood}` 
-          : "Wearable data synced successfully.",
-      });
-      queryClient.invalidateQueries({ queryKey: ["wearable-data"] });
-    },
-    onError: () => {
-      toast({
-        title: "Sync Failed",
-        description: "Failed to sync wearable data. Please try again.",
         variant: "destructive",
       });
     },
@@ -166,7 +140,7 @@ export function WearableManager() {
                 <CardTitle>Wearable Devices</CardTitle>
               </div>
               <CardDescription>
-                Connect smartwatches and fitness trackers for mood-adaptive themes
+                Manage device labels and connect supported sources.
               </CardDescription>
             </div>
             <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -180,7 +154,7 @@ export function WearableManager() {
                 <DialogHeader>
                   <DialogTitle>Add Wearable Device</DialogTitle>
                   <DialogDescription>
-                    Connect a new smartwatch or fitness tracker to enable biometric-based mood detection.
+                    Save a label for your device. To get readings, connect a supported account or import an export.
                   </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4 pt-4">
@@ -236,7 +210,10 @@ export function WearableManager() {
             </Dialog>
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
+          <Button asChild variant="outline" size="sm">
+            <Link href="/wearable-manager">Open wearable connections and imports</Link>
+          </Button>
           {devicesLoading ? (
             <div className="flex items-center justify-center py-8">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -244,8 +221,7 @@ export function WearableManager() {
           ) : devices.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               <Watch className="h-12 w-12 mx-auto mb-3 opacity-50" />
-              <p className="text-sm">No wearable devices connected</p>
-              <p className="text-xs mt-1">Add a device to enable mood-based theming</p>
+              <p className="text-sm">No wearable devices saved</p>
             </div>
           ) : (
             <div className="space-y-3">
@@ -259,11 +235,11 @@ export function WearableManager() {
                       <Watch className="h-5 w-5 text-primary" />
                     </div>
                     <div>
-                      <p className="font-medium">{device.deviceName}</p>
+                      <p className="font-medium">{device.deviceName || device.deviceType}</p>
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <span className="capitalize">{device.deviceType.replace("-", " ")}</span>
                         {device.manufacturer && <span>• {device.manufacturer}</span>}
-                        {device.lastSyncedAt && (
+                        {device.source && device.lastSyncedAt && (
                           <span>
                             • Synced {new Date(device.lastSyncedAt).toLocaleDateString()}
                           </span>
@@ -273,20 +249,8 @@ export function WearableManager() {
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant={device.isActive ? "default" : "secondary"}>
-                      {device.isActive ? "Active" : "Inactive"}
+                      {!device.source ? "Device label" : device.isActive ? "Enabled source" : "Disconnected"}
                     </Badge>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => syncDataMutation.mutate(device.id)}
-                      disabled={syncDataMutation.isPending}
-                    >
-                      {syncDataMutation.isPending ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <RefreshCw className="h-4 w-4" />
-                      )}
-                    </Button>
                   </div>
                 </div>
               ))}
@@ -301,8 +265,9 @@ export function WearableManager() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Activity className="h-5 w-5 text-primary" />
-              Recent Biometric Data
+              Saved manual and legacy readings
             </CardTitle>
+            <CardDescription>Earlier readings without a verified source are marked below.</CardDescription>
           </CardHeader>
           <CardContent>
             <ScrollArea className="h-[200px]">
@@ -315,6 +280,7 @@ export function WearableManager() {
                     <div className="flex items-center gap-4">
                       <div className="text-xs text-muted-foreground">
                         {new Date(data.timestamp).toLocaleString()}
+                        <p>{data.source === "manual" ? "Manual reading" : "Unverified source"}</p>
                       </div>
                       {data.heartRate && (
                         <div className="flex items-center gap-1">
@@ -322,7 +288,7 @@ export function WearableManager() {
                           <span>{data.heartRate} bpm</span>
                         </div>
                       )}
-                      {data.stressLevel !== undefined && (
+                      {data.stressLevel != null && (
                         <div className="flex items-center gap-1">
                           <TrendingUp className="h-3 w-3 text-orange-500" />
                           <span>Stress: {data.stressLevel}%</span>

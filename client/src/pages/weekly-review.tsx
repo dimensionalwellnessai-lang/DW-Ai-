@@ -1,4 +1,7 @@
 import { useState, useEffect } from "react";
+import { JourneyLink, useJourneyNavigation, useJourneyScroll } from "@/lib/journey-navigation";
+import { homeChatIntentHref } from "@/features/home/home-chat-intent";
+import { useOperatingCycle } from "@/hooks/use-life-projections";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useLocation } from "wouter";
 import { motion } from "framer-motion";
@@ -7,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/page-header";
+import { PlanWeekStatus } from "@/components/life-plan-status";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { isFeatureEnabled } from "@/config/featureFlags";
@@ -21,7 +25,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Sparkles,
-  TrendingUp,
   MessageSquare,
   ChevronRight,
   Loader2,
@@ -90,6 +93,38 @@ function CompletionRing({ rate }: { rate: number }) {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
+function WeekReflection() {
+  const { user } = useAuth();
+  const journey = useJourneyNavigation();
+  const cycle = useOperatingCycle(user?.id);
+  useJourneyScroll("weekly-review:" + (user?.id ?? "guest"), undefined, !user || !cycle.isPending);
+  const reports = cycle.data?.week.guidedCalendarReports ?? [];
+  const [note, write] = useState("");
+  const last = reports.filter(r => r.status === "completed").at(-1);
+  const question = last
+    ? "What helped you make time for “" + last.title + "”?"
+    : "What made this week easier, even a little?";
+  return (
+    <div className="mx-auto max-w-lg space-y-5 px-5 py-4">
+      {user ? <PlanWeekStatus review /> :
+        <JourneyLink className="inline-flex min-h-11 items-center text-primary" href="/login?returnTo=%2Fweekly-review">Sign in to see your week</JourneyLink>}
+      <section className="space-y-3" aria-labelledby="week-prompt">
+        <h2 id="week-prompt" className="text-2xl">{question}</h2>
+        <Textarea aria-labelledby="week-prompt" value={note} onChange={e => write(e.target.value)}
+          className="min-h-20 text-base" placeholder="One thing I’d like to keep doing…"/>
+        <Button className="min-h-11 rounded-full" onClick={() => journey.open(homeChatIntentHref(user?.id,
+          "Help me reflect on this week. " + question + (note.trim() ? " My thoughts so far — " + note.trim() : "")))}>
+          Continue in chat <ChevronRight className="size-4" aria-hidden="true"/>
+        </Button>
+        <p className="text-sm text-muted-foreground">Continue to keep this as an editable draft. You decide when to send it.</p>
+      </section>
+      <JourneyLink className="inline-flex min-h-11 items-center text-primary" href="/elevation-plan">
+        Review an elevation plan <ChevronRight className="size-4" aria-hidden="true"/>
+      </JourneyLink>
+    </div>
+  );
+}
+
 export default function WeeklyReviewPage() {
   usePageMeta("Weekly Review", "Reflect on last week and plan your next elevation.");
   const [, navigate] = useLocation();
@@ -99,7 +134,7 @@ export default function WeeklyReviewPage() {
   const enabled = isFeatureEnabled("WEEKLY_REVIEW");
 
   const planId = usePlanIdParam();
-  const { data, review, plan, days, isLoading, submitReview, isSubmitting } = useWeeklyReview(planId);
+  const { data, review, plan, days, isLoading, refetch, submitReview, isSubmitting } = useWeeklyReview(planId);
 
   const { generateDraft, isGenerating } = useElevationPlan();
   const { personalizationReasons, recommendedFocusDimension } = useLearningProfile();
@@ -134,13 +169,7 @@ export default function WeeklyReviewPage() {
     return (
       <div className="bg-background">
         <PageHeader title="Weekly Review" />
-        <div className="p-4 max-w-lg mx-auto text-center space-y-3 pt-8">
-          <TrendingUp className="h-10 w-10 text-muted-foreground mx-auto" />
-          <p className="text-muted-foreground">No plan specified. Open this page from your elevation plan.</p>
-          <Button variant="outline" onClick={() => navigate("/elevation-plan")}>
-            View Elevation Plan
-          </Button>
-        </div>
+        <WeekReflection />
       </div>
     );
   }
@@ -160,8 +189,10 @@ export default function WeeklyReviewPage() {
     return (
       <div className="bg-background">
         <PageHeader title="Weekly Review" />
+        {isLoggedIn && <div className="mx-auto max-w-lg px-4 pt-4"><PlanWeekStatus review /></div>}
         <div className="p-4 max-w-lg mx-auto text-center space-y-3 pt-8">
-          <p className="text-muted-foreground">Could not load plan data. Please try again.</p>
+          <p role="status" className="text-muted-foreground">This plan couldn’t be opened. Check your connection or choose another plan.</p>
+          <Button className="min-h-11" onClick={() => void refetch()}>Retry</Button>
           <Button variant="outline" onClick={() => navigate("/elevation-plan")}>
             Back to Plan
           </Button>
@@ -232,10 +263,11 @@ export default function WeeklyReviewPage() {
     <div className="bg-background">
       <PageHeader title="Weekly Review" />
       <div className="p-4 pb-28 max-w-lg mx-auto space-y-5">
+        {isLoggedIn && <PlanWeekStatus review />}
 
         {/* Plan title */}
         <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
-          <Card className="card-modern bg-gradient-to-br from-purple-500/10 to-blue-500/10 border-purple-500/20">
+          <Card className="card-modern bg-card border-border">
             <CardContent className="p-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -245,7 +277,7 @@ export default function WeeklyReviewPage() {
                 </div>
                 <Badge
                   variant="outline"
-                  className="shrink-0 border-purple-500/40 text-purple-400 bg-purple-500/10"
+                  className="shrink-0 border-primary/40 text-primary bg-primary/10"
                 >
                   {plan.startDate} → {plan.endDate}
                 </Badge>
@@ -354,7 +386,7 @@ export default function WeeklyReviewPage() {
                   </Button>
                   <Button
                     size="sm"
-                    className="flex-1 bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs"
+                    className="flex-1 bg-primary text-primary-foreground text-xs"
                     onClick={handleSubmit}
                     disabled={isSubmitting}
                   >
@@ -395,7 +427,7 @@ export default function WeeklyReviewPage() {
                   )}
                 </div>
                 <Button
-                  className="w-full bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white"
+                  className="w-full bg-primary text-primary-foreground"
                   onClick={handleProposeNewPlan}
                   disabled={isGenerating || proposingNew}
                 >

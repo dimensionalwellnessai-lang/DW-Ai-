@@ -1,3 +1,9 @@
+import {
+  mealStorage,
+  resourceStorage
+} from "@/lib/guest-storage";
+import { useAuth } from "@/hooks/use-auth";
+import { TogetherButton } from "@/components/together";
 import { useState, useRef, useEffect } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -8,9 +14,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { PageHeader } from "@/components/page-header";
-import { useTutorialStart } from "@/contexts/tutorial-context";
 import { useToast } from "@/hooks/use-toast";
 import { usePageMeta } from "@/hooks/use-page-meta";
+import { JourneyLink, useJourneyNavigation } from "@/lib/journey-navigation";
+import { homeChatIntentHref } from "@/features/home/home-chat-intent";
 import { AddToSheet, type AddToSheetItem } from "@/components/add-to-sheet";
 import { 
   Utensils, 
@@ -46,26 +53,13 @@ import {
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { 
-  getMealPrepPreferences, 
-  saveMealPrepPreferences,
+import {
   getBodyProfile,
   getSavedRoutinesByType,
   saveRoutine,
   getDimensionSignals,
-  getUserResourcesByType,
-  deleteUserResource,
-  getSavedRecipes,
-  saveRecipe,
   deleteRecipe,
   toggleRecipeFavorite,
-  getActiveGroceryList,
-  createGroceryList,
-  addItemToGroceryList,
-  toggleGroceryItemChecked,
-  toggleGroceryItemPantry,
-  removeGroceryItem,
-  addRecipeIngredientsToGroceryList,
   type MealPrepPreferences,
   type DietaryStyle,
   type SavedRoutine,
@@ -80,11 +74,10 @@ import { PlanningScopeDialog, usePlanningScope } from "@/components/planning-sco
 import { InAppSearch, type SearchResult } from "@/components/in-app-search";
 import { IngredientSubstitutesDialog } from "@/components/ingredient-substitutes-dialog";
 import { BannedIngredientsButton, BannedIngredientsManager } from "@/components/banned-ingredients-manager";
-import { 
-  rotateContent, 
+import {
+  rotateContent,
   getRotationIndex,
   getSoftOnboardingMood,
-  getAllExcludedIngredients,
   type PlanningHorizon
 } from "@/lib/guest-storage";
 import { getCurrentEnergyContext, type EnergyLevel } from "@/lib/energy-context";
@@ -973,21 +966,38 @@ const VIDEO_CATEGORIES = [
   "Budget",
 ];
 
-function DbPlanMeals({ planId, onCook }: { planId: string; onCook: (meal: Meal) => void }) {
-  const { data: meals = [], isLoading } = useQuery<Meal[]>({
-    queryKey: ["/api/meal-plans", planId, "meals"],
-    queryFn: async () => {
-      const res = await fetch(`/api/meal-plans/${planId}/meals`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch meals");
-      return res.json();
-    },
-  });
+type CookingSelection = { meal: Meal; trigger: HTMLButtonElement };
 
-  if (isLoading) {
+function DbPlanMeals({ planId, onCook }: { planId: string; onCook: (selection: CookingSelection) => void }) {
+  const { user } = useAuth();
+  const query = useQuery<Meal[]>({
+    queryKey: ["/api/meal-plans", user?.id, planId, "meals"],
+    queryFn: async ({ signal }) => {
+      const res = await fetch(`/api/meal-plans/${encodeURIComponent(planId)}/meals`, { credentials: "include", signal });
+      if (!res.ok) throw new Error("Failed to fetch meals");
+      const meals: Meal[] = await res.json();
+      if (!Array.isArray(meals)) throw new Error("Failed to read meals");
+      return meals.filter(meal => meal?.userId === user?.id && meal.mealPlanId === planId);
+    },
+    enabled: Boolean(user),
+    retry: false,
+  });
+  const meals = query.data ?? [];
+
+  if (query.isPaused && !query.data) {
+    return <p role="status" className="mt-3 border-t pt-3 text-sm">Reconnect to load the meals in this plan.</p>;
+  }
+  if (query.isError && !query.data) {
+    return <div className="mt-3 space-y-2 border-t pt-3" role="status">
+      <p className="text-sm">Couldn’t load meals for this plan.</p>
+      <Button size="sm" variant="outline" className="min-h-11" onClick={() => void query.refetch()}>Retry meals</Button>
+    </div>;
+  }
+  if (query.isPending) {
     return (
-      <div className="mt-3 pt-3 border-t">
+      <div className="mt-3 pt-3 border-t" role="status">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="w-3 h-3 animate-spin" />
+          <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
           Loading meals...
         </div>
       </div>
@@ -996,40 +1006,42 @@ function DbPlanMeals({ planId, onCook }: { planId: string; onCook: (meal: Meal) 
 
   if (meals.length === 0) {
     return (
-      <div className="mt-3 pt-3 border-t text-sm text-muted-foreground">
+      <div className="mt-3 pt-3 border-t text-sm text-muted-foreground" role="status">
         No meals found in this plan.
       </div>
     );
   }
 
-  // Group meals by day (extract day from title like "Monday Breakfast")
+  const dayOrder = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Other"];
+  // Older imported plans may encode the day in the title.
   const mealsByDay: Record<string, Meal[]> = {};
   for (const meal of meals) {
-    const day = meal.title?.split(" ")[0] || "Other";
+    const firstWord = meal.title?.trim().split(/\s+/)[0]?.toLowerCase();
+    const day = dayOrder.find(label => label.toLowerCase() === firstWord) ?? "Other";
     if (!mealsByDay[day]) mealsByDay[day] = [];
     mealsByDay[day].push(meal);
   }
-  const dayOrder = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday","Other"];
   const sortedDays = Object.keys(mealsByDay).sort((a,b) => dayOrder.indexOf(a) - dayOrder.indexOf(b));
 
   return (
     <div className="mt-3 pt-3 border-t space-y-3">
-      <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Meals in this plan</h4>
+      <h3 className="text-sm font-medium text-foreground">Meals in this plan</h3>
       {sortedDays.map(day => (
         <div key={day}>
-          <p className="text-xs font-semibold text-foreground/60 mb-1.5">{day}</p>
-          <div className="space-y-1.5">
+          {day !== "Other" && <h4 className="mb-1.5 text-xs font-medium text-muted-foreground">{day}</h4>}
+          <ul className="space-y-1.5">
             {mealsByDay[day].map(meal => {
-              const mealSlot = meal.title?.split(" ").slice(1).join(" ") || meal.mealType || "";
+              const title = meal.title.trim();
+              const mealSlot = (day === "Other" ? title : title.slice(day.length).replace(/^\s*[-–—:]?\s*/, "")) || title;
               const foodItems = meal.notes
                 ? meal.notes.replace(/Est\. macros:.*/i, "").trim()
                 : "";
               return (
-                <div key={meal.id} className="flex items-start gap-2.5 bg-background/50 rounded-lg px-3 py-2.5">
-                  <Utensils className="w-3.5 h-3.5 text-muted-foreground shrink-0 mt-0.5" />
+                <li key={meal.id} className="flex items-center gap-2.5 rounded-lg bg-background/65 px-3 py-2.5">
+                  <Utensils className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <p className="text-sm font-medium text-foreground">{mealSlot}</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="break-words text-sm font-medium text-foreground">{mealSlot}</p>
                       {meal.mealType && meal.mealType !== "other" && (
                         <Badge variant="outline" className="text-[9px] capitalize py-0">{meal.mealType}</Badge>
                       )}
@@ -1038,44 +1050,276 @@ function DbPlanMeals({ planId, onCook }: { planId: string; onCook: (meal: Meal) 
                       <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{foodItems}</p>
                     )}
                   </div>
-                  <button
-                    className="shrink-0 flex items-center gap-1 text-xs font-medium text-primary bg-primary/10 rounded-lg px-2.5 py-1.5 active:scale-95 transition-transform"
-                    onClick={(e) => { e.stopPropagation(); onCook(meal); }}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-11 shrink-0 text-primary"
+                    aria-label={`Cook ${meal.title}`}
+                    onClick={(event) => onCook({ meal, trigger: event.currentTarget })}
                     data-testid={`button-cook-meal-${meal.id}`}
                   >
-                    <ChefHat className="w-3 h-3" />
+                    <ChefHat className="size-3.5" aria-hidden="true" />
                     Cook
-                  </button>
-                </div>
+                  </Button>
+                </li>
               );
             })}
-          </div>
+          </ul>
         </div>
       ))}
     </div>
   );
 }
 
+function useOwnedMealPlans(ownerId: string | undefined) {
+  return useQuery<MealPlan[]>({
+    queryKey: ["/api/meal-plans", ownerId],
+    queryFn: async ({ signal }) => {
+      const response = await fetch("/api/meal-plans", { credentials: "include", signal });
+      if (!response.ok) throw new Error("Could not read meal plans");
+      const plans: MealPlan[] = await response.json();
+      if (!Array.isArray(plans)) throw new Error("Could not read meal plans");
+      return plans.filter(plan => plan?.userId === ownerId);
+    },
+    enabled: Boolean(ownerId), staleTime: 30_000, retry: false,
+  });
+}
+
+function cookingDraft(meal: Meal) {
+  const savedRecipe = [
+    meal.ingredients?.length ? `Saved ingredients: ${meal.ingredients.join(", ")}.` : "",
+    meal.instructions?.length ? `Saved instructions: ${meal.instructions.join(" ")}` : "",
+  ].filter(Boolean).join("\n");
+  return `Help me cook “${meal.title}” step by step.${savedRecipe ? "\n" + savedRecipe.slice(0, 2500) : ""}`;
+}
+
+function MealDetails({ meal }: { meal: Meal }) {
+  const notes = meal.notes?.replace(/Est\. macros:.*/i, "").trim();
+  const macros = meal.notes?.match(/Est\. macros:.*/i)?.[0];
+  const ingredients = meal.ingredients ?? [];
+  const instructions = meal.instructions ?? [];
+  if (!notes && !macros && !ingredients.length && !instructions.length) {
+    return <p className="text-sm text-muted-foreground">This meal has no saved ingredients or instructions.</p>;
+  }
+  return (
+    <div className="space-y-4">
+      {notes && <section className="space-y-1" aria-label="Meal notes">
+        <h3 className="text-sm font-medium">Meal notes</h3>
+        <p className="whitespace-pre-line break-words text-sm text-muted-foreground">{notes}</p>
+      </section>}
+      {ingredients.length > 0 && <section className="space-y-1" aria-label="Ingredients">
+        <h3 className="text-sm font-medium">Ingredients</h3>
+        <ul className="list-disc space-y-1 break-words pl-5 text-sm text-muted-foreground">
+          {ingredients.map((item, index) => <li key={index}>{item}</li>)}
+        </ul>
+      </section>}
+      {instructions.length > 0 && <section className="space-y-1" aria-label="Saved instructions">
+        <h3 className="text-sm font-medium">Saved instructions</h3>
+        <ol className="list-decimal space-y-1 break-words pl-5 text-sm text-muted-foreground">
+          {instructions.map((step, index) => <li key={index}>{step}</li>)}
+        </ol>
+      </section>}
+      {macros && <p className="break-words text-xs text-muted-foreground">{macros}</p>}
+    </div>
+  );
+}
+
+function CookingDialog({ selection, onClose, ownerId }: {
+  selection: CookingSelection;
+  onClose: () => void;
+  ownerId: string;
+}) {
+  const { meal, trigger } = selection;
+  const journey = useJourneyNavigation();
+  const openingChat = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const mealDescription = [meal.mealType === "other" ? null : meal.mealType, meal.weekLabel].filter(Boolean).join(" · ");
+
+  function askDW() {
+    if (openingChat.current) return;
+    openingChat.current = true;
+    onClose();
+    journey.open(homeChatIntentHref(ownerId, cookingDraft(meal)));
+  }
+
+  return (
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-sm" onOpenAutoFocus={event => {
+        event.preventDefault();
+        heading.current?.focus({ preventScroll: true });
+      }} onCloseAutoFocus={event => {
+        event.preventDefault();
+        if (!openingChat.current && trigger.isConnected) trigger.focus();
+      }}>
+        <DialogHeader className="pr-8 text-left">
+          <DialogTitle ref={heading} tabIndex={-1} className="break-words leading-snug">{meal.title}</DialogTitle>
+          <DialogDescription className="capitalize">{mealDescription || "Your saved meal"}</DialogDescription>
+        </DialogHeader>
+        <MealDetails meal={meal} />
+        <Button type="button" className="min-h-11 whitespace-normal" onClick={askDW} data-testid="button-get-cooking-help">
+          <Sparkles className="size-4" aria-hidden="true" />Get step-by-step help from DW
+        </Button>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SavedMealStatus({ kind, href, ownerId, hasKnownSession, query }: {
+  kind: "meal" | "meal plan";
+  href: string;
+  ownerId?: string;
+  hasKnownSession: boolean;
+  query: { isPaused: boolean; isError: boolean; isPending: boolean; refetch: () => unknown };
+}) {
+  const error = kind === "meal plan" ? "Couldn’t check your meal plans." : "Couldn’t load this meal.";
+  const retry = kind === "meal plan" ? "Retry meal plans" : "Retry meal";
+  return <div className="space-y-2" data-testid="saved-meal-plan-status">
+    <p role="status" className="text-sm">{!hasKnownSession ? "Checking your session…"
+      : !ownerId ? `Sign in to open a saved ${kind}.`
+        : query.isPaused ? `Reconnect to open this ${kind}.`
+          : query.isError ? error
+            : query.isPending ? `Opening your ${kind}…` : `This ${kind} is unavailable.`}</p>
+    {hasKnownSession && !ownerId && <Button asChild variant="outline" className="min-h-11">
+      <JourneyLink href={"/login?" + new URLSearchParams({ returnTo: href })}>Sign in</JourneyLink>
+    </Button>}
+    {ownerId && query.isError && <Button type="button" variant="outline" className="min-h-11" onClick={() => void query.refetch()}>{retry}</Button>}
+  </div>;
+}
+
+function SavedMealPlanView({ requestedPlan }: { requestedPlan: string }) {
+  const { user, hasKnownSession } = useAuth();
+  const ownerId = user?.id;
+  const journey = useJourneyNavigation();
+  const query = useOwnedMealPlans(ownerId);
+  const plan = query.data?.find(plan => plan.userId === ownerId && plan.id === requestedPlan);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [selection, setSelection] = useState<CookingSelection | null>(null);
+  const mealPlanHref = "/meal-prep?" + new URLSearchParams({ plan: requestedPlan });
+  const backLabel = journey.origin?.split("?")[0] === "/command-center" ? "Back to Home" : "Go back";
+  usePageMeta(plan?.title ?? "Saved meal plan", "Open a saved meal plan and its recipes.");
+  useEffect(() => { if (plan?.id) heading.current?.focus(); }, [plan?.id]);
+
+  return (
+    <div className="w-full bg-background" data-testid="saved-meal-plan">
+      <PageHeader title="Meal plan" backPath="/meal-prep" backLabel={backLabel} />
+      <div className="mx-auto w-full max-w-2xl space-y-4 px-4 py-4">
+        {plan && ownerId ? (
+          <section aria-labelledby="saved-meal-plan-title" data-testid={`expanded-plan-${plan.id}`} className="rounded-xl border border-border bg-card p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h2 id="saved-meal-plan-title" ref={heading} tabIndex={-1} className="lake-editorial-title break-words text-2xl focus-visible:outline focus-visible:outline-2">{plan.title}</h2>
+                {plan.summary && <p className="mt-1 whitespace-pre-line break-words text-sm text-muted-foreground">{plan.summary}</p>}
+              </div>
+              {plan.isActive && <Badge variant="outline" className="shrink-0">Active</Badge>}
+            </div>
+            <DbPlanMeals planId={plan.id} onCook={setSelection} />
+          </section>
+        ) : <SavedMealStatus kind="meal plan" href={mealPlanHref} ownerId={ownerId} hasKnownSession={hasKnownSession} query={query} />}
+        <Button asChild variant="outline" className="min-h-11"><JourneyLink href="/meal-prep">Browse meal plans and recipes</JourneyLink></Button>
+      </div>
+      {selection && plan && ownerId && <CookingDialog ownerId={ownerId} selection={selection} onClose={() => setSelection(null)} />}
+    </div>
+  );
+}
+
+function SavedMealView({ selected }: { selected: string }) {
+  const { user, hasKnownSession } = useAuth();
+  const ownerId = user?.id;
+  const journey = useJourneyNavigation();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const openingChat = useRef(false);
+  const query = useQuery<Meal | null>({
+    queryKey: ["/api/meals", ownerId, selected],
+    queryFn: async ({ signal }) => {
+      if (!selected) return null;
+      const response = await fetch(`/api/meals/${encodeURIComponent(selected)}`, { credentials: "include", signal });
+      if ([401, 403, 404].includes(response.status)) return null;
+      if (!response.ok) throw new Error("Could not read meal");
+      const meal: Meal | null = await response.json();
+      return meal?.id === selected && meal.userId === ownerId ? meal : null;
+    },
+    enabled: Boolean(ownerId), retry: false,
+  });
+  const meal = query.data;
+  const href = "/meal-prep?" + new URLSearchParams({ selected });
+  const backLabel = journey.origin?.split("?")[0] === "/calendar" ? "Back to Calendar" : "Go back";
+  usePageMeta(meal?.title ?? "Saved meal", "Open a saved meal and its instructions.");
+  useEffect(() => { if (meal?.id) heading.current?.focus(); }, [meal?.id]);
+
+  function askDW() {
+    if (!meal || !ownerId || openingChat.current) return;
+    openingChat.current = true;
+    journey.open(homeChatIntentHref(ownerId, cookingDraft(meal)));
+  }
+
+  return (
+    <div className="w-full bg-background" data-testid="saved-meal">
+      <PageHeader title="Saved meal" backPath="/meal-prep" backLabel={backLabel} />
+      <div className="mx-auto w-full max-w-2xl space-y-4 px-4 py-4">
+        {meal && ownerId ? (
+          <section className="space-y-4 rounded-xl border border-border bg-card p-4" aria-labelledby="saved-meal-title">
+            <h2 id="saved-meal-title" ref={heading} tabIndex={-1} className="lake-editorial-title break-words text-2xl focus-visible:outline focus-visible:outline-2">{meal.title}</h2>
+            <MealDetails meal={meal} />
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" className="min-h-11 whitespace-normal" onClick={askDW} data-testid="button-get-cooking-help">Get step-by-step help from DW</Button>
+              {meal.mealPlanId && <Button asChild variant="outline" className="min-h-11">
+                <JourneyLink href={"/meal-prep?" + new URLSearchParams({ plan: meal.mealPlanId })}>Open meal plan</JourneyLink>
+              </Button>}
+            </div>
+          </section>
+        ) : <SavedMealStatus kind="meal" href={href} ownerId={ownerId} hasKnownSession={hasKnownSession} query={query} />}
+        <Button asChild variant="outline" className="min-h-11"><JourneyLink href="/meal-prep">Browse meal plans and recipes</JourneyLink></Button>
+      </div>
+    </div>
+  );
+}
+
 export default function MealPrepPage() {
+  const params = new URLSearchParams(useSearch());
+  const selected = params.get("selected");
+  if (selected !== null) return <SavedMealView key={selected} selected={selected} />;
+  const requestedPlan = params.get("plan");
+  return requestedPlan !== null ? <SavedMealPlanView key={requestedPlan} requestedPlan={requestedPlan} /> : <MealLibraryPage />;
+}
+
+function MealLibraryPage() {
+  const { user } = useAuth();
+  const ownerId = user?.id;
+  const {
+    getMealPrepPreferences,
+    saveMealPrepPreferences,
+    getAllExcludedIngredients,
+    getSavedRecipes,
+    saveRecipe,
+    getActiveGroceryList,
+    createGroceryList,
+    addItemToGroceryList,
+    toggleGroceryItemChecked,
+    toggleGroceryItemPantry,
+    removeGroceryItem,
+    addRecipeIngredientsToGroceryList
+  } = mealStorage(ownerId);
+  const journey = useJourneyNavigation();
   usePageMeta("Nutrition", "Plan meals, track nutrition, and discover healthy recipes.");
   const [, setLocation] = useLocation();
   const searchParams = useSearch();
-  const urlCategory = new URLSearchParams(searchParams).get("category");
-  useTutorialStart("meal-prep", 1000);
+  const mealPageParams = new URLSearchParams(searchParams);
+  const urlCategory = mealPageParams.get("category");
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [prefs, setPrefs] = useState<MealPrepPreferences | null>(getMealPrepPreferences());
-  const [savedMeals, setSavedMeals] = useState<SavedRoutine[]>(getSavedRoutinesByType("meal_plan"));
+  const [savedMeals, setSavedMeals] = useState<SavedRoutine[]>(getSavedRoutinesByType("meal_plan", user?.id));
   const [ingredientSearch, setIngredientSearch] = useState("");
   const [selectedIngredient, setSelectedIngredient] = useState<IngredientAlternative | null>(null);
   const [filterType, setFilterType] = useState<"all" | "homemade" | "store">("all");
   const [expandedPlan, setExpandedPlan] = useState<number | null>(null);
   const [expandedDbPlan, setExpandedDbPlan] = useState<string | null>(null);
   const [expandedMeal, setExpandedMeal] = useState<string | null>(null);
-  const [cookingMeal, setCookingMeal] = useState<Meal | null>(null);
+  const [cookingMeal, setCookingMeal] = useState<CookingSelection | null>(null);
   const [videoCategory, setVideoCategory] = useState("All");
   const [expandedVideo, setExpandedVideo] = useState<string | null>(null);
   const [savedVideos, setSavedVideos] = useState<string[]>(() => {
-    const saved = localStorage.getItem("dw_saved_videos");
+    const saved = localStorage.getItem(ownerId?"dw_saved_videos:owner:"+encodeURIComponent(ownerId):"dw_saved_videos");
     return saved ? JSON.parse(saved) : [];
   });
   const [suggestMealsOpen, setSuggestMealsOpen] = useState(false);
@@ -1089,14 +1333,18 @@ export default function MealPrepPage() {
   const [dietFilter, setDietFilter] = useState<DietFilter>("any");
   const [prepTimeFilter, setPrepTimeFilter] = useState<PrepTimeFilter>("any");
   const [focusFilter, setFocusFilter] = useState<FocusFilter>("any");
-  const [selectedNutritionCategory, setSelectedNutritionCategory] = useState<string | null>(urlCategory);
+  const selectedNutritionCategory=urlCategory;
+  const setSelectedNutritionCategory=(category:string|null)=>{
+    if(category) mealPageParams.set("category",category);
+    else mealPageParams.delete("category");
+    journey.replace("/meal-prep"+(mealPageParams.size?"?"+mealPageParams:""));
+  };
 
   // DB meal plans from life system import
-  const { data: dbMealPlans = [] } = useQuery<MealPlan[]>({
-    queryKey: ["/api/meal-plans"],
-  });
+  const ownedPlans = useOwnedMealPlans(ownerId);
+  const dbMealPlans = ownedPlans.data?.filter(plan => plan.userId === ownerId) ?? [];
   
-  const energyContext = getCurrentEnergyContext();
+  const energyContext = getCurrentEnergyContext(ownerId);
   const currentEnergy = energyContext?.energy || "medium";
   const nutritionAIPicks = NUTRITION_AI_PICKS[currentEnergy];
   
@@ -1109,7 +1357,7 @@ export default function MealPrepPage() {
   const [rotationIndex, setRotationIndex] = useState(() => getRotationIndex("meals"));
 
   const rotateMeals = () => {
-    const mood = getSoftOnboardingMood();
+    const mood = ownerId ? null : getSoftOnboardingMood();
     const rotation = rotateContent("meals", "", mood || undefined);
     setRotationIndex(rotation.currentIndex);
     toast({
@@ -1121,6 +1369,7 @@ export default function MealPrepPage() {
   const [pendingMeal, setPendingMeal] = useState<{ name: string; mealType: string; prepTime: number } | null>(null);
   const [resourceDialogOpen, setResourceDialogOpen] = useState(false);
   const [documentImportOpen, setDocumentImportOpen] = useState(false);
+  const { getUserResourcesByType, deleteUserResource } = resourceStorage(ownerId);
   const [userResources, setUserResources] = useState<UserResource[]>(getUserResourcesByType("meal_plan"));
   const [aiIngredientSuggestion, setAiIngredientSuggestion] = useState<string | null>(null);
   const ingredientRequestId = useRef(0);
@@ -1168,8 +1417,8 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
       });
     },
   });
-  const bodyProfile = getBodyProfile();
-  const signals = getDimensionSignals();
+  const bodyProfile = getBodyProfile(ownerId);
+  const signals = getDimensionSignals(ownerId);
   const hasPreferences = prefs?.dietaryStyle != null;
   const isBudgetConscious = signals.costTier === "frugal" || signals.costTier === "moderate";
 
@@ -1300,7 +1549,7 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
       description: plan.description,
       data: { meals: plan.meals },
       tags: plan.tags,
-    });
+    }, user?.id);
     setSavedMeals([saved, ...savedMeals]);
     toast({
       title: "Saved.",
@@ -1397,7 +1646,7 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
       ? savedVideos.filter(id => id !== videoId)
       : [...savedVideos, videoId];
     setSavedVideos(newSaved);
-    localStorage.setItem("dw_saved_videos", JSON.stringify(newSaved));
+    localStorage.setItem(ownerId?"dw_saved_videos:owner:"+encodeURIComponent(ownerId):"dw_saved_videos", JSON.stringify(newSaved));
   };
 
   const handleQuickAddGroceryItem = () => {
@@ -1494,7 +1743,7 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
       title: "Ready to set body goals?",
       body: "You have a full life system — DW can help you build goals around your body, energy, and nutrition.",
       action: "Talk about it",
-      path: "/talk?topic=Help+me+plan+body+goals+based+on+my+life+system",
+      draft: "Help me plan body goals based on my life system.",
     }] : []),
     {
       icon: Wand2,
@@ -1503,7 +1752,7 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
       title: "Bored with your meals?",
       body: "Tell DW what you're feeling like and get fresh meal ideas that match your energy and macros.",
       action: "Get ideas",
-      path: "/talk?topic=Suggest+fresh+meal+ideas+based+on+my+life+system",
+      draft: "Suggest fresh meal ideas based on my life system.",
     },
     {
       icon: Zap,
@@ -1526,66 +1775,24 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
   return (
     <div className="flex flex-col h-full bg-background">
       <PageHeader title="Meal Plans" />
+      <nav className="dw-nearby" aria-label="Meal tools">
+        <JourneyLink href="/shopping-list?scope=device">Grocery builder list</JourneyLink>
+        {user && <JourneyLink href="/shopping-list">Account shopping lists</JourneyLink>}
+        <JourneyLink href="/wellness/kitchen">Check my kitchen</JourneyLink>
+      </nav>
+      <TogetherButton kind="cook"/>
 
       {/* DW opening line */}
-      <p className="text-sm text-muted-foreground italic px-5 pt-3 pb-1" data-testid="text-dw-line-meal-prep">
+      <p className="text-sm text-muted-foreground mx-auto px-5 pt-3 pb-1" data-testid="text-dw-line-meal-prep">
         {dbMealPlans.length > 0
           ? `${dbMealPlans.length} meal plan${dbMealPlans.length !== 1 ? "s" : ""} ready — good nourishment starts here.`
-          : "Good nourishment starts with a little intention."}
+          : "Choose a recipe or add ingredients in Grocery Builder."}
       </p>
 
-      {/* Cook Session Dialog */}
-      {cookingMeal && (
-        <Dialog open={!!cookingMeal} onOpenChange={(open) => { if (!open) setCookingMeal(null); }}>
-          <DialogContent className="max-w-sm mx-auto rounded-2xl">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <ChefHat className="w-5 h-5 text-primary" />
-                {cookingMeal.title}
-              </DialogTitle>
-              <DialogDescription>
-                {cookingMeal.mealType && <span className="capitalize">{cookingMeal.mealType}</span>}
-                {cookingMeal.weekLabel && ` · ${cookingMeal.weekLabel}`}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              {cookingMeal.notes && (
-                <div className="bg-muted/50 rounded-xl p-3">
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">What to eat</p>
-                  <p className="text-sm text-foreground leading-relaxed">
-                    {cookingMeal.notes.replace(/Est\. macros:.*/i, "").trim()}
-                  </p>
-                  {/Est\. macros:/i.test(cookingMeal.notes) && (
-                    <p className="text-xs text-muted-foreground mt-2">
-                      {cookingMeal.notes.match(/Est\. macros:.*/i)?.[0]}
-                    </p>
-                  )}
-                </div>
-              )}
-              <div className="flex flex-col gap-2">
-                <Button
-                  className="w-full"
-                  onClick={() => {
-                    setCookingMeal(null);
-                    setLocation(`/talk?topic=${encodeURIComponent(`Help me cook ${cookingMeal.title} — give me step-by-step cooking instructions for this meal from my life system`)}`);
-                  }}
-                  data-testid="button-get-cooking-help"
-                >
-                  <Sparkles className="w-4 h-4 mr-2" />
-                  Get step-by-step help from DW
-                </Button>
-                <Button variant="outline" className="w-full" onClick={() => setCookingMeal(null)}>
-                  Close
-                </Button>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
+      {cookingMeal && ownerId && <CookingDialog ownerId={ownerId} selection={cookingMeal} onClose={() => setCookingMeal(null)} />}
       
       <div className="flex-1 overflow-auto">
         <div className="p-4 max-w-2xl mx-auto space-y-6 pb-24">
-
           {/* ── MY PLANS — top of page, always visible if imported plans exist ── */}
           {dbMealPlans.length > 0 && (
             <section data-testid="section-my-plans-top">
@@ -1604,12 +1811,13 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
                   <button
                     key={plan.id}
                     onClick={() => setExpandedDbPlan(expandedDbPlan === plan.id ? null : plan.id)}
-                    className={`flex-shrink-0 flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-medium transition-all active:scale-95 ${
+                    className={`flex-shrink-0 flex min-h-11 items-center gap-2 px-3 py-2 rounded-xl border text-sm font-medium transition-all active:scale-95 ${
                       expandedDbPlan === plan.id
                         ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
                         : "bg-card border-border text-foreground"
                     }`}
                     data-testid={`chip-plan-${plan.id}`}
+                    aria-expanded={expandedDbPlan === plan.id}
                   >
                     <Utensils className="w-3.5 h-3.5 opacity-60" />
                     <span className="max-w-[120px] truncate">{plan.title}</span>
@@ -1641,15 +1849,18 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
           )}
 
           {/* ── PROACTIVE SUGGESTIONS — contextual, rotating ── */}
-          <section data-testid="section-proactive-suggestions">
+          <details data-testid="section-proactive-suggestions"><summary className="py-3 cursor-pointer">More ideas from DW</summary>
             <div className="flex gap-3 overflow-x-auto pb-1 -mx-1 px-1" style={{ scrollbarWidth: "none" }}>
               {visibleSuggestions.map((s, i) => {
                 const SIcon = s!.icon;
                 return (
                   <button
                     key={i}
-                    onClick={() => setLocation(s!.path)}
-                    className="flex-shrink-0 w-[240px] text-left bg-card border border-border rounded-2xl p-4 space-y-2 active:scale-[0.97] transition-transform"
+                    onClick={() => {
+                      if (s?.draft) journey.open(homeChatIntentHref(ownerId, s.draft));
+                      else if (s?.path) journey.open(s.path);
+                    }}
+                    className="flex-shrink-0 w-[min(240px,88%)] text-left bg-card border border-border rounded-2xl p-4 space-y-2 active:scale-[0.97] transition-transform"
                     data-testid={`proactive-suggestion-${i}`}
                   >
                     <div className={`w-8 h-8 rounded-xl ${s!.bg} flex items-center justify-center`}>
@@ -1664,7 +1875,7 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
                 );
               })}
             </div>
-          </section>
+          </details>
 
           {/* Planning Horizon & Energy Shift */}
           <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-primary/5 p-4 rounded-xl border border-primary/10">
@@ -1805,6 +2016,8 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
                           : "hover-elevate"
                       }`}
                       onClick={() => setSelectedNutritionCategory(isSelected ? null : cat.id)}
+                      tabIndex={0} role="button" aria-pressed={isSelected}
+                      onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();setSelectedNutritionCategory(isSelected?null:cat.id);}}}
                       data-testid={`card-nutrition-category-${cat.id}`}
                     >
                       <CardContent className="p-4 flex flex-col items-center text-center gap-2">
@@ -1909,9 +2122,9 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
                         onChange={(e) => setQuickAddItem(e.target.value)}
                         onKeyDown={(e) => e.key === "Enter" && handleQuickAddGroceryItem()}
                         className="flex-1"
-                        data-testid="input-quick-add-grocery"
+                        aria-label="Add a grocery" data-testid="input-quick-add-grocery"
                       />
-                      <Button onClick={handleQuickAddGroceryItem} size="icon" data-testid="button-add-grocery-item">
+                      <Button onClick={handleQuickAddGroceryItem} size="icon" aria-label="Add to grocery list" data-testid="button-add-grocery-item">
                         <Plus className="h-4 w-4" />
                       </Button>
                     </div>

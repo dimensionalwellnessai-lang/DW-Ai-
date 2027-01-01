@@ -73,17 +73,17 @@ export async function applyAuth(
   );
 }
 
-export async function setOnboardingCompleted(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+export async function setOnboardingCompleted(page: Page, userId: string): Promise<void> {
+  await page.addInitScript((owner) => {
     try {
-      window.localStorage.setItem("dw_onboarding_completed", "1");
+      window.localStorage.setItem(`dw_onboarding_completed:${owner}`, "1");
       window.localStorage.setItem("dw_voice_vibe", "direct");
       window.localStorage.setItem("dw_terms_accepted", "true");
       window.localStorage.setItem("dw_splash_shown", "true");
     } catch {
       /* ignore */
     }
-  });
+  }, userId);
 }
 
 export interface SeededWearableUser extends RegisteredUser {

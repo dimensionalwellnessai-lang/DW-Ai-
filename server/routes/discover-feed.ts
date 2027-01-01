@@ -1,3 +1,4 @@
+import { getSavedInterests } from "../lib/saved-interests";
 import type { Express } from "express";
 
 import { storage } from "../storage";
@@ -21,12 +22,12 @@ export function registerDiscoverFeedRoutes(app: Express): void {
       if (userId) {
         try {
           const profile = await storage.getUserProfile(userId);
-          const goals = (await storage.getGoals(userId)).filter((g: any) => g.status === "active");
+          const goals = (await storage.getGoals(userId)).filter(g => g.isActive !== false && (g.progress ?? 0) < (g.targetValue ?? 100));
           firstGoalTitle = goals[0]?.title || "";
+          const interests = await getSavedInterests(userId);
           const lp = (profile as any)?.lifestylePreferences;
           const parts = [
-            profile?.occupation && `Occupation: ${profile.occupation}`,
-            profile?.interests?.length && `Interests: ${(profile.interests as string[]).join(", ")}`,
+                        interests.length && `Interests: ${interests.join(", ")}`,
             lp?.identityVision && `Identity vision: ${lp.identityVision}`,
             lp?.styleLikes && `Style: ${lp.styleLikes}`,
             lp?.watchLikes && `Watches: ${lp.watchLikes}`,

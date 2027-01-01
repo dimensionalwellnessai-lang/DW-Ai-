@@ -1,3 +1,5 @@
+import { scheduleDeviceActivity } from "@/lib/calendar-records";
+import { useAuth } from "@/hooks/use-auth";
 import { useState } from "react";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { Link, useLocation } from "wouter";
@@ -22,7 +24,7 @@ import {
   Check,
   Clock,
 } from "lucide-react";
-import { getGettingToKnowYou, getBodyProfile, getFinanceProfile, saveCalendarEvent, getSoftOnboardingMood } from "@/lib/guest-storage";
+import { getGettingToKnowYou, getBodyProfile, getFinanceProfile, getSoftOnboardingMood } from "@/lib/guest-storage";
 import { getCurrentEnergyContext, type EnergyLevel } from "@/lib/energy-context";
 
 function getChallengeCategories(userNeeds: string[], bodyGoal: string | null, financialStress: boolean) {
@@ -80,7 +82,7 @@ function getPersonalizedWorkoutChallenges(bodyGoal: string | null): string[] {
   if (bodyGoal === "build_muscle") return [...base, "Progressive pushup challenge"];
   if (bodyGoal === "slim_fit") return [...base, "30-min cardio 5x/week"];
   if (bodyGoal === "endurance") return [...base, "Couch to 5K program"];
-  return [...base, "30-day movement streak"];
+  return [...base, "30-day movement practice"];
 }
 
 function getPersonalizedMentalChallenges(needs: string[]): string[] {
@@ -220,6 +222,7 @@ function getAIPicks(userNeeds: string[], bodyGoal: string | null, financialStres
 }
 
 export function ChallengesPage() {
+  const ownerId = useAuth().user?.id;
   usePageMeta("Challenges", "Push your limits with growth challenges and track your progress.");
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -243,15 +246,15 @@ export function ChallengesPage() {
     },
   });
   const gtky = getGettingToKnowYou();
-  const bodyProfile = getBodyProfile();
-  const financeProfile = getFinanceProfile();
+  const bodyProfile = getBodyProfile(ownerId);
+  const financeProfile = getFinanceProfile(ownerId);
   const userMood = getSoftOnboardingMood();
   
   const userNeeds = gtky?.currentNeeds || [];
   const bodyGoal = bodyProfile?.bodyGoal || null;
   const financialStress = financeProfile?.moneyEmotion === "anxious";
   
-  const energyContext = getCurrentEnergyContext();
+  const energyContext = getCurrentEnergyContext(ownerId);
   const currentEnergy = energyContext?.energy || "medium";
   
   const categories = getChallengeCategories(userNeeds, bodyGoal, financialStress);
@@ -272,7 +275,7 @@ export function ChallengesPage() {
     },
   });
 
-  const handleAddToCalendar = () => {
+  const handleAddToCalendar = async () => {
     if (!selectedChallenge) return;
     
     const tomorrow = new Date();
@@ -282,7 +285,8 @@ export function ChallengesPage() {
     const endTime = new Date(tomorrow);
     endTime.setHours(10, 0, 0, 0);
     
-    saveCalendarEvent({
+    try {
+      await scheduleDeviceActivity({
       title: selectedChallenge.title,
       description: `Challenge: ${selectedChallenge.title}`,
       dimension: null,
@@ -297,14 +301,23 @@ export function ChallengesPage() {
       recurrenceEndDate: null,
       relatedFoundationIds: [],
       tags: ["challenge", selectedChallenge.category],
-    });
+    }, "challenge", "/challenges");
+    } catch {
+      toast({ title: "Calendar couldn’t confirm the save", variant: "destructive" });
+      return;
+    }
 
     if (selectedLinkGoalId) {
-      createChallengeMutation.mutate({
-        title: selectedChallenge.title,
-        category: selectedChallenge.category,
-        linkedGoalId: selectedLinkGoalId,
-      });
+      try {
+        await createChallengeMutation.mutateAsync({
+          title: selectedChallenge.title,
+          category: selectedChallenge.category,
+          linkedGoalId: selectedLinkGoalId,
+        });
+      } catch {
+        toast({ title: "Calendar event saved", description: "The challenge goal link could not be confirmed.", variant: "destructive" });
+        return;
+      }
     }
 
     const linkedGoalTitle = selectedLinkGoalId
@@ -543,7 +556,7 @@ export function ChallengesPage() {
               Cancel
             </Button>
             <Button
-              onClick={() => {
+              onClick={async () => {
                 if (selectedAIPick) {
                   const tomorrow = new Date();
                   tomorrow.setDate(tomorrow.getDate() + 1);
@@ -551,7 +564,8 @@ export function ChallengesPage() {
                   const endTime = new Date(tomorrow);
                   endTime.setHours(10, 0, 0, 0);
                   
-                  saveCalendarEvent({
+                  try {
+                    await scheduleDeviceActivity({
                     title: selectedAIPick.title,
                     description: `Challenge: ${selectedAIPick.title}`,
                     dimension: null,
@@ -566,7 +580,11 @@ export function ChallengesPage() {
                     recurrenceEndDate: null,
                     relatedFoundationIds: [],
                     tags: ["challenge", selectedAIPick.category],
-                  });
+                  }, "challenge", "/challenges");
+                  } catch {
+                    toast({ title: "Calendar couldn’t confirm the save", variant: "destructive" });
+                    return;
+                  }
                   
                   toast({
                     title: "Added to calendar.",

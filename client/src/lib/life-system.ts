@@ -40,9 +40,16 @@ export function useLifeSystem() {
   });
 }
 
-export function useLifeSystemDocument() {
+export const lifeSystemDocumentKey = (ownerId: string) => ["/api/life-system/document", ownerId] as const;
+
+export function useLifeSystemDocument(ownerId: string) {
   return useQuery<{ document: LifeSystemDocument | null }>({
-    queryKey: ["/api/life-system/document"],
+    queryKey: lifeSystemDocumentKey(ownerId),
+    queryFn: async () => {
+      const response = await apiRequest("GET", "/api/life-system/document");
+      return response.json();
+    },
+    networkMode: "always",
   });
 }
 

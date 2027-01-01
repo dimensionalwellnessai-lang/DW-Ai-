@@ -115,7 +115,7 @@ export function useWeeklyReview(planId: string | null) {
   const enabled = isFeatureEnabled("WEEKLY_REVIEW");
   const { sendLearningEvent } = useLearningProfile();
 
-  const queryKey = ["/api/weekly-review", planId];
+  const queryKey = ["/api/weekly-review", planId, user?.id ?? "guest"];
 
   // ─── Fetch review + plan data ──────────────────────────────────────────────
 

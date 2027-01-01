@@ -7,19 +7,33 @@
  * directly instead of `apiRequest`, so instead of patching each one we
  * install this wrapper once at boot (imported from main.tsx).
  *
- * On a 403 the cached token is dropped and the request is retried once with
- * a freshly minted token, so token expiry/rotation never surfaces to users.
+ * A confirmed CSRF rejection refreshes the token once before trying again.
+ * A network failure can occur after processing, so it never replays a mutation.
  */
+
+import { bundledAPI } from "./bundled-ios";
 
 let csrfToken: string | null = null;
 let tokenPromise: Promise<string> | null = null;
 
-const nativeFetch = window.fetch.bind(window);
+const transport = window.fetch.bind(window);
+
+// Session requests, including token minting, must never follow a redirect
+// with private payloads or treat a redirected HTML page as an API response.
+function nativeFetch(input: RequestInfo | URL, init?: RequestInit) {
+  const value = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const url = new URL(value, window.location.href);
+  if (url.origin === window.location.origin && (url.pathname === "/api" || url.pathname.startsWith("/api/"))) {
+    return transport(input, { ...init, mode: "same-origin", redirect: "error" });
+  }
+  return transport(input, init);
+}
 
 async function fetchToken(): Promise<string> {
   const res = await nativeFetch("/api/csrf-token", { credentials: "include" });
   if (!res.ok) throw new Error("Failed to fetch CSRF token");
-  const data = (await res.json()) as { token: string };
+  const data = (await res.json()) as { token?: unknown } | null;
+  if (typeof data?.token !== "string" || !data.token) throw new Error("Failed to fetch CSRF token");
   csrfToken = data.token;
   return data.token;
 }
@@ -70,6 +84,14 @@ function isTokenEndpoint(input: RequestInfo | URL): boolean {
 
 export function installCsrfFetch(): void {
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    // WKWebView can otherwise return index.html with HTTP 200 for a missing
+    // API, including writes that never leave this device.
+    if (bundledAPI(input)) {
+      const message = "This build has no account service. Only device tools are available.";
+      return new Response(JSON.stringify({ message }), {
+        status: 503, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+      });
+    }
     if (!isMutatingApiRequest(input, init) || isTokenEndpoint(input)) {
       return nativeFetch(input, init);
     }
@@ -88,14 +110,7 @@ export function installCsrfFetch(): void {
       return nativeFetch(input, { credentials: "include", ...init, headers });
     };
 
-    let res: Response;
-    try {
-      res = await doFetch(await getToken());
-    } catch (err) {
-      // Token fetch failed (offline, server down) — let the original request
-      // proceed without a token so the caller sees the real error.
-      return nativeFetch(input, init);
-    }
+    const res = await doFetch(await getToken());
 
     // Stale/rotated token: re-mint once and retry — but only for actual CSRF
     // rejections, not other authorization 403s.
@@ -103,18 +118,13 @@ export function installCsrfFetch(): void {
       let isCsrfFailure = false;
       try {
         const body = (await res.clone().json()) as { message?: string; error?: string };
-        const msg = `${body?.message ?? ""} ${body?.error ?? ""}`.toLowerCase();
-        isCsrfFailure = msg.includes("csrf");
+        isCsrfFailure = body?.message === "invalid csrf token" || body?.error === "invalid csrf token";
       } catch {
         // non-JSON body — assume not a CSRF failure
       }
       if (isCsrfFailure) {
         invalidateCsrfToken();
-        try {
-          res = await doFetch(await getToken());
-        } catch {
-          // fall through with the original 403 response
-        }
+        return doFetch(await getToken());
       }
     }
     return res;

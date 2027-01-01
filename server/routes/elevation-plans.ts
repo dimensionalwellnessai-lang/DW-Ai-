@@ -9,9 +9,9 @@ import { elevationPlanLimiter } from "./_limiters";
 
 import { generateElevationPlanStructure } from "../openai";
 
-import { elevationPlans, elevationPlanDays, elevationPlanActions } from "@shared/schema";
+import { elevationPlans, elevationPlanDays, elevationPlanActions, elevationPlanUpdateSchema, elevationPlanActionUpdateSchema } from "@shared/schema";
 
-import { buildActionEventTimes, actionTypeToEventType } from "./_shared";
+import { buildActionEventTimes, actionTypeToEventType, elevationPlanDraftSchema } from "./_shared";
 
 export function registerElevationPlansRoutes(app: Express): void {
   app.post("/api/elevation-plans/preview", elevationPlanLimiter, async (req, res) => {

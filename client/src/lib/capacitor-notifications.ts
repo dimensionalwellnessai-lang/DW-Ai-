@@ -15,6 +15,7 @@ import type {
 } from "@capacitor/local-notifications";
 
 interface ScheduleableItem {
+  privateTransition?: boolean;
   id: string;
   name: string;
   start: Date;
@@ -123,12 +124,11 @@ export async function rescheduleNativeReminders(
   prefs: SchedulePrefs,
 ): Promise<{ scheduled: number; skipped: number }> {
   if (!isCapacitor()) return { scheduled: 0, skipped: 0 };
-  const granted = await ensureNativePermission();
-  if (!granted) return { scheduled: 0, skipped: 0 };
+  const module = await loadModule().catch(() => null);
+  if (!module) return { scheduled: 0, skipped: 0 };
+  const { LocalNotifications } = module;
 
-  const { LocalNotifications } = await loadModule();
-
-  // Cancel previous batch
+  // Clearing a schedule must work even when notification permission changed.
   const previous = readScheduledIds();
   if (previous.length > 0) {
     try {
@@ -137,8 +137,18 @@ export async function rescheduleNativeReminders(
       });
     } catch (err) {
       console.error("[capacitor-notifications] cancel failed:", err);
+      return { scheduled: 0, skipped: 0 };
     }
+    writeScheduledIds([]);
   }
+
+  if (!items.length || (!prefs.preTaskEnabled && !prefs.postTaskEnabled)) {
+    return { scheduled: 0, skipped: 0 };
+  }
+  // Scheduler refresh is passive. Only explicit permission and test actions
+  // can request a device grant, including after syncing prefs from elsewhere.
+  const permission = await LocalNotifications.checkPermissions().catch(() => null);
+  if (permission?.display !== "granted") return { scheduled: 0, skipped: 0 };
 
   const now = Date.now();
   const toSchedule: LocalNotificationSchema[] = [];
@@ -158,10 +168,10 @@ export async function rescheduleNativeReminders(
           newIds.push(id);
           toSchedule.push({
             id,
-            title: `⏰ Coming Up: ${item.name}`,
-            body: `Scheduled for ${formatTime(item.start)}. Will you be doing this?`,
+            title: item.privateTransition ? "DW — Time to prepare" : `⏰ Coming Up: ${item.name}`,
+            body: item.privateTransition ? "Save your next thought, prepare, and choose your next action in DW." : `Scheduled for ${formatTime(item.start)}. Will you be doing this?`,
             schedule: { at: fireAt, allowWhileIdle: true },
-            extra: {
+            extra: item.privateTransition ? {notificationType:"transition",url:"/"} : {
               notificationType: "pre_task",
               taskId: item.id.startsWith("task:") ? item.id.slice(5) : null,
               calendarEventId: item.id.startsWith("event:") ? item.id.slice(6) : null,
@@ -183,10 +193,10 @@ export async function rescheduleNativeReminders(
           newIds.push(id);
           toSchedule.push({
             id,
-            title: `${item.name} - Time's Up!`,
-            body: "Did you complete this task?",
+            title: item.privateTransition ? "DW — Check in" : `${item.name} - Time's Up!`,
+            body: item.privateTransition ? "Record what actually happened, adjust, or choose rest." : "Did you complete this task?",
             schedule: { at: endRef, allowWhileIdle: true },
-            extra: {
+            extra: item.privateTransition ? {notificationType:"transition",url:"/"} : {
               notificationType: "post_task",
               taskId: item.id.startsWith("task:") ? item.id.slice(5) : null,
               calendarEventId: item.id.startsWith("event:") ? item.id.slice(6) : null,

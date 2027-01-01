@@ -945,16 +945,12 @@ function ProgressSection({
           </div>
         </div>
 
-        <Link href={`/switch/${switchId}`}>
-          <Button
-            variant="outline"
-            className="w-full"
-            data-testid="button-train-switch"
-          >
+        <Button asChild variant="outline" className="w-full" data-testid="button-train-switch">
+          <Link href={`/switch/${switchId}?from=dimension`}>
             Train This Switch
             <ChevronRight className="h-4 w-4 ml-1" />
-          </Button>
-        </Link>
+          </Link>
+        </Button>
       </CardContent>
     </Card>
   );

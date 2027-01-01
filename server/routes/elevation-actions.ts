@@ -6,7 +6,7 @@ import { requireAuth } from "./_shared";
 
 
 
-import { elevationPlanAddToCalendarSchema, buildActionEventTimes, actionTypeToEventType } from "./_shared";
+import { elevationPlanAddToCalendarSchema, elevationPlanAddToTasksSchema, addCalendarDays, buildActionEventTimes, actionTypeToEventType } from "./_shared";
 
 export function registerElevationActionsRoutes(app: Express): void {
   app.post("/api/elevation-plan-actions/:id/add-to-calendar", requireAuth, async (req, res) => {

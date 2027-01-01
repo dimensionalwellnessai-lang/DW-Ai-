@@ -3,6 +3,7 @@
  * Shows analytics across all 8 life dimensions with goals, streaks, and weekly summaries.
  * Also shows AI-generated DW Insights (gated on JOURNAL_AUTOGEN flag).
  */
+import { getDimensionById } from "@/lib/life-dimensions";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";

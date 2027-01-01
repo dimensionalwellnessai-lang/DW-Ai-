@@ -1,5 +1,10 @@
+import { useAuth } from "@/hooks/use-auth";
+import { CalendarEventComposer } from "@/components/calendar-event-composer";
+import { createCalendarEvent, calendarDetails, calendarImportKey, localCalendarDraft } from "@/lib/calendar-records";
+import { calendarActivityHref } from "@/lib/calendar-activity";
 import { useState } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
+import { getAuthReturnPath, isCalendarEntryPath } from "@/lib/onboarding";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +20,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { CalendarCSVImportDialog } from "@/components/calendar-csv-import-dialog";
 import { EventDetailSheet } from "@/components/event-detail-sheet";
-import type { CSVCalendarEvent } from "@/lib/csv-calendar-import";
+import { parseCalendarCSV, type CSVCalendarEvent } from "@/lib/csv-calendar-import";
 import {
   ChevronLeft,
   ChevronRight,
@@ -53,6 +58,7 @@ import {
   getCalendarEvents,
   saveCalendarEvent,
   deleteCalendarEvent,
+  updateCalendarEvent,
   type CalendarEvent as LocalCalendarEvent,
   type WellnessDimension,
 } from "@/lib/guest-storage";
@@ -72,6 +78,7 @@ interface DisplayEvent {
   linkedType?: string | null;
   linkedId?: string | null;
   linkedRoute?: string | null;
+  linkedMeta?: unknown;
   recurring?: boolean;
   recurrencePattern?: string | null;
   source: "db" | "local";
@@ -102,10 +109,24 @@ export function CalendarPlansPage() {
   const [detailSheetOpen, setDetailSheetOpen] = useState(false);
   const [localEvents, setLocalEvents] = useState<LocalCalendarEvent[]>(getCalendarEvents());
   const [, setLocation] = useLocation();
+  const search = useSearch();
+  const returnTo = getAuthReturnPath(search);
+  const calendarReturn = returnTo && isCalendarEntryPath(returnTo.split(/[?#]/, 1)[0]) ? returnTo : null;
+  const backPath = calendarReturn?.split(/[?#]/, 1)[0] === "/calendar" ? calendarReturn : "/calendar";
   const { toast } = useToast();
+  const { user, hasKnownSession } = useAuth();
+  const [importingGuest, setImportingGuest] = useState(false);
+  const [guestReceipt, setGuestReceipt] = useState<string>();
+  const [chosenEvents,setChosenEvents]=useState<string[]>([]);
+  const [guestImportOpen, setGuestImportOpen] = useState(false);
+  const guestCandidates = localEvents.filter(event => {
+    const claim = localStorage.getItem("dw:calendar-claim:" + event.id);
+    return (!claim || claim === user?.id) && !localStorage.getItem("dw:calendar-copied:" + event.id);
+  });
 
   const { data: dbEvents = [], isLoading, isError } = useQuery<DbCalendarEvent[]>({
     queryKey: ["/api/calendar"],
+    enabled: Boolean(user),
     retry: false,
   });
 
@@ -130,16 +151,17 @@ export function CalendarPlansPage() {
       description: e.description,
       startTime: new Date(e.startTime),
       endTime: e.endTime ? new Date(e.endTime) : null,
-      isAllDay: false,
+      ...calendarDetails(e.linkedMeta),
       dimensionTags: e.dimensionTags || [],
-      linkedType: e.linkedType || e.eventType,
+      linkedType: e.linkedType && e.linkedType !== "none" ? e.linkedType : e.eventType,
       linkedId: e.linkedId || e.routineId || e.projectId,
       linkedRoute: e.linkedRoute,
+      linkedMeta: e.linkedMeta,
       recurring: e.isRecurring || false,
       recurrencePattern: e.recurrenceRule || null,
       source: "db" as const,
     })),
-    ...localEvents.map(e => ({
+    ...(hasKnownSession && !user ? localEvents : []).map(e => ({
       id: e.id,
       title: e.title,
       description: e.description,
@@ -173,106 +195,89 @@ export function CalendarPlansPage() {
     });
   };
 
-  const handleAddEvent = (event: Omit<LocalCalendarEvent, "id" | "createdAt" | "updatedAt">) => {
-    saveCalendarEvent(event);
-    setLocalEvents(getCalendarEvents());
+  const handleAddEvent = async (event: Omit<LocalCalendarEvent, "id" | "createdAt" | "updatedAt">) => {
+    if (user) {
+      const draft = localCalendarDraft(event);
+      await createCalendarEvent(draft, await calendarImportKey(draft), user.id);
+    } else if (hasKnownSession) {
+      saveCalendarEvent(event);
+      setLocalEvents(getCalendarEvents());
+    } else {
+      throw new Error("Calendar session unavailable");
+    }
     setAddEventOpen(false);
   };
 
-  const getEventDeepLink = (event: DisplayEvent): string | null => {
-    if (event.linkedRoute) {
-      return event.linkedRoute;
-    }
-    
-    if (event.linkedType && event.linkedType !== "none") {
-      const id = event.linkedId;
-      if (event.linkedType === "plan" && id) {
-        return `/plans/${id}`;
+  const importGuestEvents = async () => {
+    if (!user || importingGuest) return;
+    setImportingGuest(true);
+    let confirmed = 0;
+    try {
+      for (const event of guestCandidates.filter(item=>chosenEvents.includes(item.id))) {
+        const claimKey = "dw:calendar-claim:" + event.id;
+        const claim = localStorage.getItem(claimKey);
+        if (claim && claim !== user.id) continue;
+        localStorage.setItem(claimKey, user.id);
+        const saved = await createCalendarEvent(localCalendarDraft(event), "guest-calendar:" + event.id, user.id);
+        if (saved.userId !== user.id || !saved.id) throw new Error("Calendar receipt unavailable");
+        // A receipt never erases the guest original or reoffers it to another account.
+        localStorage.setItem("dw:calendar-copied:" + event.id, "1");
+        localStorage.removeItem(claimKey);
+        confirmed++;
       }
-      const typeRoutes: Record<string, string> = {
-        workout: "/workout",
-        meal: "/meal-prep",
-        recovery: "/recovery",
-        routine: "/routines",
-        meditation: "/spiritual",
-        chat: "/",
-      };
-      const baseRoute = typeRoutes[event.linkedType];
-      if (baseRoute) {
-        return id ? `${baseRoute}?selected=${id}` : baseRoute;
-      }
+      setGuestReceipt(`${confirmed} device event${confirmed === 1 ? '' : 's'} saved to this account.`);
+    } catch {
+      setGuestReceipt(`${confirmed} events confirmed. Unconfirmed events are still on this device. Retry from this account.`);
+    } finally {
+      setLocalEvents(getCalendarEvents());
+      setImportingGuest(false);
+      setGuestImportOpen(false);
     }
-    
-    // Check tags for recovery items
-    const tags = event.dimensionTags || [];
-    if (tags.includes("recovery")) return "/recovery";
-    
-    const dimension = tags[0];
-    if (dimension === "physical") return "/workout";
-    if (dimension === "spiritual") return "/spiritual";
-    if (dimension === "financial") return "/finances";
-    return null;
   };
+
+  const getEventDeepLink = (event: DisplayEvent): string | null => calendarActivityHref(event) ?? null;
 
   const handleEventClick = (event: DisplayEvent) => {
     setSelectedEvent(event);
     setDetailSheetOpen(true);
   };
 
-  const handleUpdateEvent = (eventId: string, updates: { title: string; description: string; startTime: Date; endTime: Date }, source: "db" | "local") => {
+  const handleUpdateEvent = async (eventId: string, updates: { title: string; description: string; startTime: Date; endTime: Date }, source: "db" | "local") => {
     if (source === "local") {
-      const updatedEvents = localEvents.map(e => {
-        if (e.id === eventId) {
-          return {
-            ...e,
-            title: updates.title,
-            description: updates.description,
-            startTime: updates.startTime.getTime(),
-            endTime: updates.endTime.getTime(),
-            updatedAt: Date.now(),
-          };
-        }
-        return e;
-      });
-      
-      localStorage.setItem("dw_calendar_events", JSON.stringify(updatedEvents));
-      setLocalEvents(updatedEvents);
-    } else {
-      updateEventMutation.mutate({ id: eventId, updates });
-    }
-  };
-
-  const handleDeleteEvent = (eventId: string, source: "db" | "local") => {
-    if (source === "local") {
-      deleteCalendarEvent(eventId);
+      const updated = updateCalendarEvent(eventId, { ...updates, startTime: updates.startTime.getTime(), endTime: updates.endTime.getTime() });
+      if (!updated) throw new Error("This event is no longer on the device.");
       setLocalEvents(getCalendarEvents());
     } else {
-      // For DB events, we'd need a delete mutation - for now show message
-      toast({
-        title: "Cannot delete synced events",
-        description: "This event is synced with your account. Please delete from your calendar app.",
-        variant: "destructive",
-      });
-      return;
+      await updateEventMutation.mutateAsync({ id: eventId, updates });
     }
-    setEditEventOpen(false);
-    setSelectedEvent(null);
-    toast({
-      title: "Event deleted",
-      description: "The event has been removed from your calendar.",
-    });
   };
 
-  const handleCSVImport = (events: CSVCalendarEvent[]) => {
-    // Save imported events as local events
-    events.forEach((event) => {
-      saveCalendarEvent({
+  const handleDeleteEvent = async (eventId: string, source: "db" | "local") => {
+    try {
+      if (source === "local") {
+        deleteCalendarEvent(eventId);
+        setLocalEvents(getCalendarEvents());
+      } else {
+        await apiRequest("DELETE", "/api/calendar/" + eventId);
+        await queryClient.invalidateQueries({ queryKey: ["/api/calendar"] });
+      }
+      setEditEventOpen(false);
+      setSelectedEvent(null);
+      toast({ title: "Event deleted" });
+    } catch {
+      toast({ title: "Calendar couldn’t confirm the deletion", description: "The event stays visible until Calendar confirms the change.", variant: "destructive" });
+    }
+  };
+
+  const handleCSVImport = async (events: CSVCalendarEvent[]) => {
+    for (const event of events) {
+      const deviceEvent = {
         title: event.title,
         description: event.description || "",
         dimension: null,
         startTime: event.startTime.getTime(),
-        endTime: event.endTime?.getTime() || event.startTime.getTime() + (60 * 60 * 1000), // Default 1 hour
-        isAllDay: event.isAllDay || false,
+        endTime: event.endTime?.getTime() || event.startTime.getTime() + 60 * 60 * 1000,
+        isAllDay: Boolean(event.isAllDay),
         location: event.location || null,
         virtualLink: null,
         reminders: [],
@@ -281,22 +286,26 @@ export function CalendarPlansPage() {
         recurrenceEndDate: null,
         relatedFoundationIds: [],
         tags: event.dimensionTags || [],
-      });
-    });
-    
-    // Refresh local events
-    setLocalEvents(getCalendarEvents());
-    
-    toast({
-      title: "Import successful",
-      description: `Imported ${events.length} event${events.length !== 1 ? 's' : ''} to your calendar.`,
-    });
+      };
+      if (user) {
+        const draft = { ...localCalendarDraft(deviceEvent), eventType: event.eventType, linkedId: event.linkedId,
+          linkedRoute: event.linkedRoute, linkedType: event.linkedType };
+        await createCalendarEvent(draft, await calendarImportKey(draft), user.id);
+      } else {
+        await handleAddEvent(deviceEvent);
+      }
+    }
+    toast({ title: "Calendar import confirmed", description: `${events.length} entries processed.` });
   };
 
   return (
     <div className="flex flex-col h-full bg-background overflow-hidden">
-      <PageHeader 
-        title="Calendar" 
+      <PageHeader
+        placement="flow"
+        title="Calendar tools"
+        backPath={backPath}
+        backLabel="Back to calendar"
+        replaceBack
         rightContent={
           <div className="flex items-center gap-1.5">
             <Button 
@@ -324,7 +333,11 @@ export function CalendarPlansPage() {
         }
       />
 
-      <main className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0 w-full">
+      {!user && <p className="px-4 py-2 text-sm text-muted-foreground">These are events stored on this device. Sign in to move them to your account.</p>}
+      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0 w-full">
+        {user && guestCandidates.length > 0 && <Button variant="outline" onClick={() => {setChosenEvents([]);setGuestImportOpen(true);}}>Review device event import</Button>}
+        {guestReceipt && <p role="status" className="text-sm text-muted-foreground">{guestReceipt}</p>}
+
         <div className="flex-1 flex flex-col border-b lg:border-b-0 lg:border-r min-w-0">
           <div className="px-4 pt-4 pb-2">
             <div className="flex items-center justify-between mb-4">
@@ -475,13 +488,41 @@ export function CalendarPlansPage() {
             </CardContent>
           </Card>
         </div>
-      </main>
-      <AddEventDialog
+      </div>
+      {user && addEventOpen ? <CalendarEventComposer
+        date={selectedDate}
+        onClose={() => setAddEventOpen(false)}
+        onSave={async (draft, requestId) => {
+          const saved = await createCalendarEvent(draft, requestId, user.id);
+          setAddEventOpen(false);
+          setSelectedDate(new Date(saved.startTime));
+          setCurrentMonth(new Date(saved.startTime));
+          setSelectedEvent({
+            ...saved, ...calendarDetails(saved.linkedMeta),
+            startTime: new Date(saved.startTime), endTime: new Date(saved.endTime),
+            dimensionTags: saved.dimensionTags ?? [],
+            source: "db",
+          });
+          setDetailSheetOpen(true);
+        }}
+      /> : <AddEventDialog
         open={addEventOpen}
         onOpenChange={setAddEventOpen}
         selectedDate={selectedDate}
         onSave={handleAddEvent}
-      />
+      />}
+      <Dialog open={guestImportOpen} onOpenChange={open => { if (!importingGuest) setGuestImportOpen(open); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Import events from this device?</DialogTitle>
+            <DialogDescription>Only select events that belong to you. Copy {chosenEvents.length} to {user?.email ?? "this account"}. Originals stay on this device in guest mode.</DialogDescription>
+          </DialogHeader>
+          <ul aria-label="Device events to import" className="max-h-[35dvh] list-disc space-y-1 overflow-auto pl-5 text-sm">
+            {guestCandidates.map(event => <li key={event.id}><label className="flex items-center gap-3 min-h-11"><input type="checkbox" disabled={importingGuest} checked={chosenEvents.includes(event.id)} onChange={e=>setChosenEvents(e.target.checked?[...chosenEvents,event.id]:chosenEvents.filter(id=>id!==event.id))}/>{event.title} · {new Date(event.startTime).toLocaleDateString()}</label></li>)}
+          </ul>
+          <Button disabled={importingGuest || !chosenEvents.length} onClick={() => void importGuestEvents()}>{importingGuest ? "Confirming events…" : "Import my device events"}</Button>
+        </DialogContent>
+      </Dialog>
       <UploadDocDialog
         open={uploadOpen}
         onOpenChange={setUploadOpen}
@@ -518,7 +559,7 @@ interface AddEventDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   selectedDate: Date;
-  onSave: (event: Omit<LocalCalendarEvent, "id" | "createdAt" | "updatedAt">) => void;
+  onSave: (event: Omit<LocalCalendarEvent, "id" | "createdAt" | "updatedAt">) => Promise<void>;
 }
 
 function AddEventDialog({ open, onOpenChange, selectedDate, onSave }: AddEventDialogProps) {
@@ -536,7 +577,7 @@ function AddEventDialog({ open, onOpenChange, selectedDate, onSave }: AddEventDi
   const [recurrenceEndDate, setRecurrenceEndDate] = useState<string>("");
   const { toast } = useToast();
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!title.trim()) {
       toast({
         title: "Please add a title",
@@ -546,14 +587,14 @@ function AddEventDialog({ open, onOpenChange, selectedDate, onSave }: AddEventDi
     }
 
     const startTime = isAllDay
-      ? new Date(selectedDate.setHours(0, 0, 0, 0)).getTime()
+      ? new Date(new Date(selectedDate).setHours(0, 0, 0, 0)).getTime()
       : setMinutes(setHours(selectedDate, parseInt(startHour)), parseInt(startMinute)).getTime();
 
     const endTime = isAllDay
-      ? new Date(selectedDate.setHours(23, 59, 59, 999)).getTime()
+      ? new Date(new Date(selectedDate).setHours(23, 59, 59, 999)).getTime()
       : setMinutes(setHours(selectedDate, parseInt(endHour)), parseInt(endMinute)).getTime();
 
-    onSave({
+    await onSave({
       title: title.trim(),
       description: description.trim(),
       dimension: dimension || null,
@@ -786,15 +827,17 @@ interface UploadDocDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   selectedDate: Date;
-  onSave: (event: Omit<LocalCalendarEvent, "id" | "createdAt" | "updatedAt">) => void;
+  onSave: (event: Omit<LocalCalendarEvent, "id" | "createdAt" | "updatedAt">) => Promise<void>;
 }
 
-function UploadDocDialog({ open, onOpenChange, selectedDate, onSave }: UploadDocDialogProps) {
+function UploadDocDialog({ open, onOpenChange, onSave }: UploadDocDialogProps) {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [extractedEvents, setExtractedEvents] = useState<Array<{
     title: string;
     date: string;
     time?: string;
+    end?: number;
+    isAllDay?: boolean;
     description?: string;
   }>>([]);
   const [selectedEvents, setSelectedEvents] = useState<Set<number>>(new Set());
@@ -810,18 +853,25 @@ function UploadDocDialog({ open, onOpenChange, selectedDate, onSave }: UploadDoc
     setExtractedEvents([]);
 
     try {
-      const text = await file.text();
-      
-      const sampleEvents = [
-        { title: "Morning Workout", date: format(selectedDate, "yyyy-MM-dd"), time: "07:00", description: "30 min exercise routine" },
-        { title: "Meal Prep Session", date: format(selectedDate, "yyyy-MM-dd"), time: "12:00", description: "Prepare lunches for the week" },
-        { title: "Evening Meditation", date: format(selectedDate, "yyyy-MM-dd"), time: "20:00", description: "15 min guided meditation" },
-      ];
-      
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      
-      setExtractedEvents(sampleEvents);
-      setSelectedEvents(new Set(sampleEvents.map((_, i) => i)));
+      if (!/\.(txt|csv)$/i.test(file.name)) {
+        setUploadError("This build can’t extract events from PDFs or images. Export a text or CSV calendar instead.");
+        return;
+      }
+      const parsed = parseCalendarCSV(await file.text());
+      if (parsed.errors.length || !parsed.events.length) {
+        setUploadError(parsed.errors[0] ?? "No events could be verified in this text file.");
+        return;
+      }
+      const events = parsed.events.map(event => ({
+        title: event.title,
+        description: event.description,
+        date: format(event.startTime, "yyyy-MM-dd"),
+        time: format(event.startTime, "HH:mm"),
+        end: event.endTime?.getTime(),
+        isAllDay: event.isAllDay,
+      }));
+      setExtractedEvents(events);
+      setSelectedEvents(new Set(events.map((_, index) => index)));
     } catch (error) {
       setUploadError("Could not analyze this file. Please try a different format.");
     } finally {
@@ -839,44 +889,52 @@ function UploadDocDialog({ open, onOpenChange, selectedDate, onSave }: UploadDoc
     setSelectedEvents(newSelected);
   };
 
-  const handleConfirm = () => {
-    let addedCount = 0;
+  const [importing, setImporting] = useState(false);
+  const handleConfirm = async () => {
+    setImporting(true);
+    try {
+      let addedCount = 0;
     
-    extractedEvents.forEach((event, index) => {
-      if (selectedEvents.has(index)) {
-        const eventDate = new Date(event.date);
-        const [hours, minutes] = (event.time || "09:00").split(":").map(Number);
-        const startTime = setMinutes(setHours(eventDate, hours), minutes).getTime();
-        const endTime = setMinutes(setHours(eventDate, hours + 1), minutes).getTime();
+      for (const [index, event] of extractedEvents.entries()) {
+        if (selectedEvents.has(index)) {
+          const eventDate = new Date(event.date + "T00:00:00");
+          const [hours, minutes] = (event.time || "09:00").split(":").map(Number);
+          const startTime = setMinutes(setHours(eventDate, hours), minutes).getTime();
+          const endTime = event.end ?? setMinutes(setHours(eventDate, hours + 1), minutes).getTime();
         
-        onSave({
-          title: event.title,
-          description: event.description || "",
-          dimension: null,
-          startTime,
-          endTime,
-          isAllDay: false,
-          location: null,
-          virtualLink: null,
-          reminders: [],
-          recurring: false,
-          recurrencePattern: null,
-          recurrenceEndDate: null,
-          relatedFoundationIds: [],
-          tags: [],
-        });
-        addedCount++;
+          await onSave({
+            title: event.title,
+            description: event.description || "",
+            dimension: null,
+            startTime,
+            endTime,
+            isAllDay: Boolean(event.isAllDay),
+            location: null,
+            virtualLink: null,
+            reminders: [],
+            recurring: false,
+            recurrencePattern: null,
+            recurrenceEndDate: null,
+            relatedFoundationIds: [],
+            tags: [],
+          });
+          addedCount++;
+        }
       }
-    });
 
-    toast({
-      title: `${addedCount} event${addedCount !== 1 ? 's' : ''} added`,
-      description: "Your imported events have been added to the calendar.",
-    });
+      toast({
+        title: `${addedCount} event${addedCount !== 1 ? 's' : ''} added`,
+        description: "Your imported events have been added to the calendar.",
+      });
 
-    setExtractedEvents([]);
-    setSelectedEvents(new Set());
-    onOpenChange(false);
+      setExtractedEvents([]);
+      setSelectedEvents(new Set());
+      onOpenChange(false);
+    } catch {
+      toast({ title: "Calendar import wasn’t fully confirmed", description: "Retry to finish saving the selected events.", variant: "destructive" });
+    } finally {
+      setImporting(false);
+    }
   };
 
   const handleClose = () => {
@@ -895,7 +953,7 @@ function UploadDocDialog({ open, onOpenChange, selectedDate, onSave }: UploadDoc
             Quick Import
           </DialogTitle>
           <DialogDescription>
-            Upload a document to add suggested events. You can review and select which ones to add.
+            Review events found in a structured text file before adding them.
           </DialogDescription>
         </DialogHeader>
 
@@ -918,13 +976,13 @@ function UploadDocDialog({ open, onOpenChange, selectedDate, onSave }: UploadDoc
                     <div>
                       <p className="font-medium text-sm">Upload a document</p>
                       <p className="text-xs text-muted-foreground mt-1">
-                        PDF, TXT, or image files
+                        CSV or text with Title, Start Date, and Start Time columns
                       </p>
                     </div>
                     <input
                       type="file"
                       className="hidden"
-                      accept=".pdf,.txt,.png,.jpg,.jpeg"
+                      accept=".txt,.csv,.pdf,.png,.jpg,.jpeg"
                       onChange={handleFileUpload}
                       data-testid="input-file-upload"
                     />
@@ -937,7 +995,7 @@ function UploadDocDialog({ open, onOpenChange, selectedDate, onSave }: UploadDoc
               )}
 
               <p className="text-xs text-muted-foreground text-center">
-                Tip: For best results, use simple text files with dates and event names
+                Use the Calendar CSV template for the supported field names.
               </p>
             </>
           ) : (
@@ -986,8 +1044,8 @@ function UploadDocDialog({ open, onOpenChange, selectedDate, onSave }: UploadDoc
                   Cancel
                 </Button>
                 <Button 
-                  onClick={handleConfirm} 
-                  disabled={selectedEvents.size === 0}
+                  onClick={handleConfirm}
+                  disabled={importing || selectedEvents.size === 0}
                   data-testid="button-confirm-import"
                 >
                   <Check className="h-4 w-4 mr-1" />
@@ -1006,7 +1064,7 @@ interface EditEventDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   event: DisplayEvent;
-  onSave: (eventId: string, updates: { title: string; description: string; startTime: Date; endTime: Date }, source: "db" | "local") => void;
+  onSave: (eventId: string, updates: { title: string; description: string; startTime: Date; endTime: Date }, source: "db" | "local") => Promise<void>;
   onDelete: (eventId: string, source: "db" | "local") => void;
 }
 
@@ -1022,7 +1080,8 @@ function EditEventDialog({ open, onOpenChange, event, onSave, onDelete }: EditEv
   const hours = Array.from({ length: 24 }, (_, i) => i.toString().padStart(2, "0"));
   const minutes = ["00", "15", "30", "45"];
 
-  const handleSave = () => {
+  const [saving, setSaving] = useState(false);
+  const handleSave = async () => {
     const baseDate = event.startTime;
     const newStartTime = new Date(baseDate);
     newStartTime.setHours(parseInt(startHour), parseInt(startMinute), 0, 0);
@@ -1030,18 +1089,25 @@ function EditEventDialog({ open, onOpenChange, event, onSave, onDelete }: EditEv
     const newEndTime = new Date(baseDate);
     newEndTime.setHours(parseInt(endHour), parseInt(endMinute), 0, 0);
     
-    onSave(event.id, {
-      title,
-      description,
-      startTime: newStartTime,
-      endTime: newEndTime,
-    }, event.source);
-    
-    toast({
-      title: "Event updated",
-      description: "Your changes have been saved.",
-    });
-    onOpenChange(false);
+    if (!title.trim() || newEndTime <= newStartTime) {
+      toast({ title: "Enter a title and an end time after the start time", variant: "destructive" });
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSave(event.id, {
+        title,
+        description,
+        startTime: newStartTime,
+        endTime: newEndTime,
+      }, event.source);
+      toast({ title: "Event updated", description: "Your changes have been saved." });
+      onOpenChange(false);
+    } catch {
+      toast({ title: "Calendar couldn’t confirm the edit", description: "Try saving again when connected.", variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -1148,7 +1214,7 @@ function EditEventDialog({ open, onOpenChange, event, onSave, onDelete }: EditEv
               <Button variant="outline" onClick={() => onOpenChange(false)} data-testid="button-cancel-edit">
                 Cancel
               </Button>
-              <Button onClick={handleSave} data-testid="button-save-edit">
+              <Button onClick={handleSave} disabled={saving} data-testid="button-save-edit">
                 <Check className="h-4 w-4 mr-1" />
                 Save Changes
               </Button>

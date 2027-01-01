@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "./lib/openai-models";
 import { openai } from "./openai";
 
 export interface ParsedLifeSystem {
@@ -159,7 +160,7 @@ CRITICAL RULES:
 - otherEvents should include ALL non-workout, non-meal, non-appWork events: wake up, meditation, activation, shower, grooming, clean reset, walk, money block, spiritual learning, grocery run, deep clean, social blocks, etc.`;
 
   const response = await openai.chat.completions.create({
-    model: "gpt-4o",
+    model: DW_TEXT_MODEL,
     messages: [
       { role: "system", content: systemPrompt },
       { role: "user", content: text },

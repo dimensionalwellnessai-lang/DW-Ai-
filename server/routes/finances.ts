@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 import { z } from "zod";
 import { storage } from "../storage";
@@ -76,6 +77,10 @@ function holdingValue(h: { shares: number | string | null; currentPrice: number 
 }
 
 export function registerFinancesRoutes(app: Express) {
+  app.use(["/api/finance/chat","/api/finance/refresh-quotes"], requireAuth, (req,res,next)=>{
+    if (process.env.DWAI_CHAT_LOCAL_ONLY==="1") return res.status(503).json({error:"Live finance services are unavailable. Your saved records are still available."});
+    next();
+  });
   // ── Accounts ──────────────────────────────────────────────────────
   app.get("/api/finance/accounts", requireAuth, async (req, res) => {
     try {
@@ -93,7 +98,7 @@ export function registerFinancesRoutes(app: Express) {
       const userId = req.session.userId!;
       const parsed = accountBody.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid account", issues: parsed.error.issues });
-      const account = await storage.createFinancialAccount({ ...parsed.data, userId, isManual: true });
+      const account = await storage.createFinancialAccount({ ...parsed.data, currentBalance: parsed.data.currentBalance??null, userId, isManual: true });
       res.json(account);
     } catch (err) {
       console.error("[finance] create account", err);
@@ -147,6 +152,9 @@ export function registerFinancesRoutes(app: Express) {
       const userId = req.session.userId!;
       const parsed = transactionBody.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid transaction", issues: parsed.error.issues });
+      if (parsed.data.accountId != null && !(await storage.getFinancialAccounts(userId)).some(a=>a.id===parsed.data.accountId)) {
+        return res.status(400).json({error:"Choose one of your own accounts."});
+      }
       if (parsed.data.goalId) {
         const goals = await storage.getSavingsGoals(userId);
         if (!goals.some(g => g.id === parsed.data.goalId)) {
@@ -172,7 +180,7 @@ export function registerFinancesRoutes(app: Express) {
       // the primary one (re-link to a different savings goal or clear it).
       const patchSchema = z.object({
         goalId: z.string().uuid().nullable().optional(),
-        amount: z.number().optional(),
+        amount: z.number().finite().optional(),
         category: z.string().min(1).max(80).optional(),
         merchant: z.string().max(160).nullable().optional(),
         note: z.string().max(500).nullable().optional(),
@@ -184,6 +192,9 @@ export function registerFinancesRoutes(app: Express) {
         return res.status(400).json({ error: "Invalid patch", issues: parsed.error.issues });
       }
       // If they're setting a goal, make sure it belongs to them.
+      if (parsed.data.accountId != null && !(await storage.getFinancialAccounts(userId)).some(a=>a.id===parsed.data.accountId)) {
+        return res.status(400).json({error:"Choose one of your own accounts."});
+      }
       if (parsed.data.goalId) {
         const goals = await storage.getSavingsGoals(userId);
         if (!goals.some(g => g.id === parsed.data.goalId)) {
@@ -216,7 +227,7 @@ export function registerFinancesRoutes(app: Express) {
       const userId = req.session.userId!;
       const rows = await storage.getBudgets(userId);
       const { from, to } = monthBounds();
-      const txns = await storage.getTransactions(userId, { from, to });
+      const txns = await storage.getTransactions(userId, { from, to, limit: 2147483647 });
       const spent: Record<string, number> = {};
       for (const t of txns) {
         if (t.amount < 0) {
@@ -436,7 +447,7 @@ export function registerFinancesRoutes(app: Express) {
       const { from, to } = monthBounds();
       const [accounts, monthTxns, budgetsList, holdings, last90Txns, goals] = await Promise.all([
         storage.getFinancialAccounts(userId),
-        storage.getTransactions(userId, { from, to }),
+        storage.getTransactions(userId, { from, to, limit: 2147483647 }),
         storage.getBudgets(userId),
         storage.getInvestmentHoldings(userId),
         storage.getTransactions(userId, {
@@ -458,9 +469,19 @@ export function registerFinancesRoutes(app: Express) {
       const liabilities = accounts.filter(a => ["credit", "loan"].includes(a.type)).reduce((s, a) => s + Math.abs(a.currentBalance || 0), 0);
       const netWorth = assets - liabilities;
 
-      // Persist today's snapshot for trend lines.
+      // A missing balance is unknown. Never turn an empty account list into a zero snapshot.
+      const missing = accounts.filter(a=>toNum(a.currentBalance)==null).length + holdings.filter(h=>toNum(h.manualValue)==null && (toNum(h.currentPrice)==null||toNum(h.shares)==null)).length;
+      const knownNetWorth = accounts.length + holdings.length > 0 && !missing;
+      const sources = {
+        missing,
+        manualAccounts:accounts.filter(a=>a.isManual).length,
+        linkedAccounts:accounts.filter(a=>a.plaidAccountId&&!a.isManual).length,
+        manualEntries:monthTxns.filter(t=>t.source==="manual").length,
+        importedEntries:monthTxns.filter(t=>t.source!=="manual").length,
+        pending:monthTxns.filter(t=>t.pending).length
+      };
       const today = new Date().toISOString().slice(0, 10);
-      await storage.upsertNetWorthSnapshot({ userId, date: today, assets, liabilities, netWorth });
+      if(knownNetWorth) await storage.upsertNetWorthSnapshot({ userId, date: today, assets, liabilities, netWorth });
 
       const budgetProgress = budgetsList.map(b => ({
         id: b.id,
@@ -471,11 +492,12 @@ export function registerFinancesRoutes(app: Express) {
       }));
 
       res.json({
-        netWorth,
-        assets,
-        liabilities,
-        monthSpend,
-        monthIncome,
+        sources,
+        netWorth: knownNetWorth ? netWorth : null,
+        assets: knownNetWorth ? assets : null,
+        liabilities: knownNetWorth ? liabilities : null,
+        monthSpend: monthTxns.some(t=>t.amount<0)?monthSpend:null,
+        monthIncome: monthTxns.some(t=>t.amount>0)?monthIncome:null,
         spendByCategory,
         budgets: budgetProgress,
         accounts,
@@ -527,11 +549,11 @@ export function registerFinancesRoutes(app: Express) {
       const holdingsValue = holdings.reduce((s, h) => s + holdingValue(h), 0);
 
       const ctx = [
-        `Finances context (last 90 days):`,
-        `- Total spend: $${totalSpend.toFixed(2)}, total income: $${totalIncome.toFixed(2)}`,
+        `Up to 500 recorded entries, last 90 days. Missing entries are unknown. Do not infer complete balances, bank sync or zero income or spending from absence.`,
+        `- Total spend: $${totalSpend?totalSpend.toFixed(2):"unknown"}, total income: $${totalIncome?totalIncome.toFixed(2):"unknown"}`,
         `- Top categories: ${topCats.map(([c, v]) => `${c} $${v.toFixed(0)}`).join(", ") || "none"}`,
         `- Budgets: ${budgetsList.map(b => `${b.category} $${b.monthlyLimit}/mo`).join(", ") || "none set"}`,
-        `- Holdings total value: $${holdingsValue.toFixed(2)} (${holdings.length} position${holdings.length === 1 ? "" : "s"})`,
+        `- Holdings total value: $${holdings.length && holdings.every(h=>h.manualValue!=null||(h.shares!=null&&h.currentPrice!=null))?holdingsValue.toFixed(2):"unknown"} (${holdings.length} position${holdings.length === 1 ? "" : "s"})`,
         holdings.length ? `- Holdings: ${holdings.map(h => `${h.ticker || h.name}${h.shares ? ` x${h.shares}` : ""}`).join(", ")}` : "",
         goals.length ? `- Savings goals: ${goals.map(g => `${g.name} ${Math.round((g.currentAmount / g.targetAmount) * 100)}% ($${g.currentAmount.toFixed(0)}/$${g.targetAmount.toFixed(0)}${g.targetDate ? ` by ${g.targetDate}` : ""})`).join("; ")}` : "",
       ].filter(Boolean).join("\n");
@@ -540,7 +562,7 @@ export function registerFinancesRoutes(app: Express) {
 
       const history = parsed.data.history || [];
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
           ...history.map(m => ({ role: m.role as "user" | "assistant", content: m.content })),

@@ -28,7 +28,7 @@ const SNOOZE_OPTIONS = [
   },
 ];
 
-export function ReminderBanner() {
+export function ReminderBanner({quiet=false,keepCustom=false}:{quiet?:boolean;keepCustom?:boolean}={}) {
   const enabled = isFeatureEnabled("REMINDERS");
   const { reminders, dismissReminder, snoozeReminder, markSent } = useReminders();
   const [activeReminder, setActiveReminder] = useState<ReminderRecord | null>(null);
@@ -41,13 +41,14 @@ export function ReminderBanner() {
   });
 
   // Wire check-in + elevation plan integrations (gated by flag internally)
-  useReminderIntegrations(enabled);
+  useReminderIntegrations(enabled&&!quiet);
 
   // Keep scheduler in sync with the current reminders list
   useEffect(() => {
     if (!enabled) return;
-    rescheduleAll(reminders);
-  }, [reminders, enabled]);
+    rescheduleAll(reminders.filter(r=>!quiet||(keepCustom&&r.type==="custom")));
+    if(quiet)setActiveReminder(null);
+  }, [reminders, enabled,quiet,keepCustom]);
 
   // Register callback when a reminder fires
   useEffect(() => {
@@ -57,15 +58,15 @@ export function ReminderBanner() {
       handledRef.current.add(r.id);
       // Find the full record; skip if not found (may have been dismissed/cancelled)
       const full = reminders.find((rem) => rem.id === r.id);
-      if (!full) return;
+      if (!full || quiet&&(!keepCustom||full.type!=="custom")) return;
       // Mark as sent immediately so re-loads don't re-fire the same banner
       await markSentRef.current(r.id);
       setActiveReminder(full);
     });
     return unregister;
-  }, [enabled, reminders]);
+  }, [enabled, reminders,quiet,keepCustom]);
 
-  if (!enabled || !activeReminder) return null;
+  if (!enabled || !activeReminder || quiet&&(!keepCustom||activeReminder.type!=="custom")) return null;
 
   const handleDismiss = async () => {
     // Use `dismissed` status for user-initiated dismissal

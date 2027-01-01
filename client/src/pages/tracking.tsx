@@ -21,6 +21,7 @@ import {
   Calendar,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import type { WaterLog, MealLog, Habit } from "@shared/schema";
 import { COPY } from "@/copy/en";
 
 export default function TrackingDashboard() {
@@ -31,17 +32,17 @@ export default function TrackingDashboard() {
   const [waterAmount, setWaterAmount] = useState("");
 
   // Fetch today's water logs
-  const { data: waterLogs = [] } = useQuery({
+  const { data: waterLogs = [] } = useQuery<WaterLog[]>({
     queryKey: ['/api/water-logs'],
   });
 
   // Fetch today's meal logs
-  const { data: mealLogs = [] } = useQuery({
+  const { data: mealLogs = [] } = useQuery<MealLog[]>({
     queryKey: ['/api/meal-logs'],
   });
 
   // Fetch today's habits
-  const { data: habits = [] } = useQuery({
+  const { data: habits = [] } = useQuery<(Habit & { completedToday?: boolean })[]>({
     queryKey: ['/api/habits'],
   });
 

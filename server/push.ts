@@ -1,3 +1,4 @@
+import { quietAllows } from "@shared/support-modes";
 /**
  * Web Push delivery + server-side reminder scheduler.
  *
@@ -31,6 +32,8 @@ import {
   type MonitoringAlert,
 } from "@shared/schema";
 import { sendOperatorAlertEmail } from "./email";
+import { reminderIdentity, reminderOccurrences, inQuietHours, type TransitionStatus } from "../shared/transitions";
+import { isCycleTaskMirror } from "@shared/operating-cycle";
 
 const VAPID_ROW_ID = "default";
 const SCHEDULER_INTERVAL_MS = 60 * 1000;
@@ -386,10 +389,12 @@ interface ReminderPayload {
   notificationType:
     | "pre_task"
     | "post_task"
+    | "transition"
     | "relationship_nudge"
     | "guide_checkin"
     | "challenge_reminder"
-    | "plaid_reconnect";
+    | "plaid_reconnect"
+    | "operating_cycle";
   url?: string;
   // Required for pre/post-task reminders so the service worker can post the
   // quick-reply back to the app; optional for other notification types that
@@ -498,7 +503,10 @@ async function deleteSubscriptionByEndpoint(endpoint: string): Promise<void> {
 export async function sendPushToUser(
   userId: string,
   payload: ReminderPayload,
-): Promise<{ sent: number; removed: number }> {
+): Promise<{ sent: number; removed: number; suppressed?:boolean }> {
+  try{const {readSupport}=await import("./lib/recovery-cycle");
+    if(!quietAllows((await readSupport(userId)).interaction,payload.notificationType))return {sent:0,removed:0,suppressed:true};
+  }catch{return {sent:0,removed:0,suppressed:true};}
   if (!initialized) await initPush();
   if (!initialized) return { sent: 0, removed: 0 };
   const subs = await getUserSubscriptions(userId);
@@ -853,7 +861,7 @@ export function clearReminderCancellations(
  * 60-second cadence means each reminder is evaluated exactly once per minute
  * boundary, and the sw.js `tag` field deduplicates against any in-page timer.
  */
-async function buildRemindersForUser(
+export async function buildRemindersForUser(
   userId: string,
   prefs: NotificationPreferences,
   windowStart: number,
@@ -880,6 +888,27 @@ async function buildRemindersForUser(
       .where(eq(calendarEventsTable.userId, userId)),
   ])) as [Task[], CalendarEvent[]];
 
+  // Reuse the existing leased scheduler, ledger and OS push tags. Opt-in changes
+  // the existing pre/post notifications, never creates a second stream.
+  let transitionZone: string | null = null;
+  let transitionRecords = new Map<string, TransitionStatus>();
+  try {
+    const { readTransitionPreferences, readTransitionStates } = await import("./lib/transition-store");
+    const transitionPrefs = await readTransitionPreferences(userId);
+    if (transitionPrefs.enabled && transitionPrefs.timeZone) {
+      transitionRecords = await readTransitionStates(userId);
+      transitionZone = transitionPrefs.timeZone;
+    }
+  } catch (error) {
+    // Missing migration is compatible with the legacy scheduler. On other
+    // failures skip this tick rather than exposing a private reminder or
+    // assuming support was disabled.
+    if ((error as { code?: string })?.code !== "42P01") throw error;
+  }
+  const quiet = (when: Date) => transitionZone
+    ? inQuietHours(when, transitionZone, !!prefs.quietHoursEnabled, prefs.quietHoursStart, prefs.quietHoursEnd)
+    : isInQuietHours(when, prefs);
+
   interface Item {
     id: string;
     kind: "task" | "event";
@@ -894,6 +923,20 @@ async function buildRemindersForUser(
   };
 
   const items: Item[] = [];
+  if (transitionZone) {
+    const { storage } = await import("./storage");
+    const blocks = await storage.getScheduleBlocks(userId);
+    // Lead times are bounded to one day; project days on either side of this tick.
+    const window = { start: windowStart - 86400000, end: windowEnd + 86400000, timezone: transitionZone, blocks };
+    for (const occurrence of reminderOccurrences(userTasks, userEvents, transitionRecords, window)) {
+      items.push({
+        ...reminderIdentity(occurrence),
+        name: occurrence.title,
+        start: new Date(occurrence.start),
+        end: occurrence.end ? new Date(occurrence.end) : null,
+      });
+    }
+  } else {
   for (const t of userTasks) {
     if (t.isCompleted) continue;
     const start = toDate(t.scheduledStart);
@@ -908,6 +951,7 @@ async function buildRemindersForUser(
     });
   }
   for (const ev of userEvents) {
+    if (isCycleTaskMirror(ev)) continue; // the task owns reminders, including completion cancellation
     const start = toDate(ev.startTime);
     if (!start) continue;
     if (start < startOfDay || start >= endOfDay) continue;
@@ -920,7 +964,8 @@ async function buildRemindersForUser(
     });
   }
 
-  const minutesBefore = prefs.preTaskMinutes ?? 15;
+  }
+  const minutesBefore = transitionZone ? Math.min(1440, Math.max(0, prefs.preTaskMinutes ?? 15)) : prefs.preTaskMinutes ?? 15;
   const out: PendingReminder[] = [];
 
   for (const item of items) {
@@ -938,12 +983,18 @@ async function buildRemindersForUser(
       if (
         fireAt >= windowStart &&
         fireAt < windowEnd &&
-        !isInQuietHours(new Date(fireAt), prefs) &&
+        !quiet(new Date(fireAt)) &&
         !sentLedger.has(sentKey(userId, preTag, fireAt))
       ) {
         out.push({
           fireAt,
-          payload: {
+          payload: transitionZone ? {
+            title: "DW — Time to prepare",
+            body: "Save your next thought, prepare, and choose your next action in DW.",
+            notificationType: "transition",
+            url: "/",
+            tag: preTag,
+          } : {
             title: `⏰ Coming Up: ${item.name}`,
             body: `Scheduled for ${formatTime(item.start)}. Will you be doing this?`,
             notificationType: "pre_task",
@@ -970,12 +1021,18 @@ async function buildRemindersForUser(
       if (
         fireAt >= windowStart &&
         fireAt < windowEnd &&
-        !isInQuietHours(new Date(fireAt), prefs) &&
+        !quiet(new Date(fireAt)) &&
         !sentLedger.has(sentKey(userId, postTag, fireAt))
       ) {
         out.push({
           fireAt,
-          payload: {
+          payload: transitionZone ? {
+            title: "DW — Check in",
+            body: "Record what actually happened, adjust, or choose rest.",
+            notificationType: "transition",
+            url: "/",
+            tag: postTag,
+          } : {
             title: `${item.name} - Time's Up!`,
             body: "Did you complete this task?",
             notificationType: "post_task",
@@ -1015,6 +1072,8 @@ async function processUserTick(
       windowEnd,
     );
     for (const reminder of reminders) {
+      const {readSupport}=await import("./lib/recovery-cycle");
+      if(!quietAllows((await readSupport(userId)).interaction,reminder.payload.notificationType))continue;
       const key = sentKey(userId, reminder.payload.tag, reminder.fireAt);
       if (sentLedger.has(key)) continue;
       // Mark before dispatch so a slow send cannot be doubled-up by a
