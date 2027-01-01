@@ -23,6 +23,8 @@ const savedTask={id:"practice-task",title:"Confirm practice appointment",isCompl
 const cycleInput={profile:{generatedDirection:"Build a steady practice"},pillars:[],goals:[{id:"g1",title:"Learn a skill"}],projects:[{id:"p1",name:"Practice project",status:"active"}],lifeProjects:[],insights:[],followups:[],tasks:[],events:[],blocks:[],habits:[{id:"h1",title:"Practice"}],habitLogs:[{habitId:"h1",completedAt:new Date()}],milestones:[{id:"m1",projectId:"p1",title:"Finished practice milestone",doneAt:new Date(),dueDate:null}]};
 const cycle=()=>buildOperatingCycle(cycleInput,Date.now(),"America/Los_Angeles");
 const api={
+  "/api/feed/interactions":{ownerId:"owner-review-fixture",dismissedIds:[]},
+  "/api/workout-sessions":[],"/api/health-metrics":[],"/api/finance/budgets":[],
   "/api/auth/me":{user:{id:"owner-review-fixture",email:"demo@example.test",firstName:"Demo",onboardingCompleted:true}},
   "/api/recovery/support":support,
   "/api/wellness-preferences":{astrologyEnabled:false},
@@ -74,6 +76,38 @@ await context.route("**/*",async route=>{
 try{
   const page=await context.newPage();
   const errors=[];page.on("pageerror",e=>errors.push(e.message));
+  if(process.env.DWAI_LEGACY_NAV_FIXTURE!=="1"){
+    page.setDefaultTimeout(9000);
+    const button=name=>page.getByRole("button",{name,exact:true});
+    const visible=loc=>loc.waitFor({state:"visible"});
+    await page.goto(origin+"/command-center");
+    await visible(page.getByTestId("home-lake-scene"));
+    for(const width of [320,390,430,768]){
+      await page.setViewportSize({width,height:844});
+      await visible(page.getByTestId("home-dw-carousel"));
+      const scroller=page.locator(".dw-scroll").first();
+      assert.ok(await scroller.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      assert.equal(await page.getByTestId("floating-dw-orb").count(),0);
+      await button("Discover").click();
+      await visible(page.getByTestId("discover-rail"));
+      await button("For you").click();
+      await visible(page.getByTestId("home-dw-carousel"));
+    }
+    await context.setOffline(true);
+    await visible(page.getByTestId("connection-status"));
+    await context.setOffline(false);
+    await page.getByTestId("connection-status").waitFor({state:"detached"});
+    await page.getByRole("link",{name:"Explore all 8 dimensions",exact:true}).click();
+    for(const name of ["Physical","Emotional","Social","Intellectual","Spiritual","Occupational","Environmental","Financial"]){
+      await page.getByText(name,{exact:true}).first().click();
+      await visible(page.getByRole("heading",{name,exact:true}));
+      await button("Back").click();
+      await visible(page.getByText("Explore your life"));
+    }
+    assert.deepEqual(errors,[]);
+    assert.equal(requests.some(([method,path])=>method==="POST"&&/chat|visual-reading|outcome/.test(path)),false);
+    console.log("PASS offline fixture only. Lake rail, Discover, reconnect and return from each dimension at mobile widths. Legacy orbit checks excluded.");
+  }else{
   const isWellnessResponse=response=>response.url()===origin+"/api/wellness-preferences"&&response.ok();
   await Promise.all([page.waitForResponse(isWellnessResponse),page.goto(origin+"/command-center")]);
   await page.getByTestId("transformation-entry-today").waitFor();
@@ -291,4 +325,5 @@ try{
   assert.ok(await guided.getByText("Review one practice example.", { exact:true }).isVisible());
   assert.equal(errors.length,0,errors.join("; "));
   console.log("PASS: compiled mobile UI, nine orbit links, 320px single-line five-tab shell, cold Home, offline recovery, stationary greeting, exact task search, mocked task write/readback, quiet-mode tour replay, carousel interaction, refreshed area context, Master Life Plan views, preserved Life OS shortcuts, direct quiet-mode settings, Shared Attention disabled fallback, weekly outcomes, saved search, ranked/pinned carousel, session resume, quiet visibility and owner-specific pin, optional Cosmic, calendar event handoff; all real network mutations blocked");
+  }
 } finally { await browser.close(); }

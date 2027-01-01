@@ -1,5 +1,5 @@
 import { registerArchive } from "./routes/account-archive";
-import { recordMeal, recordPractice, staleOwner } from "./routes/record-once";
+import { recordDimensionStep, recordMeal, recordPractice, staleOwner } from "./routes/record-once";
 import { registerOwnedSync } from "./routes/owned-sync";
 import { createCalendarOccurrence } from "./calendar-create";
 import { registerCalendarOccurrenceRoutes } from "./routes/calendar-occurrences";
@@ -4411,12 +4411,14 @@ Return ONLY this exact JSON structure, no other text:
   });
 
   app.post("/api/tasks", requireAuth, async (req, res) => {
-    if (req.body?.expectedOwner !== undefined && req.body.expectedOwner !== req.session.userId) {
+    if (staleOwner(req.body, req.session.userId!)) {
       return res.status(409).json({error:"Account changed. Reopen Tasks."});
     }
     try {
       const data = insertTaskSchema.parse({ ...req.body, userId: req.session.userId! });
-      const created = await storage.createTask(data);
+      const created = req.body.requestId && data.dimensionTags?.length
+        ? await recordDimensionStep(data, req.body.requestId) : await storage.createTask(data);
+      if (!created) return res.status(409).json({error:"This step changed. Refresh Tasks."});
       res.json(created);
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -12394,13 +12396,13 @@ Return ONLY this JSON:
     try {
       const weeklyResult = await db.execute(sql`
         SELECT
-          to_char(DATE_TRUNC('week', started_at), 'IYYY-"W"IW') as week,
+          to_char(DATE_TRUNC('week', COALESCE(completed_at, started_at)), 'IYYY-"W"IW') as week,
           COUNT(*) as session_count,
           COALESCE(SUM(duration_seconds), 0) as total_seconds
         FROM workout_sessions
         WHERE user_id = ${userId} AND status = 'completed'
-          AND started_at > NOW() - INTERVAL '16 weeks'
-        GROUP BY DATE_TRUNC('week', started_at)
+          AND COALESCE(completed_at, started_at) > NOW() - INTERVAL '16 weeks'
+        GROUP BY DATE_TRUNC('week', COALESCE(completed_at, started_at))
         ORDER BY week
       `);
 
@@ -12410,9 +12412,11 @@ Return ONLY this JSON:
           MAX(sets_completed) as max_sets,
           MAX(logged_at) as last_logged,
           MAX((load_match.part)[1]::numeric) as max_weight
-        FROM workout_session_steps
+        FROM workout_session_steps AS step
         LEFT JOIN LATERAL regexp_matches(weight_per_set, '[0-9]+(?:[.][0-9]+)?', 'g') AS load_match(part) ON TRUE
-        WHERE user_id = ${userId} AND step_type = 'strength' AND completed = true
+        WHERE step.user_id = ${userId} AND step_type = 'strength' AND completed = true
+          AND EXISTS (SELECT 1 FROM workout_sessions AS parent
+            WHERE parent.id = step.session_id AND parent.user_id = step.user_id AND parent.status = 'completed')
         GROUP BY title
         ORDER BY max_weight DESC NULLS LAST, max_sets DESC NULLS LAST
         LIMIT 10
@@ -12432,6 +12436,7 @@ Return ONLY this JSON:
         weeklyActivity: weeklyResult.rows,
         personalRecords: prResult.rows,
         totalSessions: Number(stats?.total_completed || 0),
+        totalSeconds: Number(stats?.total_seconds || 0),
         totalMinutes: Math.round(Number(stats?.total_seconds || 0) / 60),
         thisWeek: Number(stats?.this_week || 0),
       });

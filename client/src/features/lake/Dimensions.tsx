@@ -1,3 +1,5 @@
+import { DimensionPlan } from "@/features/lake/DimensionPlan";
+import { WorkoutFocus, workoutDetails, workoutDate } from "@/features/lake/WorkoutRecords";
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -138,14 +140,14 @@ function Physical() {
   const sleep = week.filter((m) => m.sleepHours != null);
   const steps = week.filter((m) => m.steps != null);
   const done = sessions.rows.filter(
-    (s) => s.status === "completed" && lastWeek(calendarLocalDate(new Date(s.startedAt!)))
+    (s) => s.status === "completed" && lastWeek(calendarLocalDate(workoutDate(s)))
   );
   const food = meals.rows.filter(
     (m) => m.loggedAt && lastWeek(calendarLocalDate(new Date(m.loggedAt)))
   );
   const today = useScheduleAgenda(user?.id, calendarLocalDate(new Date()));
   const workout = today.data?.items.find(
-    (i) => !i.completed && !i.taskCompleted && Date.parse(i.end) > Date.now() && /workout|training|gym|strength/i.test(i.title)
+    (i) => !i.completed && !i.taskCompleted && Date.parse(i.end) > Date.now() && (i.eventType==="workout" || /workout|training|gym|strength/i.test(i.title))
   );
   const [chosenPlace, set] = useState<"home" | "gym">();
   const place = chosenPlace ?? (workout && /gym/i.test(workout.title) ? "gym" : "home");
@@ -154,7 +156,7 @@ function Physical() {
   const nextWorkout =
     active?.title ?? workout?.title ?? (done.length ? done[0].title : "Choose a first session");
   const stats = [
-    [sessions.isSuccess ? String(done.length) : "—", "workouts"],
+    [sessions.isSuccess ? String(done.length) : "—", done.length===1?"workout":"workouts"],
     [
       sleep.length
         ? (sleep.reduce((n, m) => n + m.sleepHours!, 0) / sleep.length).toFixed(1) + " h"
@@ -209,6 +211,7 @@ function Physical() {
           History <ChevronRight size={17} />
         </JourneyLink>
       </div>
+      <WorkoutFocus compact/>
       <div className="dw-stats">
         {stats.map(([v, label]) => (
           <div key={label}>
@@ -229,18 +232,13 @@ function Physical() {
               : "A dash means no reading yet. Totals use recorded days only."}
         </small>
       )}
+      <DimensionPlan area="physical"/>
       {(!user || (support.verified && !support.quiet)) && (
         <div className="dw-panel">
           <span className="dw-kicker">
-            {workout
-              ? "On your calendar · " +
-                new Date(workout.start).toLocaleTimeString([], {
-                  hour: "numeric",
-                  minute: "2-digit",
-                })
-              : "A plan to try"}
+            {workout ? "Optional alternatives" : "A plan to try"}
           </span>
-          <h3>{workout?.title ?? "Move, eat, unwind"}</h3>
+          <h3>{workout ? "Try a different activity" : "Move, eat, unwind"}</h3>
           <div className="dw-actions">
             <button aria-pressed={place === "home"} onClick={() => set("home")}>
               At home
@@ -314,7 +312,8 @@ export default function LifeSpace() {
   if (current)
     return (
       <Scene title={current[1]} caption={current[2]}>
-        <h2>Where would you like to start?</h2>
+        <DimensionPlan area={current[0]} key={current[0]}/>
+        <h2>Explore {current[1].toLowerCase()} wellness</h2>
         {current[5].map(([label, href]) => (
           <Tool key={href} title={label} icon={<ChevronRight />} href={href} />
         ))}

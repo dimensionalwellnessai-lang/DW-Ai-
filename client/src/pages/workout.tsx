@@ -1,3 +1,5 @@
+import { WorkoutFocus } from "@/features/lake/WorkoutRecords";
+import { openTogether } from "@/lib/together";
 import { getExerciseWithMatchType } from "@/lib/exercise-animations";
 import type { Exercise as StoredExercise, SavedContent, WorkoutPlan as StoredWorkoutPlan } from "@shared/schema";
 import { cue } from "@shared/together";
@@ -361,7 +363,7 @@ export default function WorkoutPage() {
       if (["strength", "lifting", "weights", "resistance"].includes(tag)) scores.strength += 1;
     });
     const maxScore = Math.max(...(Object.values(scores) as number[]));
-    if (maxScore <= 0) return "strength";
+    if (maxScore <= 0) return "custom";
     // Tie-breaker priority: timed > mobility > breathwork > strength
     const priority: StepType[] = ["timed", "mobility", "breathwork", "strength"];
     for (const type of priority) {
@@ -380,7 +382,8 @@ export default function WorkoutPage() {
 
   const inferStepType = (stepText: string, fallback: StepType): StepType => {
     const lower = stepText.toLowerCase();
-    if (/\b(set|rep|push.?up|pull.?up|squat|curl|press|row|lift|dumbbell|barbell|weight)\b/.test(lower)) return "strength";
+    if (/\b\d+\s*(?:min(?:ute)?s?|secs?|seconds?)\b/.test(lower)) return "timed";
+    if (/\b(reps?|push.?ups?|pull.?ups?|squats?|curls?|press|rows?|lift|dumbbell|barbell|weight)\b/.test(lower)) return "strength";
     if (/\b(stretch|yoga|pose|mobility|flexibility|foam roll)\b/.test(lower)) return "mobility";
     if (/\b(breath|inhale|exhale|box breath|pranayama)\b/.test(lower)) return "breathwork";
     if (/\b(run|jog|sprint|cycle|bike|swim|row|distance|km|mile|meter)\b/.test(lower)) return "distance";
@@ -388,7 +391,12 @@ export default function WorkoutPage() {
     return fallback;
   };
 
-  const handleStartSession = (workout: WorkoutData) => {
+  const handleStartSession = (workout: WorkoutData, manual = false) => {
+    if (!Array.isArray(workout.steps) || !workout.steps.length || !workout.steps.every(text=>typeof text==="string" && text.trim())) {
+      toast({title:"This plan has no usable steps",description:"Add instructions or choose a library workout before starting."});
+      return;
+    }
+    if (user && !manual && openTogether({plan:{kind:"workout",title:workout.title,steps:workout.steps.map(text=>cue(text))}})) return;
     // Determine dominant step type from all tags using scoring
     const sessionType = inferSessionTypeFromTags(workout.tags);
 
@@ -610,17 +618,19 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
 
   return (
     <div className="flex flex-col h-full bg-background">
-      <PageHeader title="Workout" />
+      <PageHeader title="Workouts" />
       <nav aria-label="Workout tools" className="dw-nearby">
-        <JourneyLink href="/wellness/workouts">Start with DW</JourneyLink>
         <JourneyLink href="/workout/analytics">Workout analytics</JourneyLink>
         <JourneyLink href="/recovery">Recovery</JourneyLink>
       </nav>
-      <TogetherButton label="Guide a movement break" kind="workout"/>
+
 
       <ScrollArea className="flex-1 overflow-auto">
         <div>
+          {(!workoutView || workoutView==="today") && !selectedWorkoutParam && <div className="max-w-2xl mx-auto px-5 pt-2"><WorkoutFocus/></div>}
+          <details className="max-w-2xl mx-auto px-5"><summary className="py-3 min-h-11 text-primary cursor-pointer">Personalize, check form or scan</summary>
           <div className="p-4 max-w-2xl mx-auto flex flex-col items-center text-center gap-4">
+            <TogetherButton label="Guide a movement break" kind="workout"/>
             <div>
               <p className="text-sm text-muted-foreground mt-1" data-testid="text-dw-line-workout">
                 {hasBodyScan
@@ -643,7 +653,7 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
               </Button>
             </div>
           </div>
-        </div>
+        </details></div>
 
         {/* Tabs */}
         {selectedWorkoutParam && !workoutPlansLoading && !workoutPlansError &&
@@ -659,9 +669,9 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
 
           {/* ── Today Tab ───────────────────────────────────── */}
           <TabsContent value="today" className="space-y-4">
-            {/* Quick energy check-in */}
+            <details><summary className="min-h-11 cursor-pointer py-3 text-primary">Adjust for my energy</summary>
             <div className="space-y-2">
-              <p className="text-xs text-muted-foreground font-medium">How's your energy right now?</p>
+              <p className="text-xs text-muted-foreground font-medium">Choose an intensity if it would help.</p>
               <div className="grid grid-cols-3 gap-2">
                 {([
                   { level: "low" as const, label: "Low", emoji: "🌙", desc: "Rest & restore" },
@@ -686,6 +696,12 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
               </div>
             </div>
 
+            </details>
+            <button type="button" className="text-left grid w-full gap-1 py-3" onClick={()=>handleStartSession(SAMPLE_WORKOUTS[0])}>
+              <span className="text-xs tracking-wider uppercase text-muted-foreground">From the library · {SAMPLE_WORKOUTS[0].duration} min</span>
+              <span className="text-lg text-primary">Preview {SAMPLE_WORKOUTS[0].title} ›</span>
+              <span className="text-sm">{SAMPLE_WORKOUTS[0].description}</span>
+            </button>
             {seeksCalmOrMindfulness && (
               <Card className="bg-violet-500/5 border-violet-500/20">
                 <CardContent className="p-4 flex items-start gap-3">
@@ -1001,7 +1017,7 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
                       onClick={() => setExpandedWorkout(expandedWorkout === index ? null : index)}
                     >
                       <div className="flex-1 min-w-0">
-                        <h3 className="font-medium text-foreground truncate">{workout.title}</h3>
+                        <h3 className="font-medium text-foreground break-words">{workout.title}</h3>
                         <p className="text-sm text-muted-foreground line-clamp-2 mt-0.5">{workout.description}</p>
                         <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2">
                           <span className="flex items-center gap-1">
@@ -1081,6 +1097,7 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
                           >
                             <ExternalLink className="w-4 h-4 mr-1" />Find on YouTube
                           </Button>
+                          {user && <Button variant="outline" onClick={()=>handleStartSession(workout,true)}>Manual tracker</Button>}
                           <Button
                             size="sm"
                             onClick={(e) => { e.stopPropagation(); handleStartSession(workout); }}

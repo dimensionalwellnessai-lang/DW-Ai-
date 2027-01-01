@@ -1,3 +1,4 @@
+import { WorkoutFocus, loggedTime } from "@/features/lake/WorkoutRecords";
 import { useAuth } from "@/hooks/use-auth";
 import { JourneyLink } from "@/lib/journey-navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -19,6 +20,7 @@ interface AnalyticsData {
   personalRecords: { title: string; max_weight: number; max_sets: number; last_logged: string }[];
   totalSessions: number;
   totalMinutes: number;
+  totalSeconds?: number;
   thisWeek: number;
 }
 
@@ -56,7 +58,7 @@ export default function WorkoutAnalyticsPage() {
   const weeklyChartData = (data?.weeklyActivity || []).map(w => ({
     week: formatWeek(w.week),
     sessions: Number(w.session_count),
-    minutes: Math.round(Number(w.total_seconds) / 60),
+    minutes: Number(w.total_seconds)>0 ? Math.round(Number(w.total_seconds) / 6)/10 : null,
   }));
 
   return (
@@ -64,24 +66,26 @@ export default function WorkoutAnalyticsPage() {
       <PageHeader title="Workout Analytics" subtitle="Your strength & consistency over time" />
 
       <div className="max-w-2xl mx-auto px-4 space-y-5 pt-2">
+        <WorkoutFocus compact/>
         <nav className="dw-nearby"><JourneyLink href="/wellness/history">Workout history</JourneyLink><JourneyLink href="/recovery">Plan recovery</JourneyLink></nav>
         {/* Stats row */}
         <div className="grid grid-cols-3 gap-3">
           {[
             { icon: Dumbbell, label: "Total Sessions", value: isLoading ? "—" : String(data?.totalSessions ?? 0), color: "text-violet-500" },
-            { icon: Clock, label: "Total Minutes", value: isLoading ? "—" : String(data?.totalMinutes ?? 0), color: "text-blue-500" },
-            { icon: Flame, label: "This Week", value: isLoading ? "—" : String(data?.thisWeek ?? 0), color: "text-orange-500" },
+            { icon: Clock, label: "Logged time", value: isLoading ? "—" : loggedTime(data?.totalSeconds??0), color: "text-blue-500" },
+            { icon: Flame, label: "Last 7 days", value: isLoading ? "—" : String(data?.thisWeek ?? 0), color: "text-orange-500" },
           ].map(({ icon: Icon, label, value, color }) => (
             <Card key={label} className="text-center">
               <CardContent className="pt-4 pb-3 px-2">
                 <Icon className={`w-5 h-5 mx-auto mb-1 ${color}`} />
-                <div className="text-2xl font-bold">{value}</div>
+                <div className="text-xl leading-tight font-bold break-words">{value}</div>
                 <div className="text-[11px] text-muted-foreground leading-tight">{label}</div>
               </CardContent>
             </Card>
           ))}
         </div>
 
+        {(data?.totalSessions??0)>0 && <p className="text-sm text-muted-foreground">Time uses recorded durations only. Guided workouts count timed sets. Reps alone don’t add minutes.</p>}
         {/* Weekly activity bar chart */}
         <Card>
           <CardHeader className="pb-2">
@@ -173,7 +177,7 @@ export default function WorkoutAnalyticsPage() {
                       {pr.max_weight ? (
                         <div className="font-bold text-sm">{pr.max_weight} kg</div>
                       ) : (
-                        <div className="text-xs text-muted-foreground">{pr.max_sets} sets</div>
+                        <div className="text-xs text-muted-foreground">{pr.max_sets} {Number(pr.max_sets)===1?"set":"sets"}</div>
                       )}
                     </div>
                   </div>

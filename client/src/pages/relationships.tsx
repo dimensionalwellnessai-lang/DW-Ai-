@@ -244,7 +244,7 @@ type TabKey = "crm" | "health" | "hub" | "insights";
 export default function RelationshipsPage() {
   usePageMeta(
     "Relationships — DW Wellness",
-    "CRM, health tracker, family hub, and DW insights for the people in your life.",
+    "People, relationship health, family groups and DW insights.",
   );
 
   const { toast } = useToast();
@@ -288,8 +288,8 @@ export default function RelationshipsPage() {
     label: string;
   } | null>(null);
 
-  const { data: peopleList = [], isLoading: peopleLoading } = useQuery<Person[]>({
-    queryKey: ["/api/people"],
+  const { data: peopleList = [], isLoading: peopleLoading, isError: loadError, refetch: retryLoad, fetchStatus } = useQuery<Person[]>({
+    queryKey: ["/api/people"], retry: false,
   });
 
   const { data: interactions = [] } = useQuery<PeopleInteraction[]>({
@@ -395,7 +395,7 @@ export default function RelationshipsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background dw-relationships">
       <PageHeader title="Relationships" />
       <div className="page-header-spacer" />
 
@@ -440,7 +440,7 @@ export default function RelationshipsPage() {
         <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)} className="w-full">
           <TabsList className="grid grid-cols-4 w-full">
             <TabsTrigger value="crm" data-testid="tab-crm">
-              <Users className="h-4 w-4 mr-1.5" /> CRM
+              <Users className="h-4 w-4 mr-1.5" /> People
             </TabsTrigger>
             <TabsTrigger value="health" data-testid="tab-health">
               <Activity className="h-4 w-4 mr-1.5" /> Health
@@ -484,7 +484,7 @@ export default function RelationshipsPage() {
               </div>
             </div>
 
-            {peopleLoading ? (
+            {loadError || fetchStatus==="paused" ? <div className="p-4 space-y-2" role="alert"><p>Relationships unavailable. Check your connection.</p><button className="text-primary underline py-2" onClick={()=>void retryLoad()}>Retry people</button></div> : peopleLoading ? (
               <div className="text-sm text-muted-foreground py-12 text-center">Loading…</div>
             ) : peopleList.length === 0 ? (
               <Card className="border-dashed">

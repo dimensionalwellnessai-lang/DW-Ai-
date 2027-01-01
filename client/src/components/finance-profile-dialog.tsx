@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -68,6 +69,7 @@ const SPENDING_BOUNDARIES = [
 ];
 
 export function FinanceProfileDialog({ open, onClose, onComplete }: FinanceProfileDialogProps) {
+  const ownerId=useAuth().user?.id;
   const [step, setStep] = useState(0);
   const [profile, setProfile] = useState<FinanceProfile>({
     budgetTier: null,
@@ -83,7 +85,7 @@ export function FinanceProfileDialog({ open, onClose, onComplete }: FinanceProfi
 
   useEffect(() => {
     if (open) {
-      const existing = getFinanceProfile();
+      const existing = getFinanceProfile(ownerId);
       if (existing) {
         setProfile(existing);
       }
@@ -92,7 +94,7 @@ export function FinanceProfileDialog({ open, onClose, onComplete }: FinanceProfi
   }, [open]);
 
   const handleComplete = () => {
-    saveFinanceProfile(profile);
+    saveFinanceProfile(profile,ownerId);
     onComplete();
   };
 

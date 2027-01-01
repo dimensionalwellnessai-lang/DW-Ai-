@@ -141,8 +141,8 @@ export default function LibraryPage() {
   const [addItem, setAddItem] = useState<AddToSheetItem | null>(null);
   const [detailItem, setDetailItem] = useState<SavedContent | null>(null);
 
-  const { data: items = [], isLoading } = useQuery<SavedContent[]>({
-    queryKey: ["/api/library"],
+  const { data: items = [], isLoading, isError: loadError, refetch: retryLoad, fetchStatus } = useQuery<SavedContent[]>({
+    queryKey: ["/api/library"], retry: false,
   });
 
   const removeMutation = useMutation({
@@ -198,7 +198,7 @@ export default function LibraryPage() {
       </div>
 
       <main className="flex-1 overflow-y-auto p-4">
-        {isLoading ? (
+        {loadError || fetchStatus==="paused" ? <div className="p-4 space-y-2" role="alert"><p>Saved items unavailable. Check your connection.</p><button className="text-primary underline py-2" onClick={()=>void retryLoad()}>Retry library</button></div> : isLoading ? (
           <div className="grid gap-3">
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-24 w-full rounded-lg" />

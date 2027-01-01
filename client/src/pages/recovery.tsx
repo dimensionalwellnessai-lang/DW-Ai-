@@ -1,3 +1,4 @@
+import { recoverySteps } from "@/lib/recovery-steps";
 import { scheduleDeviceActivity } from "@/lib/calendar-records";
 import { JourneyLink } from "@/lib/journey-navigation";
 import { useAuth } from "@/hooks/use-auth";
@@ -69,7 +70,7 @@ const ENERGY_ADAPTIVE_PICKS: Record<EnergyLevel, EnergyAdaptivePick[]> = {
       title: "Evening Wind-Down",
       duration: 10,
       tag: "Wind-Down",
-      why: "Notice if you need nervous system balance. You can shorten or skip if needed."
+      why: "Dim distractions and settle into a comfortable position."
     },
     {
       id: "low-3",
@@ -85,7 +86,7 @@ const ENERGY_ADAPTIVE_PICKS: Record<EnergyLevel, EnergyAdaptivePick[]> = {
       title: "Active Recovery Stretch",
       duration: 15,
       tag: "Stretch",
-      why: "Notice that you have enough energy for gentle movement. This keeps things balanced."
+      why: "Try seated shoulder circles and a gentle leg stretch. Pause whenever you need to."
     },
     {
       id: "med-2",
@@ -108,14 +109,14 @@ const ENERGY_ADAPTIVE_PICKS: Record<EnergyLevel, EnergyAdaptivePick[]> = {
       title: "Deep Tissue Self-Massage",
       duration: 20,
       tag: "Massage",
-      why: "Notice that your energy is up. Use some of it to release tension and support recovery."
+      why: "Explore light pressure on your forearm. Stop if it feels uncomfortable."
     },
     {
       id: "high-2",
       title: "Mobility Flow",
       duration: 15,
       tag: "Stretch",
-      why: "Notice if you want to support long-term recovery. This prevents tightness."
+      why: "Move slowly and stay within a comfortable range."
     },
     {
       id: "high-3",
@@ -297,7 +298,7 @@ export function RecoveryPage() {
       type: "workout",
       title: item.title,
       description: item.why,
-      data: { duration: item.duration, tag: item.tag },
+      data: { duration: item.duration, tag: item.tag, steps: recoverySteps(item.title) },
       tags: [item.tag.toLowerCase(), "recovery"],
     }, ownerId);
     setSavedRecovery([saved, ...savedRecovery]);
@@ -312,7 +313,7 @@ export function RecoveryPage() {
       type: "workout",
       title: item.title,
       description: item.description,
-      data: { duration: item.duration, category: item.category },
+      data: { duration: item.duration, category: item.category, steps: recoverySteps(item.title) },
       tags: [item.tag.toLowerCase(), "recovery"],
     }, ownerId);
     setSavedRecovery([saved, ...savedRecovery]);
@@ -359,7 +360,7 @@ export function RecoveryPage() {
       recurrenceEndDate: null,
       relatedFoundationIds: [],
       tags,
-      }, "recovery", "/recovery");
+      }, "recovery", "/recovery", recoverySteps(pendingCalendarItem.title));
     } catch {
       toast({ title: "Calendar couldn’t confirm the save", description: "Try again when connected.", variant: "destructive" });
       return;

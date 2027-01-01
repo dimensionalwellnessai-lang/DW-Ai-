@@ -166,8 +166,8 @@ export default function ProjectsPage() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
 
-  const { data: projects = [], isLoading } = useQuery<Project[]>({
-    queryKey: ["/api/projects"],
+  const { data: projects = [], isLoading, isError: loadError, refetch: retryLoad, fetchStatus } = useQuery<Project[]>({
+    queryKey: ["/api/projects"], retry: false,
   });
 
   const createMutation = useMutation({
@@ -258,7 +258,7 @@ export default function ProjectsPage() {
         </div>
 
         {/* List */}
-        {isLoading ? (
+        {loadError || fetchStatus==="paused" ? <div className="p-4 space-y-2" role="alert"><p>Projects unavailable. Check your connection.</p><button className="text-primary underline py-2" onClick={()=>void retryLoad()}>Retry projects</button></div> : isLoading ? (
           <div className="space-y-2.5">
             {[1, 2, 3].map((i) => (
               <Card key={i} className="animate-pulse">

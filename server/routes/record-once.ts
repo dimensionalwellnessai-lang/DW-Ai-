@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db";
 import {
+  tasks,
+  type InsertTask,
   mealLogs,
   workoutSessions,
   mealPlans,
@@ -81,4 +83,15 @@ export async function recordPractice(input: InsertWorkoutSession, key?: string) 
       .where(and(eq(workoutSessions.id, id), eq(workoutSessions.userId, input.userId)));
     return sameFields(existing, input) ? existing : null;
   });
+}
+
+// Limit retriable task creation to the explicit fields on a dimension step.
+export async function recordDimensionStep(input:InsertTask,requestId:string) {
+  const {userId,title,dimensionTags}=input;
+  const id=receiptId("dimension-step",userId,requestId);
+  const [created]=await db.insert(tasks).values({id,userId,title,dimensionTags})
+    .onConflictDoNothing({target:tasks.id}).returning();
+  if(created)return created;
+  const [prior]=await db.select().from(tasks).where(and(eq(tasks.id,id),eq(tasks.userId,userId)));
+  return prior && prior.title===title && isDeepStrictEqual(prior.dimensionTags,dimensionTags)?prior:null;
 }

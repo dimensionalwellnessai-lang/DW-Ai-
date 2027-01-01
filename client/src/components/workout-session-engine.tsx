@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -396,13 +397,19 @@ export function WorkoutSessionEngine({
   // ── State ──────────────────────────────────────────────────────────────────
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [currentIdx, setCurrentIdx] = useState(0);
-  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [logs, setLogs] = useState<Record<number, Partial<LoggedStep>>>({});
   const [showAnimation, setShowAnimation] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [sessionStarted, setSessionStarted] = useState(false);
   const [sessionFinished, setSessionFinished] = useState(false);
   const sessionStartTime = useRef<number>(0);
+  const owner = useAuth().user?.id;
+  const requestId = useRef("");
+  const finishedAt = useRef<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [initialVoice, setInitialVoice] = useState<boolean|null>(null);
 
   const currentStep = config.steps[currentIdx];
   const totalSteps = config.steps.length;
@@ -411,17 +418,17 @@ export function WorkoutSessionEngine({
   const createSession = useMutation({
     mutationFn: (body: object) =>
       apiRequest("POST", "/api/workout-sessions", body).then((r) => r.json()),
-    onSuccess: (data: { id: string }) => {
-      setSessionId(data.id);
-    },
+    retry: false, networkMode: "always",
   });
 
   const updateSession = useMutation({
+    networkMode: "always",
     mutationFn: ({ id, body }: { id: string; body: object }) =>
       apiRequest("PATCH", `/api/workout-sessions/${id}`, body),
   });
 
   const logStep = useMutation({
+    networkMode: "always", scope: { id: "workout-manual-steps" },
     mutationFn: ({
       id,
       stepIndex,
@@ -444,7 +451,7 @@ export function WorkoutSessionEngine({
       if (!isAuthenticated || !sessionId) return;
       const log = logs[stepIdx] ?? {};
       const step = config.steps[stepIdx];
-      logStep.mutate({
+      return logStep.mutateAsync({
         id: sessionId,
         stepIndex: stepIdx,
         body: {
@@ -471,23 +478,43 @@ export function WorkoutSessionEngine({
       setLogs({});
       setSessionStarted(false);
       setSessionFinished(false);
+      requestId.current = crypto.randomUUID();
+      finishedAt.current = null;
+      setInitialVoice(null);
+      setVoiceEnabled(false);
+      setSaveError("");
+      setSaving(false);
       setSessionId(null);
     }
-  }, [open, config.title, config.sessionType, config.workoutPlanId, config.steps.length]);
+  }, [open, owner, config.title, config.sessionType, config.workoutPlanId, config.steps.length]);
 
-  function handleStart() {
+  async function handleStart() {
+    if(saving) return;
+    const key = requestId.current;
+    if (isAuthenticated) {
+      if (!owner) return;
+      setSaveError("");
+      setSaving(true);
+      setInitialVoice(voiceEnabled);
+      try {
+        const session = await createSession.mutateAsync({
+          title: config.title, sessionType: config.sessionType,
+          workoutPlanId: config.workoutPlanId ?? null,
+          voiceCoachEnabled: initialVoice ?? voiceEnabled,
+          requestId: key, expectedOwner: owner,
+        });
+        if (requestId.current !== key || !session.id || session.userId!==owner) return;
+        setSessionId(session.id);
+      } catch {
+        if (requestId.current === key) setSaveError("Couldn’t confirm the start. Reconnect and tap Start again.");
+        return;
+      } finally {
+        if (requestId.current === key) setSaving(false);
+      }
+    }
     setSessionStarted(true);
     sessionStartTime.current = Date.now();
     speak(`Starting ${config.title}. Let's go!`, voiceEnabled);
-
-    if (isAuthenticated) {
-      createSession.mutate({
-        title: config.title,
-        sessionType: config.sessionType,
-        workoutPlanId: config.workoutPlanId ?? null,
-        voiceCoachEnabled: voiceEnabled,
-      });
-    }
   }
 
   function handleMarkComplete() {
@@ -529,7 +556,7 @@ export function WorkoutSessionEngine({
 
   function handleNext() {
     // Persist current step if not yet done
-    persistStep(currentIdx);
+    persistStep(currentIdx)?.catch(()=>setSaveError('Step pending. Finish will retry your entries.'));
 
     if (currentIdx < totalSteps - 1) {
       const nextIdx = currentIdx + 1;
@@ -541,28 +568,38 @@ export function WorkoutSessionEngine({
     }
   }
 
-  function handleFinish() {
-    setSessionFinished(true);
-    const durationSeconds = Math.round((Date.now() - sessionStartTime.current) / 1000);
-    speak("Great work! Session complete.", voiceEnabled);
-
-    if (isAuthenticated && sessionId) {
-      updateSession.mutate({
-        id: sessionId,
-        body: {
-          status: "completed",
-          completedAt: new Date().toISOString(),
-          durationSeconds,
-        },
-      });
-      queryClient.invalidateQueries({ queryKey: ["/api/workout-sessions"] });
-    }
-
+  async function handleFinish() {
+    if (saving) return;
+    const key = requestId.current;
     if (isAuthenticated) {
-      toast({ title: "Session complete! 💪", description: "Your workout has been saved." });
-    } else {
-      toast({ title: "Session complete! 💪", description: "Session finished. Sign in to save your history." });
+      if (!sessionId || !owner) return;
+      setSaveError("");
+      setSaving(true);
+      finishedAt.current ??= Date.now();
+      try {
+        for (const idx of Object.keys(logs)) {
+          if (requestId.current !== key) return;
+          await persistStep(Number(idx));
+        }
+        if (requestId.current !== key) return;
+        await updateSession.mutateAsync({ id: sessionId, body: {
+          status: "completed", completedAt: new Date(finishedAt.current).toISOString(),
+          durationSeconds: Math.round((finishedAt.current-sessionStartTime.current)/1000),
+        }});
+        if (requestId.current !== key) return;
+        for (const path of ["/api/workout-sessions","/api/workout-sessions/analytics"]) {
+          void queryClient.invalidateQueries({queryKey:[path]});
+        }
+      } catch {
+        if (requestId.current === key) setSaveError("Couldn’t confirm your save. Stay here, reconnect and tap Finish Session again.");
+        return;
+      } finally {
+        if (requestId.current === key) setSaving(false);
+      }
     }
+    setSessionFinished(true);
+    speak("Great work! Session complete.", voiceEnabled);
+    toast({title:"Session complete", description: isAuthenticated ? "Saved to workout history." : "Guest session finished on this device."});
   }
 
   function handleSkip() {
@@ -584,7 +621,7 @@ export function WorkoutSessionEngine({
             {totalSteps} steps · {STEP_TYPE_LABELS[config.sessionType]}
           </p>
           <p className="text-sm">
-            Voice coach will guide you through each step.
+            {voiceEnabled ? "Audio cues need a connection. Written steps stay available." : "Follow the written steps at your own pace. Voice is off."}
           </p>
         </div>
         <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
@@ -610,12 +647,13 @@ export function WorkoutSessionEngine({
             )}
             <Label className="text-sm">Voice coach</Label>
             <Switch
-              checked={voiceEnabled}
-              onCheckedChange={setVoiceEnabled}
+              aria-label="Voice coach" checked={voiceEnabled}
+              disabled={saving} onCheckedChange={setVoiceEnabled}
             />
           </div>
         </div>
-        <Button className="w-full" onClick={handleStart}>
+        {saveError && <p role="alert">{saveError}</p>}
+        <Button className="w-full" disabled={saving} onClick={handleStart}>
           <Play className="h-4 w-4 mr-2" />
           Start Session
         </Button>
@@ -728,12 +766,13 @@ export function WorkoutSessionEngine({
               </Button>
             </>
           ) : (
-            <Button variant="default" onClick={handleFinish} className="flex-1">
+            <Button variant="default" disabled={saving} onClick={handleFinish} className="flex-1">
               Finish Session
             </Button>
           )}
         </div>
 
+        {(saveError || logStep.isError) && <p role="alert">{saveError || "Step pending. Finish will retry your entries."}</p>}
         {/* Voice toggle */}
         <div className="flex items-center gap-2 pt-1">
           {voiceEnabled ? (
@@ -743,7 +782,7 @@ export function WorkoutSessionEngine({
           )}
           <Label className="text-xs text-muted-foreground">Voice coach</Label>
           <Switch
-            checked={voiceEnabled}
+            aria-label="Voice coach" checked={voiceEnabled}
             onCheckedChange={(v) => {
               setVoiceEnabled(v);
               if (v) speak("Voice coach enabled.", true);
@@ -756,11 +795,11 @@ export function WorkoutSessionEngine({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(v) => { if (!v) { stopTTS(); onClose(); } }}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <Dialog open={open} onOpenChange={(v) => { if (!v && !saving) { stopTTS(); onClose(); } }}>
+        <DialogContent className="dw-guided-dialog w-[calc(100%-24px)] max-w-lg max-h-[90dvh] overflow-y-auto p-5">
           <DialogHeader>
-            <div className="flex items-center justify-between">
-              <DialogTitle className="pr-6">{config.title}</DialogTitle>
+            <div className="flex items-center justify-between pr-8 text-left">
+              <DialogTitle className="min-w-0 break-words pr-2">{config.title}</DialogTitle>
               <div className="flex items-center gap-1">
                 {isAuthenticated && (
                   <Button
@@ -768,7 +807,7 @@ export function WorkoutSessionEngine({
                     size="icon"
                     className="h-8 w-8"
                     onClick={() => setShowHistory(true)}
-                    title="Session history"
+                    aria-label="Session history" title="Session history"
                   >
                     <History className="h-4 w-4" />
                   </Button>

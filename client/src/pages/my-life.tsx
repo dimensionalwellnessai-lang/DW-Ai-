@@ -1,3 +1,4 @@
+import { DimensionPlan } from "@/features/lake/DimensionPlan";
 /**
  * My Life — the user's core life system.
  *
@@ -286,6 +287,7 @@ export default function MyLifePage() {
             </div>
             <DestinationList items={LIFE_AREA_LINKS[selectedArea.id] ?? []} />
           </> : <>
+            <DimensionPlan/>
             <JourneyLink href="/life-blueprint" className="flex items-center gap-4 rounded-2xl border border-border/70 bg-gradient-to-b from-primary/[0.08] to-card p-4">
               <div className="relative flex size-20 shrink-0 items-center justify-center" aria-hidden="true">
                 <div className="absolute inset-0 rounded-full border border-primary/30" />

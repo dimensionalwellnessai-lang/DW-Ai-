@@ -286,6 +286,10 @@ try {
   await dialog.getByRole("button",{name:"Close",exact:true}).tap();
   await dialog.waitFor({ state: "hidden" });
   assert.equal((await api("/api/life-os/together/calendar-outcomes")).filter(row => row.status === "completed").length, 1);
+  const workouts=(await api("/api/workout-sessions")).filter(row=>row.title===workoutTitle);
+  assert.equal(workouts.length,1);
+  assert.equal(workouts[0].status,"completed");
+  assert.equal((await api("/api/workout-sessions/analytics")).totalSessions,1);
   const today = await api("/api/operating-cycle/agenda?date=" + fixtureDay + "&timezone=America%2FLos_Angeles");
   assert.equal(today.items.find(row => row.calendarEventId === owned.id)?.completed, true);
   const projection = await api("/api/transitions");

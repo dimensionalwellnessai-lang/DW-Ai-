@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
-import { calendarEvents, guidedCalendarReports, users } from "@shared/schema";
+import { calendarEvents, guidedCalendarReports, users, workoutSessions } from "@shared/schema";
 import { begin, change, starter, type RecordState, type TogetherWorkspaceState } from "@shared/together";
 import { guidedCalendarSource } from "@shared/guided-calendar-outcome";
 import type { CalendarOccurrenceView } from "@shared/calendar-occurrence";
@@ -50,6 +50,7 @@ describe.skipIf(!url)("guided calendar outcome persistence", () => {
   afterAll(async () => {
     if (server) await new Promise<void>(resolve => server.close(() => resolve()));
     if (!dbModule) return;
+    await dbModule.db.delete(workoutSessions).where(inArray(workoutSessions.userId, [owner, other]));
     await dbModule.db.delete(calendarEvents).where(inArray(calendarEvents.userId, [owner, other]));
     await dbModule.db.delete(users).where(inArray(users.id, [owner, other]));
     await dbModule.pool.end();
@@ -198,6 +199,14 @@ describe.skipIf(!url)("guided calendar outcome persistence", () => {
     expect((await request(other, path + "/resume", "POST", { ...resume, expectedOwner: owner })).status).toBe(409);
     const receipt = await request(owner, path + "/calendar-outcome", "POST", { revision: switched.revision, status: "completed" });
     expect(receipt.status).toBe(200);
+    const history = () => db.select().from(workoutSessions).where(eq(workoutSessions.userId,owner));
+    const firstSave = await history();
+    expect(firstSave).toMatchObject([{title:event.title,status:"completed"}]);
+    expect((await request(owner,path+"/calendar-outcome","POST",{
+      revision:switched.revision,status:"completed"
+    })).status).toBe(200);
+    expect(await history()).toEqual(firstSave);
+    expect(await db.select().from(workoutSessions).where(eq(workoutSessions.userId,other))).toHaveLength(0);
     expect((await request(owner, path + "/resume", "POST", resume)).status).toBe(409);
     const recovered = await request(owner, path + "/resume", "POST", { ...resume, revision: (await read()).revision });
     expect(recovered.status).toBe(200);
@@ -208,6 +217,14 @@ describe.skipIf(!url)("guided calendar outcome persistence", () => {
     // A caller with the original exact plan also resumes its canonical saved record.
     await write((await read()).revision, begin(workout.plan));
     expect((await read()).session?.calendarReceipt?.status).toBe("completed");
+    const correct = async (status: "partial"|"completed") => {
+      const response = await request(owner,path+"/calendar-outcome","POST",{revision:(await read()).revision,status});
+      expect(response.status).toBe(200);
+    };
+    await correct("partial");
+    expect(await history()).toHaveLength(0);
+    await correct("completed");
+    expect(await history()).toMatchObject([{id:firstSave[0].id,title:event.title,status:"completed"}]);
     const resumedByPlan = await write((await read()).revision, begin(studyPlan));
     expect(resumedByPlan.session).toEqual(study);
     const cleared = await write(resumedByPlan.revision, null);

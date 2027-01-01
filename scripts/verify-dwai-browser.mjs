@@ -12,6 +12,19 @@ const db = new URL(process.env.DATABASE_URL ?? "postgres://invalid");
 if (process.env.DWAI_DISPOSABLE_DB !== "YES" || !["127.0.0.1","localhost"].includes(origin.hostname) ||
     !["127.0.0.1","localhost"].includes(db.hostname) || db.username !== "dwai_test" ||
     !/^\/dwai_[a-z0-9_]+$/.test(db.pathname) || origin.protocol !== "http:") throw Error("Disposable local environment required.");
+// The old five-tab fixture is retained for its original bundle. Do not silently
+// ignore private input or an explicitly requested pose-model verification.
+if (process.env.DWAI_LEGACY_NAV_FIXTURE!=="1"){
+  if(process.env.DWAI_POSE_MODEL_PATH || process.env.DWAI_PRIVATE_FIXTURE)throw Error("These optional fixtures require their original test bundle.");
+  console.log("Current navigation. Historical orbit, import and private fixture scenarios are separate.");
+  process.env.DWAI_HTTP_ORIGIN=origin.origin;
+  await import("./verify-dwai-lake.mjs");
+  if (!process.exitCode) await import("./verify-dwai-continuity.mjs");
+  if (!process.exitCode) {
+    process.env.DWAI_REVIEW_PATH="activity";
+    await import("./verify-dwai-workspaces.mjs");
+  }
+}else{
 const browser = await chromium.launch({
   ...(process.env.DWAI_CHROMIUM_PATH ? {executablePath:process.env.DWAI_CHROMIUM_PATH} : {}),
   headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--disable-gpu"],
@@ -850,3 +863,4 @@ try{
  else console.error("Failure category (private fixture enabled):",e.name, e instanceof assert.AssertionError ? e.operator : "UI or API");
  process.exitCode=1;
 }finally{await browser.close();}
+}

@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { TogetherButton } from "@/components/together";
 import { cue } from "@shared/together";
 import { useState, useRef, useEffect, useMemo } from "react";
@@ -195,10 +196,11 @@ interface ChatMessage { role: "user" | "assistant"; content: string; }
 // ══════════════════════════════════════════════════════════════════════
 
 export default function FinancesPage() {
+  const ownerId=useAuth().user?.id;
   usePageMeta("Finances", "Track your budget, manage spending, and build financial wellness.");
   const queryClient = useQueryClient();
   const [profileOpen, setProfileOpen] = useState(false);
-  const [financeProfile, setFinanceProfile] = useState<FinanceProfile | null>(getFinanceProfile());
+  const [financeProfile, setFinanceProfile] = useState<FinanceProfile | null>(getFinanceProfile(ownerId));
   const [activeTab, setActiveTab] = useState("overview");
   const financeSummary = queryClient.getQueryData<Summary>(["/api/finance/summary"]);
 
@@ -244,7 +246,7 @@ export default function FinancesPage() {
       <FinanceProfileDialog
         open={profileOpen}
         onClose={() => setProfileOpen(false)}
-        onComplete={() => { setFinanceProfile(getFinanceProfile()); setProfileOpen(false); }}
+        onComplete={() => { setFinanceProfile(getFinanceProfile(ownerId)); setProfileOpen(false); }}
       />
     </div>
   );
@@ -255,9 +257,10 @@ export default function FinancesPage() {
 // ══════════════════════════════════════════════════════════════════════
 
 function OverviewTab({ profile, onViewAllGoals }: { profile: FinanceProfile | null; onViewAllGoals: () => void }) {
-  const { data: summary, isLoading } = useQuery<Summary>({ queryKey: ["/api/finance/summary"] });
+  const { data: summary, isLoading, isError: loadError, refetch: retryLoad, fetchStatus } = useQuery<Summary>({ retry: false, queryKey: ["/api/finance/summary"] });
   const { data: netWorthSeries } = useQuery<NetWorthPoint[]>({ queryKey: ["/api/finance/net-worth"] });
 
+  if (loadError || fetchStatus==="paused") return <div className="p-4 space-y-2" role="alert"><p>Finances unavailable. Check your connection.</p><button className="text-primary underline py-2" onClick={()=>void retryLoad()}>Retry finances</button></div>;
   if (isLoading || !summary) {
     return <div className="grid gap-4 md:grid-cols-3"><Skeleton className="h-32" /><Skeleton className="h-32" /><Skeleton className="h-32" /></div>;
   }

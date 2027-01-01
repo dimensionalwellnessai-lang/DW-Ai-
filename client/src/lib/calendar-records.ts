@@ -74,10 +74,11 @@ export async function scheduleDeviceActivity(
   event: Omit<DeviceCalendarEvent, "id" | "createdAt" | "updatedAt">,
   eventType: string,
   linkedRoute?: string,
+  guidedSteps?: string[],
 ) {
   const auth = queryClient.getQueryData<{ user?: { id: string } } | null>(["/api/auth/me"]);
   if (auth === null) return saveCalendarEvent(event);
   if (!auth?.user?.id) throw new Error("Calendar account not verified");
-  const draft = { ...localCalendarDraft(event), eventType, linkedRoute };
+  const draft = { ...localCalendarDraft(event), eventType, linkedRoute, ...(guidedSteps?.length ? {linkedMeta:{guidedSteps}} : {}) };
   return createCalendarEvent(draft, await calendarImportKey(draft), auth.user.id);
 }

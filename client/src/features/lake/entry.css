@@ -74,3 +74,46 @@
 .dw-planning .dw-entry-sky nav>span:first-child{justify-self:start}
 .dw-planning [data-tour=settings]>div:has([id=setting-appearance]){min-width:0}
 .dw-planning :is([data-testid^="card-workout-"],[data-testid^="shopping-item-"]) {overflow-wrap:anywhere}
+
+.dw-work-focus{display:grid;gap:.6rem;padding:1rem 0;border-bottom:1px solid #acead435;overflow-wrap:anywhere}
+.dw-work-focus h2{font:600 1.65rem/1.15 var(--dw-serif)}
+.dw-work-focus small{color:#b3d8d3;font-size:.9rem}
+.dw-work-focus :is(a,button){color:#a3f4d1;min-height:44px;display:inline-flex;justify-content:center;flex-direction:column;text-align:left}
+.dw-work-focus .dw-go{background:#a3f4d1;color:#032d30;padding:.6rem 1.1rem;border-radius:2rem;justify-self:start;font-weight:600}
+
+.dw-plan-step{display:grid;gap:.4rem;padding:1rem 0;border-bottom:1px solid rgb(165 240 214/.33)}
+.dw-plan-step h2{font:600 1.45rem/1.2 var(--dw-serif);margin:0}
+.dw-plan-step :is(a,button,summary){color:#a2f4d4;min-height:44px;align-content:center}
+.dw-plan-step button.dw-primary{color:#062e2f}
+.dw-plan-step :is(select,textarea){display:block;width:100%;background:#103f40;color:white;border:1px solid #699995;border-radius:14px;padding:10px}
+.dw-plan-step small{font-size:.9rem;color:#c3ddd9}
+.dw-guided-dialog{color-scheme:dark;--background:187 67% 11%;--foreground:45 55% 96%;--muted:177 39% 18%;--muted-foreground:164 35% 83%;--border:182 24% 33%;--primary:150 85% 82%;--primary-foreground:184 72% 11%;--secondary:180 33% 21%;--secondary-foreground:156 61% 92%;background:#022f33;color:#fff6e9;border:1px solid #50827b;overflow-wrap:anywhere}
+.dw-guided-dialog h3{font:600 1.6rem/1.15 Georgia,serif}
+.dw-guided-dialog button:not([aria-label=Close],[role=switch]){height:auto;min-height:42px;white-space:normal}
+.dw-guided-dialog progress{accent-color:#a3f4d1;appearance:none;height:6px;overflow:hidden;border:0;border-radius:10px;background:#335058}
+.dw-guided-dialog progress::-webkit-progress-bar{background:#335058}
+.dw-guided-dialog progress::-webkit-progress-value{background:#a3f4d1;border-radius:10px}
+.dw-guided-dialog progress::-moz-progress-bar{background:#a3f4d1}
+.dw-guided-dialog :is(input,select,textarea){font-size:16px;min-height:42px}
+.dw-guided-dialog input[type=checkbox]{min-height:0}
+
+/* Headers and relationship status labels stay legible on the dark lake in both app themes. */
+.dw-planning .dw-plan-title button.bg-primary,
+.dw-planning .dw-plan-title button.bg-primary:hover {
+  color: #062e2f;
+  background: #a3f4d1;
+}
+.dw-planning .dw-relationships :is(.text-emerald-600,.text-emerald-700) {color:#8af3cf}
+.dw-planning .dw-relationships :is(.text-slate-600,.text-slate-700) {color:#d5e5f0}
+.dw-planning .dw-relationships :is(.text-violet-600,.text-violet-700) {color:#d9c5ff}
+.dw-planning .dw-relationships :is(.text-amber-600,.text-amber-700) {color:#ffd387}
+.dw-planning .dw-relationships [role=tab] {min-width:0;padding-inline:.2rem}
+@media(max-width:375px) {
+  .dw-planning .dw-relationships [role=tab] svg {display:none}
+}
+
+/* Keep filled actions readable even when a touch leaves a sticky hover state. */
+:is(.dw-guided-dialog,.dw-planning) .hover-elevate.bg-primary:hover {
+  color:#062e2f;
+  background-color:#88e8c5;
+}

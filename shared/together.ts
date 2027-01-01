@@ -93,6 +93,14 @@ export const sessionSchema = z
     plan: planSchema,
     entryPlan: planSchema.optional(),
     logKey: z.string().uuid().optional(),
+    workoutReceipt: z.string().datetime().optional(),
+    workoutSets: z.array(z.object({
+      step: z.number().int().min(0).max(99),
+      reps: z.number().int().min(1).max(10000).optional(),
+      seconds: z.number().int().min(1).max(86400).optional(),
+      load: z.number().min(0).max(5000).optional(),
+      unit: z.enum(["lb", "kg"]),
+    }).strict().refine(set => (set.reps == null) !== (set.seconds == null))).max(300).optional(),
     index: z.number().int().nonnegative(),
     remaining: z.number().int().min(0).max(86400),
     deadline: z.number().int().positive().nullable(),
@@ -106,6 +114,7 @@ export const sessionSchema = z
   .strict()
   .refine(
     (s) =>
+      (!s.workoutSets || (s.plan.kind === "workout" && s.workoutSets.every(set => set.step < s.plan.steps.length))) &&
       s.index === s.marks.length &&
       s.index <= s.plan.steps.length &&
       (!s.entryPlan || (!isScheduledPlan(s.plan) && !isScheduledPlan(s.entryPlan) && s.entryPlan.kind === s.plan.kind)) &&

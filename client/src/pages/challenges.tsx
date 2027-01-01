@@ -247,7 +247,7 @@ export function ChallengesPage() {
   });
   const gtky = getGettingToKnowYou();
   const bodyProfile = getBodyProfile(ownerId);
-  const financeProfile = getFinanceProfile();
+  const financeProfile = getFinanceProfile(ownerId);
   const userMood = getSoftOnboardingMood();
   
   const userNeeds = gtky?.currentNeeds || [];

@@ -1,6 +1,8 @@
 import { isCalendarEntryPath } from "@/lib/onboarding";
 
 const planningPages = new Set([
+  "/projects", "/relationships", "/community", "/spiritual", "/cosmic", "/cosmic-insights",
+  "/goals", "/library", "/values-rules-profile", "/mood-tracker", "/finances", "/plans", "/feed",
   "/day/start",
   "/my-life",
   "/my-plan",
@@ -10,5 +12,5 @@ const planningPages = new Set([
 ]);
 
 export function isPlanningPage(path: string) {
-  return path.startsWith("/routines/") || isCalendarEntryPath(path) || planningPages.has(path);
+  return path.startsWith("/plans/") || path.startsWith("/community/") || path.startsWith("/routines/") || isCalendarEntryPath(path) || planningPages.has(path);
 }

@@ -1,3 +1,4 @@
+import { WorkoutWeek } from "@/features/lake/WorkoutRecords";
 import { calendarEventHref } from "@/lib/calendar-view";
 import { calendarDate } from "@/lib/calendar-activity";
 import { JourneyLink } from "@/lib/journey-navigation";
@@ -35,7 +36,8 @@ function WeekDetails({week,review,summary}:{week:CycleSnapshot["week"];review:bo
   return <>
     <p className="text-xs text-muted-foreground">{week.startDate} – {week.endDate} · local week</p>
     {week.scheduleUncertain && <p role="status" className="text-xs">Some schedule sources are incomplete or stale. Free time is unconfirmed.</p>}
-    {review && <GuidedCalendarWeek reports={week.guidedCalendarReports ?? []} />}
+    {review && <>{!!week.guidedCalendarReports?.length && <GuidedCalendarWeek reports={week.guidedCalendarReports} />}
+      <WorkoutWeek start={week.startDate} end={week.endDate} reports={week.guidedCalendarReports??[]} /></>}
     {milestones.length > 0 && <ul className="divide-y divide-border/60">{milestones.map(m => <li key={m.id}>
       <JourneyLink href={`/plans/${encodeURIComponent(m.projectId)}?` + new URLSearchParams({ view: "milestones", milestone: m.id })} className="flex items-center justify-between gap-3 py-3 text-sm">
         <span className="size-1.5 shrink-0 rounded-full bg-primary/70" aria-hidden="true" />

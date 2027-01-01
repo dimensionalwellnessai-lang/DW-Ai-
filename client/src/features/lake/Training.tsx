@@ -1,3 +1,4 @@
+import { WorkoutFocus, workoutDetails, workoutDate, loggedTime } from "@/features/lake/WorkoutRecords";
 import { useEffect, useState, useRef } from "react";
 import { useSearch } from "wouter";
 import { Camera, ChevronRight, Dumbbell } from "lucide-react";
@@ -166,6 +167,7 @@ export default function Training({ area }: { area: string }) {
           History <ChevronRight size={17} />
         </JourneyLink>
       </div>
+      <WorkoutFocus compact/>
       {resume ?? (
         <div className="dw-panel">
           <span className="dw-kicker">
@@ -556,6 +558,7 @@ function Practice({
 }
 
 function History() {
+  const selectedId=new URLSearchParams(useSearch()).get("record");
   const [range, choose] = useState(0);
   const sessions = useSessions();
   const complete = sessions.rows.filter((s) => s.status === "completed" && s.startedAt);
@@ -571,7 +574,7 @@ function History() {
     else if (range === 1) end.setMonth(end.getMonth() + 1);
     else end.setFullYear(end.getFullYear() + 1);
     const items = complete.filter(
-      (s) => +new Date(s.startedAt!) >= +start && +new Date(s.startedAt!) < +end
+      (s) => +workoutDate(s) >= +start && +workoutDate(s) < +end
     );
     const label = start.toLocaleDateString(
       undefined,
@@ -582,7 +585,7 @@ function History() {
   const max = Math.max(1, ...periods.map((p) => p.items.length));
   const [selected, select] = useState(-1);
   const list =
-    selected < 0
+    selectedId && selected < 0 && range===0 ? complete.filter(s=>s.id===selectedId) : selected < 0
       ? periods
           .flatMap((p) => p.items)
           .sort((a, b) => +new Date(b.startedAt!) - +new Date(a.startedAt!))
@@ -627,21 +630,24 @@ function History() {
           </button>
         ))}
       </div>
+      {selectedId&&<JourneyLink href="/wellness/history">Show all sessions</JourneyLink>}
       <small>Tap a period to filter. Includes completed records only.</small>
       <h2>
         {list.length} {list.length === 1 ? "session" : "sessions"}
         {list.some((s) => !!s.durationSeconds) &&
-          " · " + Math.ceil(list.reduce((v, s) => v + (s.durationSeconds ?? 0), 0) / 60) + " min"}
+          " · " + loggedTime(list.reduce((v, s) => v + (s.durationSeconds ?? 0), 0)) + " logged"}
       </h2>
       {sessions.isError && (
         <button onClick={() => sessions.refetch()}>History unavailable · Retry</button>
       )}
       {list.map((s) => (
-        <details key={s.id}>
+        <details key={s.id} open={s.id===selectedId} data-testid="training-record">
           <summary className="cursor-pointer">
-            {s.title} · {new Date(s.startedAt!).toLocaleDateString()}
+            {s.title} · {workoutDate(s).toLocaleDateString()}
           </summary>
-          {Array.isArray((s.metadata as any)?.lakeSets) ? (
+          {workoutDetails(s).sets.length ? workoutDetails(s).sets.map((set,i)=>
+            <p key={i}>{set.title} · {set.reps?set.reps+" reps":set.seconds+" sec"}{set.load!=null?" · "+set.load+" "+set.unit:""}</p>
+          ) : Array.isArray((s.metadata as any)?.lakeSets) ? (
             ((s.metadata as any).lakeSets as SetLog[]).map((l, i) => (
               <p key={i}>
                 {moves[l.move]?.[0]} · {l.reps} reps{" "}

@@ -30,7 +30,7 @@ import {
   type Activity,
   type Launch,
 } from "@shared/together";
-import { video, moves, timed, ids, logSchema } from "@shared/guided-workout";
+import { video } from "@shared/guided-workout";
 import { localDate } from "@shared/life-os";
 import type { CycleAgendaItem } from "@shared/operating-cycle";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
@@ -133,6 +133,7 @@ function Workspace({
   const offline = q.fetchStatus === "paused";
   const contextualPlan = isScheduledPlan(draft) ? draft : !editing && !showLast ? initial.plan : undefined;
   const scheduled = isScheduledPlan(contextualPlan);
+  const workoutContext=(contextualPlan??draft??s?.plan)?.kind==="workout";
   const contextLabel = contextualPlan?.calendarSource ? "From your calendar"
     : contextualPlan?.scheduledSource?.kind === "routine" ? "A scheduled routine"
       : "A scheduled task";
@@ -206,9 +207,11 @@ function Workspace({
   }
   const report = useMutation({
     mutationFn: async ({ revision, status }: { revision: number; status: GuidedCalendarStatus }) =>
-      (await apiRequest("POST", path + "/calendar-outcome", { revision, status })).json() as Promise<TogetherWorkspaceState>,
+      (await apiRequest("POST", path + (s?.plan.calendarSource ? "/calendar-outcome" : "/workout-outcome"), { revision, status, expectedOwner: owner })).json() as Promise<TogetherWorkspaceState>,
     onSuccess: (next, { status }) => {
       client.setQueryData(key, next);
+      for (const url of ["/api/workout-sessions", "/api/workout-sessions/analytics", "/api/operating-cycle", path + "/calendar-outcomes"])
+        void client.invalidateQueries({ queryKey:[url] });
       if (status === "continue_later") close();
     },
     onError: error => { conflict(true); E(parseApiError(error)); },
@@ -236,14 +239,14 @@ function Workspace({
         if (!v) dismiss();
       }}
     >
-      <DialogContent>
+      <DialogContent className="dw-guided-dialog">
         <DialogHeader className="pr-8 text-left">
           <DialogTitle>Do it with DW</DialogTitle>
           <DialogDescription>
-            {scheduled ? contextLabel : "One step at a time. Your saved session is private to this account."}
+            {scheduled ? contextLabel : workoutContext ? "Log the sets you do. You can pause and resume on this account." : "One step at a time. Your saved session is private to this account."}
           </DialogDescription>
         </DialogHeader>
-        {!scheduled && support.data && (
+        {!scheduled && !workoutContext && support.data && (
           <p className="text-xs text-muted-foreground">{supportCues[support.data.cue]}</p>
         )}
         {q.isError || stale ? (
@@ -753,6 +756,10 @@ function Runner({
               <p role="status">Time is up. Check where you are before continuing.</p>
             )}
           </div>
+          {s.plan.kind==="workout" && !step.rest && <>
+            {!step.move && <p className="text-sm text-muted-foreground">Manual practice · Follow the written step at your own pace. Skip unfamiliar movements.</p>}
+            <StepResults key={s.index} index={s.index} s={s} save={save} busy={busy}/>
+          </>}
           <fieldset disabled={busy} className="flex flex-wrap gap-2">
             {seconds > 0 && (
               <Button variant="secondary" onClick={() => action(s.deadline ? "pause" : "start")}>
@@ -853,10 +860,18 @@ function Runner({
       ) : (
         <>
           <p role="status">{feedback(s)}</p>
-          {s.logKey && <ReportedWorkout session={s} />}
-          <p className="text-sm">
-            Your session record is separate from workout, recipe and lesson completion.
-          </p>
+          {s.plan.kind==="workout" && <>
+            <p>{s.marks.filter(mark=>mark==="done").length} steps done · {s.workoutSets?.length??0} sets logged</p>
+            <details className="space-y-3">
+              <summary className="cursor-pointer py-2">Review or log sets</summary>
+              {s.plan.steps.map((item,index)=>item.rest?null:<div key={index}><p>{item.text}</p>
+                <StepResults index={index} s={s} busy={busy} save={save}/></div>)}
+            </details>
+            {!s.plan.calendarSource && (s.workoutReceipt ?
+             <><p role="status">Saved to workout history.</p>
+              <Button variant="outline" disabled={busy} onClick={()=>save(begin(s.plan))}>Start another session</Button></> :
+             <Button disabled={busy||(!s.marks.includes("done")&&!s.workoutSets?.length)} onClick={()=>reportOutcome("completed")}>Save to workout history</Button>)}
+          </>}
           <div className="flex flex-wrap gap-2">
             {(["easy", "right", "hard"] as const).map((e) => (
               <Button
@@ -888,7 +903,7 @@ function Runner({
       {s.plan.calendarSource && (
         <fieldset disabled={busy} className="space-y-2 rounded-lg border p-3">
           <legend className="text-sm font-medium">Report how it went</legend>
-          <p className="text-xs text-muted-foreground">Your report appears in Weekly Review.</p>
+          <p className="text-xs text-muted-foreground">{s.plan.kind==="workout" ? "I finished adds this workout to History and Weekly Review. Only the sets you enter count." : "Your report appears in Weekly Review."}</p>
           {s.calendarReceipt && (
             <p className="text-sm" role="status">Saved: {guidedCalendarStatusLabels[s.calendarReceipt.status]}</p>
           )}
@@ -920,61 +935,35 @@ function Runner({
   );
 }
 
-// The walk-through and the factual workout log have independent completion.
-function ReportedWorkout({ session }: { session: Session }) {
-  const client = useQueryClient();
-  const [raw, set] = useState<Record<string, string>>({});
-  const done = ids.filter((k) =>
-    session.plan.steps.some((st, i) => st.move === k && session.marks[i] === "done")
-  );
-  const entries = done
-    .filter((k) => raw[k]?.trim())
-    .map((move) => ({ move, values: raw[move].trim().split(/[, ]+/).map(Number) }));
-  const result = logSchema.safeParse({
-    requestId: session.logKey,
-    effort: session.effort === "right" ? "manageable" : session.effort,
-    entries,
-  });
-  const save = useMutation({
-    mutationFn: async () => {
-      if (!result.success) throw Error();
-      return apiRequest("POST", "/api/operating-cycle/workouts", result.data);
-    },
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ["/api/workout-sessions"] });
-      client.invalidateQueries({ queryKey: ["/api/operating-cycle/workouts"] });
-    },
-  });
-  if (!done.length) return null;
-  return (
-    <details>
-      <summary>Log actual workout results</summary>
-      <p>
-        Choose effort below. Enter only what you performed, using whole minutes or reps separated by
-        commas for each set. Leave unused movements blank. Only one log can be saved for this
-        session.
-      </p>
-      <fieldset disabled={save.isPending || save.isSuccess} className="space-y-2">
-        {done.map((k) => (
-          <label key={k} className="block">
-            {moves[k][0]} · {timed(k) ? "minutes" : "reps per set"}
-            <input
-              className="block border rounded p-2 bg-background w-full"
-              value={raw[k] || ""}
-              onChange={(e) => set({ ...raw, [k]: e.target.value })}
-            />
-          </label>
-        ))}
-        <Button disabled={!result.success} onClick={() => save.mutate()}>
-          Save to workout history
-        </Button>
-      </fieldset>
-      {save.isSuccess && <p role="status">Workout recorded.</p>}
-      {save.isError && (
-        <p role="alert">
-          Check workout history before retrying. A saved log cannot be overwritten here.
-        </p>
-      )}
-    </details>
-  );
+function StepResults({s,save,busy,index}:{s:Session;save:(s:Session)=>void;busy:boolean;index:number}){
+ const [quantity,change]=useState("");
+ const [unit,pick]=useState<"lb"|"kg">("lb");
+ const [load,weight]=useState("");
+ const text=s.plan.steps[index].text;
+ const [seconds,mode]=useState(/\b(min|minute|seconds?|sec|hold)\b/i.test(text));
+ const all=s.workoutSets??[];
+ const logged=all.filter(set=>set.step===index);
+ const target=text.match(/(\d+)\s*sets?\b/i)?.[1];
+ const valid=Number.isInteger(+quantity)&&+quantity>0&&+quantity<=(seconds?86400:10000)&&(!load||(+load>=0&&+load<=5000));
+ return <details className="rounded-xl border p-3" data-testid="set-entry">
+  <summary className="cursor-pointer py-1">Log a set · {logged.length}{target?" of "+target:""} recorded</summary>
+  <fieldset className="space-y-2 text-sm mt-3" disabled={busy||!!s.workoutReceipt||s.calendarReceipt?.status==="completed"}>
+    <div className="flex gap-2">
+     <label className="min-w-0 flex-1">{seconds?"Seconds":"Reps"}<input type="number" min={1} inputMode="numeric" className="block mt-1 w-full p-2 border rounded bg-background" value={quantity} onChange={e=>change(e.target.value)}/></label>
+     <label className="min-w-0 flex-1">Load (optional)<input type="number" inputMode="decimal" min={0} step="any" className="block mt-1 w-full p-2 border rounded bg-background" value={load} onChange={e=>weight(e.target.value)}/></label>
+     <label>Unit<select className="block mt-1 p-2 border rounded bg-background" value={unit} onChange={e=>pick(e.target.value as "kg"|"lb")}><option>lb</option><option>kg</option></select></label>
+    </div>
+    <div className="flex gap-2 flex-wrap">
+      <Button type="button" disabled={!valid||all.length>=300} onClick={()=>{
+        save({...s,workoutSets:[...all,{step:index,unit,...(seconds?{seconds:+quantity}:{reps:+quantity}),...(load?{load:+load}:{})}]});
+        change("");
+      }}>Log set</Button>
+      <Button type="button" variant="ghost" onClick={()=>{mode(!seconds);change("")}}>Use {seconds?"reps":"seconds"}</Button>
+    </div>
+    <ol aria-live="polite">{logged.map((row,i)=><li key={i} className="flex items-center justify-between">
+      Set {i+1} · {row.reps!=null?row.reps+" reps":row.seconds+" sec"}{row.load!=null?" · "+row.load+" "+row.unit:""}
+      <Button variant="ghost" aria-label={"Remove set "+(i+1)} onClick={()=>save({...s,workoutSets:all.filter(set=>set!==row)})}>Remove</Button>
+    </li>)}</ol>
+  </fieldset>
+ </details>
 }

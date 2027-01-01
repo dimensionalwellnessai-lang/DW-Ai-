@@ -88,6 +88,14 @@ assert.equal((await owner.request("/api/cosmic/consent")).useAstrologyInGuidance
 console.log("PASS: mounted role, admin, dimension and Cosmic handlers returned their expected owner-scoped contracts");
 // Verify the same API writes as the phone journey, with a real account boundary.
 // All users below were registered in the disposable DB above.
+const personalProject = await owner.request("/api/projects","POST",{name:"Morning portfolio"});
+const projectURL = "/api/projects/"+personalProject.id;
+for (const method of ["GET","PATCH","DELETE"]) {
+  await newcomer.request(projectURL,method,method==="PATCH"?{name:"Unexpected change"}:undefined,404);
+  assert.deepEqual(await owner.request(projectURL),personalProject);
+}
+assert.ok(!(await newcomer.request("/api/projects")).some(row=>row.id===personalProject.id));
+console.log("PASS: project details and edits scoped to the owner");
 const originalTasks = await newcomer.request("/api/tasks");
 await newcomer.request("/api/tasks", "POST", { title: "Unconfirmed switch", expectedOwner: ownerAccount.id }, 409);
 assert.deepEqual(await newcomer.request("/api/tasks"), originalTasks);
@@ -179,7 +187,10 @@ await owner.request(workoutPath, "PATCH", {
 const savedPractice = await owner.request(workoutPath);
 assert.equal(savedPractice.steps.length, 1);
 assert.equal(savedPractice.metadata.lakeSets[0].weight, 30);
+const unfinished = await owner.request("/api/workout-sessions","POST",{title:"Unfinished practice"},201);
+await owner.request("/api/workout-sessions/"+unfinished.id+"/steps/0","PUT",{...recordedSet,weightPerSet:"[50.5]"});
 const stats = await owner.request("/api/workout-sessions/analytics");
+assert.equal(stats.totalSeconds,80);
 assert.equal(stats.totalSessions, 1);
 assert.equal(Number(stats.personalRecords[0].max_weight), 15.75);
 assert.equal((await newcomer.request("/api/workout-sessions/analytics")).totalSessions, 0);

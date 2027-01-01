@@ -47,6 +47,7 @@ export default function RoutineDetailPage() {
   const [checkedSteps, setCheckedSteps] = useState<Set<number>>(new Set());
   const [addingTaskIdx, setAddingTaskIdx] = useState<number | null>(null);
   const [showAddStep, setShowAddStep] = useState(false);
+  const [editing, edit] = useState<string | null>(null);
   const [newStepText, setNewStepText] = useState("");
   const newStepInputRef = useRef<HTMLInputElement>(null);
 
@@ -134,6 +135,19 @@ export default function RoutineDetailPage() {
     }
   };
 
+  const applySteps = () => {
+    const updated = editing?.split("\n").map(text=>text.trim()).filter(Boolean);
+    if (!updated?.length) return;
+    try {
+      updateSavedRoutineSteps(routine.id, updated, ownerId);
+      setRoutine({...routine, data:{...routineData, steps:updated}});
+      setCheckedSteps(new Set());
+      edit(null);
+    } catch {
+      toast({title:"Couldn’t confirm changes. Keep a copy and try again.",variant:"destructive"});
+    }
+  };
+
   const handleAddCustomStep = () => {
     const text = newStepText.trim();
     if (!text) return;
@@ -213,6 +227,11 @@ export default function RoutineDetailPage() {
               Steps ({steps.length})
             </h2>
 
+            {editing === null ? <button className="min-h-11 text-primary" onClick={()=>edit(steps.join("\n"))}>Adjust steps</button> :
+              <div className="space-y-2"><label>One step per line<textarea className="mt-2 block w-full p-3 rounded bg-background border" rows={7} value={editing} onChange={e=>edit(e.target.value)}/></label>
+                <Button disabled={!editing.trim()} onClick={applySteps}>Save steps</Button>
+                <Button variant="ghost" onClick={()=>edit(null)}>Cancel changes</Button>
+              </div>}
             {steps.length > 0 ? (
               <div className="space-y-2">
                 {steps.map((step, idx) => (
@@ -323,6 +342,7 @@ export default function RoutineDetailPage() {
         <Button
           className="w-full"
           size="lg"
+          disabled={!steps.length || editing!==null}
           onClick={handleUse}
           data-testid="button-use-routine"
         >

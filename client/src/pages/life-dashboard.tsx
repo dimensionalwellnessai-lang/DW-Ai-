@@ -428,8 +428,8 @@ export default function LifeDashboardPage() {
   usePageMeta("Life Blueprint", "Your all-in-one view of wellness across all 8 life dimensions.");
   const [bodyProfile] = useState<BodyProfile | null>(getBodyProfile(ownerId));
   const [mealPrefs] = useState<MealPrepPreferences | null>(mealStorage(ownerId).getMealPrepPreferences());
-  const [financeProfile] = useState<FinanceProfile | null>(getFinanceProfile());
-  const [spiritualProfile] = useState<SpiritualProfile | null>(getSpiritualProfile());
+  const [financeProfile] = useState<FinanceProfile | null>(getFinanceProfile(ownerId));
+  const [spiritualProfile] = useState<SpiritualProfile | null>(getSpiritualProfile(ownerId));
   const [dimensionsOpen, setDimensionsOpen] = useState(false);
   const [selectedDimension, setSelectedDimension] = useState<typeof DIMENSION_CONFIGS[0] | null>(null);
   const [detailSheetOpen, setDetailSheetOpen] = useState(false);
@@ -437,8 +437,8 @@ export default function LifeDashboardPage() {
   
   const completedDimensions = [
     hasCompletedBodyScan(ownerId),
-    hasCompletedFinanceProfile(),
-    hasCompletedSpiritualProfile(),
+    hasCompletedFinanceProfile(ownerId),
+    hasCompletedSpiritualProfile(ownerId),
   ].filter(Boolean).length;
   
   const totalDimensions = DIMENSION_CONFIGS.length;
@@ -642,7 +642,7 @@ export default function LifeDashboardPage() {
                   </Button>
                 </Link>
               )}
-              {!hasCompletedFinanceProfile() && (
+              {!hasCompletedFinanceProfile(ownerId) && (
                 <Link href="/finances">
                   <Button variant="outline" size="sm" data-testid="button-setup-finances">
                     <Wallet className="w-4 h-4 mr-1" />
@@ -650,7 +650,7 @@ export default function LifeDashboardPage() {
                   </Button>
                 </Link>
               )}
-              {!hasCompletedSpiritualProfile() && (
+              {!hasCompletedSpiritualProfile(ownerId) && (
                 <Link href="/spiritual">
                   <Button variant="outline" size="sm" data-testid="button-setup-spiritual">
                     <Heart className="w-4 h-4 mr-1" />

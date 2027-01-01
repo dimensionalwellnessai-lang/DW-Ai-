@@ -1,3 +1,4 @@
+import { recoverySteps } from "./recovery-steps";
 const GUEST_DATA_KEY = "dw_guest_data";
 const GUEST_SESSION_KEY = "dw_guest_session";
 const CHAT_DRAFT_KEY = "dw_chat_draft";
@@ -1383,10 +1384,16 @@ export function saveWorkoutPreferences(prefs: WorkoutPreferences): void {
 // Account routines stay local to the verified profile that created them.
 function routineKey(ownerId: string) { return "dw:routines:owner:" + encodeURIComponent(ownerId); }
 export function getSavedRoutines(ownerId?: string): SavedRoutine[] {
-  if (!ownerId) return getGuestData()?.savedRoutines ?? [];
-  const saved = JSON.parse(localStorage.getItem(routineKey(ownerId)) ?? "[]");
+  const saved = ownerId ? JSON.parse(localStorage.getItem(routineKey(ownerId)) ?? "[]")
+    : getGuestData()?.savedRoutines ?? [];
   if (!Array.isArray(saved)) throw new Error("Could not open routines");
-  return saved;
+  return saved.map((routine: SavedRoutine) => {
+    if (!routine.tags?.includes("recovery")) return routine;
+    const data = routine.data as { steps?: unknown[] } | undefined;
+    const defaults = recoverySteps(routine.title);
+    if (data?.steps?.length || !defaults.length) return routine;
+    return {...routine, data:{...data, steps:defaults}};
+  });
 }
 function writeRoutines(items: SavedRoutine[], ownerId?: string) {
   if (ownerId) localStorage.setItem(routineKey(ownerId), JSON.stringify(items));
@@ -1442,42 +1449,52 @@ export function addGuestTask(title: string, source = "routine"): GuestTask {
   return task;
 }
 
-export function getFinanceProfile(): FinanceProfile | null {
+export function getFinanceProfile(ownerId?:string): FinanceProfile | null {
+  if(ownerId) return JSON.parse(localStorage.getItem("dw:finance:owner:"+encodeURIComponent(ownerId))??"null");
   const data = getGuestData();
   return data?.financeProfile || null;
 }
 
-export function saveFinanceProfile(profile: FinanceProfile): void {
+export function saveFinanceProfile(profile: FinanceProfile, ownerId?:string): void {
+  if(ownerId) {
+    localStorage.setItem("dw:finance:owner:"+encodeURIComponent(ownerId),JSON.stringify({...profile,updatedAt:Date.now()}));
+    return;
+  }
   const data = getGuestData() || initGuestData();
   data.financeProfile = { ...profile, updatedAt: Date.now() };
   saveGuestData(data);
 }
 
-export function hasCompletedFinanceProfile(): boolean {
-  const profile = getFinanceProfile();
+export function hasCompletedFinanceProfile(ownerId?:string): boolean {
+  const profile = getFinanceProfile(ownerId);
   return profile?.budgetTier != null;
 }
 
-export function getSpiritualProfile(): SpiritualProfile | null {
+export function getSpiritualProfile(ownerId?:string): SpiritualProfile | null {
+  if(ownerId) return JSON.parse(localStorage.getItem("dw:spiritual:owner:"+encodeURIComponent(ownerId))??"null");
   const data = getGuestData();
   return data?.spiritualProfile || null;
 }
 
-export function saveSpiritualProfile(profile: SpiritualProfile): void {
+export function saveSpiritualProfile(profile: SpiritualProfile, ownerId?:string): void {
+  if(ownerId) {
+    localStorage.setItem("dw:spiritual:owner:"+encodeURIComponent(ownerId),JSON.stringify({...profile,updatedAt:Date.now()}));
+    return;
+  }
   const data = getGuestData() || initGuestData();
   data.spiritualProfile = { ...profile, updatedAt: Date.now() };
   saveGuestData(data);
 }
 
-export function hasCompletedSpiritualProfile(): boolean {
-  const profile = getSpiritualProfile();
+export function hasCompletedSpiritualProfile(ownerId?:string): boolean {
+  const profile = getSpiritualProfile(ownerId);
   return profile?.practices != null && profile.practices.length > 0;
 }
 
 export function getDimensionSignals(ownerId?: string): DimensionSignals {
   const body = getBodyProfile(ownerId);
-  const finance = getFinanceProfile();
-  const spiritual = getSpiritualProfile();
+  const finance = getFinanceProfile(ownerId);
+  const spiritual = getSpiritualProfile(ownerId);
   
   return {
     movementFocus: body?.bodyGoal || null,

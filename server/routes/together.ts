@@ -1,3 +1,4 @@
+import { recordGuidedWorkout } from "./guided-record";
 import {z} from "zod";
 import {answerGuided} from "../lib/together-conversation";
 import type { Express } from "express";
@@ -145,21 +146,40 @@ export function registerTogether(app: Express) {
       return res.json({...workspaceView(next,before.savedActivities),reply});
     }catch{return res.status(503).json({error:"Conversation could not be verified. Your step is not marked complete."});}
   });
-  app.post(path + "/calendar-outcome", requireAuth, async (req, res) => {
+  app.post([path + "/calendar-outcome", path + "/workout-outcome"], requireAuth, async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     const request = z.object({
       revision: z.number().int().nonnegative(),
       status: z.enum(guidedCalendarStatuses),
+      expectedOwner: z.string().min(1).optional(),
     }).strict().safeParse(req.body);
     if (!request.success) return res.status(400).json({ error: "Choose an outcome and the current session." });
 
     const userId = req.session.userId!;
-    const { revision, status } = request.data;
+    const { revision, status, expectedOwner } = request.data;
+    const workoutOnly = req.path === path + "/workout-outcome";
+    if ((expectedOwner || workoutOnly) && expectedOwner !== userId)
+      return res.status(409).json({ error: "Account changed. Reopen the activity." });
     try {
       const result = await db.transaction(async tx => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
         const [saved] = await tx.select().from(togetherSessions).where(eq(togetherSessions.userId, userId));
         const source = saved?.session?.plan.calendarSource;
+        if (workoutOnly) {
+          const session = saved?.session;
+          if (!session || source || session.plan.kind !== "workout" || status !== "completed" ||
+            !session.logKey || session.index !== session.plan.steps.length ||
+            (!session.marks.includes("done") && !session.workoutSets?.length)) {
+            return {error:"Review your workout before saving it.",code:409 as const};
+          }
+          if (session.workoutReceipt && (saved.revision === revision || saved.revision === revision + 1))
+            return {next:workspaceView(saved,saved.savedActivities)};
+          if(saved.revision !== revision) return {error:"Reload the workout before saving.",code:409 as const};
+          const now = new Date();
+          await recordGuidedWorkout(tx,userId,session,session.plan.title,now);
+          const next = {revision:revision+1, session:{...session,workoutReceipt:now.toISOString()}};
+          return {next:await writeWorkspace(tx,userId,next,saved.savedActivities)};
+        }
         if (!source) return { error: "No saved session with a calendar activity.", code: 409 as const };
 
         const current = { revision: saved.revision, session: saved.session };
@@ -179,6 +199,7 @@ export function registerTogether(app: Express) {
           status: receipt.status,
           reportedAt: new Date(receipt.reportedAt),
         };
+        await recordGuidedWorkout(tx, userId, next.session!, event.title, values.reportedAt, values.occurrenceKey, status === "completed");
         await tx.insert(guidedCalendarReports).values(values).onConflictDoUpdate({
           target: [guidedCalendarReports.userId, guidedCalendarReports.occurrenceKey],
           set: { title: values.title, status: values.status, reportedAt: values.reportedAt },
@@ -259,7 +280,9 @@ export function registerTogether(app: Express) {
         }
         // Only the dedicated report endpoint can set a receipt.
         const calendarReceipt = sameSource ? prior?.session?.calendarReceipt : undefined;
-        const next = { revision: revision + 1, session: session && { ...session, calendarReceipt } };
+        const workoutReceipt = matchesActive && prior?.session?.logKey === session?.logKey
+          ? prior?.session?.workoutReceipt : undefined;
+        const next = { revision: revision + 1, session: session && { ...session, calendarReceipt, workoutReceipt } };
         const others = session && !matchesActive ? parkActivity(prior?.session, saved) : saved;
         return { next: await writeWorkspace(tx, userId, next, others) };
       });
