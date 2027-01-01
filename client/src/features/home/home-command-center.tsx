@@ -733,7 +733,7 @@ export default function HomeCommandCenter() {
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
-          <span className="lake-wordmark">DW</span>
+          <JourneyLink href="/command-center" aria-label="Return to lake home" className="lake-wordmark">Home</JourneyLink>
           <div className="justify-self-end"><HomeSearch /></div>
         </div>
         <div className="lake-dashboard lake-hero-intro text-left">

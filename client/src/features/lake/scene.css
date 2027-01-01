@@ -1,0 +1,827 @@
+.app-shell.dw-immersive {
+  background: #032e32;
+  --dw-serif: Georgia, "Times New Roman", serif;
+  --ink: #032e32;
+  --mint: #a3f7ca;
+  --foam: #fff7e9;
+  --rule: #d2eee733;
+  --calm: #c0d9d5;
+}
+.dw-immersive .app-content {
+  max-width: none;
+  background: transparent;
+}
+.dw-scene,
+.dw-chat {
+  --background: 185 89% 10%;
+  --foreground: 42 95% 95%;
+  --card: 182 50% 16%;
+  --primary: 150 83% 81%;
+  --primary-foreground: 185 80% 10%;
+  --muted-foreground: 170 26% 81%;
+  --border: 174 19% 33%;
+  --muted: 180 36% 20%;
+  --sky: url(/home-scene/morning.webp);
+  --light: var(--ink);
+  --tint: #ffd6c1;
+  --hero: clamp(186px, 27dvh, 276px);
+  --g: clamp(18px, 6vw, 36px);
+  color: var(--foam);
+  background: var(--ink);
+  font:
+    normal 1rem/1.42 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+[data-daypart="midday"].dw-scene,
+[data-daypart="midday"].dw-chat {
+  --sky: url(/home-scene/midday.webp);
+  --tint: #d3efef;
+}
+[data-daypart="evening"].dw-scene,
+[data-daypart="evening"].dw-chat {
+  --sky: url(/home-scene/evening.webp);
+  --tint: #633f52;
+  --light: #fff6e9;
+}
+[data-daypart="night"].dw-scene,
+[data-daypart="night"].dw-chat {
+  --sky: url(/home-scene/night.webp);
+  --tint: #13233c;
+  --light: #faf7ef;
+}
+.dw-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.dw-wrap,
+.dw-dock {
+  width: 100%;
+  max-width: 760px;
+  margin: auto;
+}
+.dw-home {
+  --hero: clamp(245px, calc(100dvh - 520px - var(--header-top) - var(--sab)), 42dvh);
+}
+.dw-wrap {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.dw-hero {
+  position: relative;
+  isolation: isolate;
+  color: var(--light);
+  padding: 0 var(--g) 4rem;
+  min-height: var(--hero);
+  flex: none;
+  overflow-wrap: anywhere;
+}
+.dw-hero:before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -56% 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(transparent 40%, #032e3233 53%, #032e32ed 73%, var(--ink) 93%),
+    linear-gradient(
+      var(--tint),
+      color-mix(in srgb, var(--tint) 90%, transparent) 25%,
+      transparent 46%
+    ),
+    var(--sky) center 58%/100% 112% no-repeat;
+}
+.dw-home .dw-hero:before {
+  background-size:
+    100% 100%,
+    100% 100%,
+    100% 112%;
+  background-position:
+    center,
+    center,
+    center 20%;
+}
+.dw-home .dw-hero {
+  padding-bottom: clamp(60px, 10dvh, 105px);
+}
+.dw-bar {
+  height: 54px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  margin-inline: -10px;
+}
+.dw-bar button,
+.dw-bar a,
+.dw-pill button {
+  color: inherit;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+.dw-bar > :first-child {
+  justify-self: start;
+}
+.dw-bar > :last-child {
+  justify-self: end;
+}
+.dw-bar svg {
+  width: 23px;
+  height: 23px;
+}
+.dw-eye {
+  display: block;
+  width: 76px;
+  height: 42px;
+  background: url(/icon-512.png) center/114px auto no-repeat;
+  mix-blend-mode: multiply;
+}
+:is([data-daypart="night"], [data-daypart="evening"], .dw-chat) .dw-eye {
+  filter: invert(1) hue-rotate(165deg) brightness(1.8);
+  mix-blend-mode: screen;
+}
+.dw-hero h1,
+.dw-body h2,
+.dw-views > button[aria-pressed],
+.dw-chat h2,
+.dw-body h3,
+.dw-feature strong {
+  font-family: var(--dw-serif);
+  font-weight: 500;
+  letter-spacing: -0.032em;
+  line-height: 1.05;
+}
+.dw-hero h1 {
+  font-size: clamp(2rem, 9.5vw, 3.1rem);
+  margin: 10px 0 8px;
+  font-weight: 600;
+}
+.dw-hero p {
+  font-size: 1rem;
+  line-height: 1.35;
+  max-width: 40ch;
+  text-wrap: pretty;
+}
+.dw-read,
+.dw-line,
+.dw-line span,
+.dw-views,
+.dw-views button,
+.dw-explore,
+.dw-pill,
+.dw-tool,
+.dw-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.dw-read {
+  min-height: 44px;
+  font-size: 0.93rem;
+  font-weight: 500;
+}
+.dw-body {
+  padding: 0 var(--g) 18px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  flex: 1;
+}
+.dw-home .dw-body {
+  gap: 7px;
+  padding-bottom: 4px;
+}
+.dw-body h2 {
+  font-size: clamp(1.7rem, 7vw, 2.25rem);
+}
+.dw-body h3 {
+  font-size: 1.48rem;
+}
+.dw-views {
+  gap: 22px;
+  padding-right: 1px;
+}
+.dw-views button {
+  min-height: 44px;
+}
+.dw-views > button[aria-pressed] {
+  font-size: 1.4rem;
+  color: var(--calm);
+  position: relative;
+}
+.dw-views > button[aria-pressed="true"] {
+  color: var(--foam);
+}
+.dw-views > button[aria-pressed="true"]:after {
+  content: "";
+  height: 2px;
+  background: var(--mint);
+  position: absolute;
+  inset: auto 2px 1px;
+}
+.dw-views > button:last-child {
+  font-size: 0.83rem;
+  gap: 3px;
+  margin-left: auto;
+}
+.dw-body [aria-roledescription="carousel"] {
+  position: relative;
+  margin-inline: calc(var(--g) * -1);
+  padding-left: var(--g);
+}
+.dw-body [aria-roledescription="carousel"] > div:first-child {
+  position: absolute;
+  inset: auto var(--g) -4px auto;
+  z-index: 1;
+}
+.dw-body [aria-roledescription="carousel"] > div:first-child h2 {
+  position: absolute;
+  clip-path: inset(100%);
+  width: 1px;
+}
+.dw-body [aria-roledescription="carousel"] > div:first-child button {
+  border: none;
+  width: 36px;
+  height: 38px;
+}
+.dw-body [aria-roledescription="carousel"] > [role="group"] {
+  scrollbar-width: none;
+  padding-bottom: 0;
+  margin-top: 0;
+}
+.dw-body [data-carousel-card] {
+  flex-basis: 90%;
+}
+.dw-body [role="group"]:has([data-carousel-card]):after {
+  content: "";
+  flex: 0 0 max(0px, 10% - 12px);
+}
+.dw-body [data-testid$="-position"] {
+  height: 22px;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 5px;
+}
+.dw-slide {
+  position: relative;
+  isolation: isolate;
+  border-radius: 18px;
+  overflow: hidden;
+  height: 100%;
+  background: #093e41;
+  box-shadow: inset 0 0 0 1px #fff2;
+  --picture: url(/home-scene/evening.webp);
+}
+.dw-slide[data-kind="transition"],
+.dw-slide[data-kind="health"],
+.dw-slide[data-kind="conversation"] {
+  --picture: url(/home-scene/midday.webp);
+}
+.dw-slide[data-kind="journey"],
+.dw-slide[data-kind="creativity"],
+.dw-slide[data-kind="meals"] {
+  --picture: url(/home-scene/morning.webp);
+}
+.dw-slide[data-kind="cosmic"],
+.dw-slide[data-kind="science"] {
+  --picture: url(/home-scene/night.webp);
+}
+.dw-slide:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #052d30fa, #072f33ce 42%, #0c37394a 99%),
+    linear-gradient(transparent 15%, #05272c9c),
+    var(--picture) 50% 43% / cover;
+  z-index: -1;
+}
+.dw-feature {
+  text-align: left;
+  width: 100%;
+  padding: 16px 54px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 128px;
+  justify-content: center;
+}
+.dw-kicker {
+  font-size: 0.69rem;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--mint);
+}
+.dw-feature strong {
+  font-size: clamp(1.28rem, 5.6vw, 1.65rem);
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.dw-body small {
+  display: block;
+  color: var(--calm);
+  font-size: 0.854rem;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+.dw-feature small {
+  color: #e5f3ee;
+}
+.dw-play,
+.dw-dismiss {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: 13px;
+  bottom: 18px;
+  border-radius: 50%;
+  width: 38px;
+  height: 38px;
+  background: var(--mint);
+  color: var(--ink);
+}
+.dw-dismiss {
+  top: 0;
+  right: 5px;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  color: white;
+}
+.dw-line {
+  justify-content: space-between;
+  min-height: 44px;
+}
+.dw-line span {
+  font-size: 0.9rem;
+  gap: 3px;
+}
+.dw-time {
+  margin-bottom: 5px;
+}
+.dw-time a {
+  position: relative;
+  display: grid;
+  grid-template-columns: 5.3rem 2px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+}
+.dw-time a span {
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dw-time i {
+  width: 1px;
+  height: 100%;
+  background: #96ccb9;
+  display: grid;
+  place-items: center;
+}
+.dw-time i:before {
+  content: "";
+  height: 7px;
+  width: 7px;
+  background: var(--foam);
+  border-radius: 50%;
+  margin-left: -3px;
+}
+.dw-time a:first-child i:before {
+  background: var(--mint);
+}
+.dw-time a:first-child time {
+  color: var(--mint);
+}
+.dw-time time {
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+.dw-explore {
+  border-top: 1px solid var(--rule);
+  min-height: 56px;
+  gap: 14px;
+  margin-top: auto;
+}
+.dw-explore svg {
+  margin-left: auto;
+}
+.dw-rays {
+  display: inline-block;
+  width: 28px;
+  height: 28px;
+  position: relative;
+}
+.dw-rays i {
+  position: absolute;
+  left: 12px;
+  top: 0;
+  width: 3px;
+  height: 9px;
+  transform-origin: 50% 14px;
+  border-radius: 4px;
+}
+.dw-dock {
+  padding: 9px calc(var(--g) - 5px) 12px;
+}
+.dw-pill {
+  border-radius: 32px;
+  border: 1px solid #d1f2ea99;
+  background: linear-gradient(115deg, #ffffff19, #7ccecb26);
+  box-shadow: 0 3px 13px #a3ffff12 inset;
+  min-height: 53px;
+  padding: 0 6px;
+}
+.dw-pill .dw-ask {
+  flex: 1;
+  justify-content: start;
+  position: relative;
+  padding-left: 13px;
+}
+.dw-ask:before {
+  content: "";
+  position: absolute;
+  width: 1px;
+  height: 24px;
+  background: var(--rule);
+  left: 0;
+}
+.dw-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+}
+.dw-tool {
+  padding: 13px 0;
+  text-align: left;
+  align-items: flex-start;
+  min-height: 52px;
+  border-bottom: 1px solid var(--rule);
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.dw-tool > svg {
+  color: var(--mint);
+  width: 21px;
+  height: 21px;
+  flex: none;
+  margin-top: 1px;
+}
+.dw-tool small {
+  margin-top: 4px;
+}
+.dw-tool b {
+  font-weight: 500;
+}
+.dw-actions {
+  flex-wrap: wrap;
+}
+.dw-actions > *:not(.dw-read),
+.dw-primary,
+.dw-chip {
+  border-radius: 24px;
+  border: 1px solid #95cac580;
+  padding: 10px 15px;
+  min-height: 44px;
+  font-size: 0.92rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.dw-primary,
+.dw-chip[aria-pressed="true"],
+.dw-actions > [aria-pressed="true"] {
+  background: var(--mint);
+  color: var(--ink);
+  font-weight: 600;
+}
+.dw-panel {
+  display: grid;
+  gap: 12px;
+  background: linear-gradient(130deg, #215353a6, #ffffff06);
+  border-radius: 18px;
+  padding: 16px;
+  border: 1px solid #c8fff420;
+}
+.dw-body :is(input:not([type="checkbox"], [type="range"]), textarea, select),
+.dw-control {
+  background: #063237;
+  color: #fff7e9;
+  border-radius: 12px;
+  border: 1px solid #89bbb599;
+  min-height: 44px;
+  padding: 8px 12px;
+  max-width: 100%;
+  width: 100%;
+  min-width: 0;
+}
+.dw-body input,
+.dw-body progress {
+  accent-color: var(--mint);
+  max-width: 100%;
+}
+.dw-body label {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.dw-body button:disabled {
+  opacity: 0.58;
+}
+.dw-scene :focus-visible,
+.dw-chat :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+.dw-body [role="alert"] {
+  color: #ffdfb3;
+}
+.dw-body .dw-stat {
+  font-size: 1.45rem;
+  font-family: var(--dw-serif);
+}
+.dw-stats {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+}
+.dw-stack {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 761px) {
+  .dw-scene {
+    background: radial-gradient(ellipse at top, #225358, #032e32 60%);
+  }
+  .dw-wrap {
+    background: var(--ink);
+  }
+  .dw-home {
+    --hero: clamp(280px, 36vh, 440px);
+  }
+}
+@media (max-width: 360px), (max-height: 750px) {
+  .dw-views {
+    gap: 12px;
+  }
+  .dw-grid {
+    gap: 0 10px;
+  }
+  .dw-home .dw-hero {
+    padding-bottom: 50px;
+  }
+  .dw-feature {
+    padding-block: 10px;
+  }
+  .dw-home .dw-body {
+    gap: 4px;
+  }
+  .dw-hero h1 {
+    margin: 4px 0;
+  }
+  .dw-hero p {
+    font-size: 0.95rem;
+  }
+  .dw-bar {
+    height: 46px;
+  }
+}
+@media (max-width: 340px) {
+  .dw-grid {
+    grid-template-columns: 1fr;
+  }
+  .dw-views > button[aria-pressed] {
+    font-size: 1.17rem;
+  }
+}
+
+.dw-chat > .dw-bar {
+  margin: 0 auto;
+  width: min(100%, 680px);
+  padding-inline: 8px;
+  flex-shrink: 0;
+}
+.dw-chat .chat-input-area {
+  background: var(--ink);
+  border-top: 1px solid var(--rule);
+}
+.dw-chat [data-testid="chat-orb-header"] {
+  position: relative;
+  isolation: isolate;
+  min-height: 46dvh;
+  justify-content: flex-end;
+  padding: 15px 0;
+  margin: -22px -16px 12px;
+}
+.dw-chat [data-testid="chat-orb-header"]:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(var(--ink), #022e3240 23%, #032e325e 38%, #032e32dc 65%, var(--ink)),
+    var(--sky) center 44% / cover;
+  z-index: -1;
+}
+.dw-chat [data-testid="chat-orb-header"] h2 {
+  font-size: clamp(1.6rem, 7vw, 2.3rem);
+  text-wrap: balance;
+  margin-bottom: 16px;
+}
+.dw-chat [data-testid="chat-orb-header"] button {
+  background: #ffffff0c;
+  border-radius: 30px;
+}
+.dw-chat .dw-chat-response p,
+.dw-chat article p.whitespace-pre-wrap {
+  font-size: 1rem;
+  line-height: 1.58;
+}
+.dw-chat .chat-input-area > div > div:last-child {
+  border-radius: 30px;
+  background: #ffffff12;
+  border-color: #a6c2bf;
+}
+.dw-chat .dw-panel {
+  padding: 12px;
+}
+.dw-chat .dw-panel .dw-line {
+  flex-wrap: wrap;
+}
+.dw-home .dw-hero:before {
+  background-image:
+    linear-gradient(transparent 43%, #032e3233 55%, var(--ink) 82%),
+    linear-gradient(
+      var(--tint),
+      color-mix(in srgb, var(--tint) 94%, transparent) 31%,
+      transparent 49%
+    ),
+    var(--sky);
+  background-position:
+    center,
+    center,
+    center 65%;
+  background-size:
+    100% 100%,
+    100% 100%,
+    100% 93%;
+}
+.dw-home .dw-hero:after {
+  content: "";
+  position: absolute;
+  inset: 0 0 -56%;
+  background: radial-gradient(
+    circle at 83% 42%,
+    #ffffce 0.15%,
+    #ffce7c95 1%,
+    #ffa06354 5%,
+    transparent 14%
+  );
+  z-index: -1;
+}
+.dw-home:is([data-daypart="night"], [data-daypart="midday"]) .dw-hero:after {
+  display: none;
+}
+
+.dw-hero {
+  padding-bottom: clamp(78px, 12dvh, 135px);
+}
+.dw-hero:before,
+.dw-home .dw-hero:before {
+  background-position:
+    center,
+    center,
+    center 75%;
+  background-size:
+    100% 100%,
+    100% 100%,
+    100% 92%;
+  background-image:
+    linear-gradient(transparent 45%, #032e3240 55%, var(--ink) 79%),
+    linear-gradient(
+      var(--tint),
+      color-mix(in srgb, var(--tint) 97%, transparent) 32%,
+      transparent 48%
+    ),
+    var(--sky);
+}
+.dw-home .dw-hero {
+  padding-bottom: clamp(66px, 10dvh, 105px);
+}
+.dw-home .dw-hero:after {
+  background: radial-gradient(
+    circle at 83% 43%,
+    #fff7d8 0.45%,
+    #ffd28bb8 1.4%,
+    #ffa06559 6%,
+    transparent 14%
+  );
+}
+.dw-hero .dw-read {
+  color: var(--light);
+}
+.dw-scene:not(.dw-home) .dw-hero:before {
+  background-image:
+    linear-gradient(transparent 45%, #032e3299 57%, var(--ink) 72%),
+    linear-gradient(
+      var(--tint),
+      color-mix(in srgb, var(--tint) 97%, transparent) 35%,
+      transparent 50%
+    ),
+    var(--sky);
+}
+.dw-hero .dw-bar a {
+  justify-self: center;
+}
+.dw-body :is(input[type="file"], input.sr-only) {
+  width: 1px;
+  min-width: 1px;
+  min-height: 1px;
+  padding: 0;
+  border: 0;
+  height: 1px;
+}
+.dw-body :is(.dw-panel, .dw-stack, .dw-grid, .dw-actions, .dw-actions > *, .dw-chip) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dw-body progress,
+.dw-chat progress {
+  height: 7px;
+  width: 100%;
+  appearance: none;
+  border: none;
+  background: #335c5b;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.dw-body progress::-webkit-progress-bar,
+.dw-chat progress::-webkit-progress-bar {
+  background: #335c5b;
+}
+.dw-body progress::-webkit-progress-value,
+.dw-chat progress::-webkit-progress-value {
+  background: var(--mint);
+  border-radius: 8px;
+}
+.dw-home .dw-hero p {
+  max-width: 32ch;
+}
+.dw-hero .dw-read {
+  font-size: 0.89rem;
+}
+.dw-hero .dw-read svg {
+  color: #036866;
+}
+.dw-scene:is([data-daypart="evening"], [data-daypart="night"]) .dw-hero .dw-read svg {
+  color: #afffce;
+}
+.dw-body button.dw-tool {
+  cursor: pointer;
+}
+.dw-body .dw-panel a {
+  font-size: 0.95rem;
+}
+.dw-hero .dw-bar a:focus-visible {
+  outline: 2px solid currentColor;
+}
+.dw-chat .dw-control {
+  color-scheme: dark;
+}
+.dw-chat .dw-bar svg {
+  width: 20px;
+}
+@media (max-width: 360px) {
+  .dw-hero h1 {
+    font-size: 1.88rem;
+  }
+  .dw-hero p {
+    font-size: 0.9rem;
+  }
+  .dw-views {
+    gap: 9px;
+  }
+  .dw-body small {
+    font-size: 0.8rem;
+  }
+  .dw-home .dw-hero {
+    padding-bottom: 70px;
+  }
+}

@@ -26,7 +26,10 @@ import { parseJumpToMessageIndex } from "@/lib/jumpToMoment";
 import { getDailyPrompt } from "@/lib/prompt-kit";
 import { getSwitchStatuses } from "@/lib/switch-storage";
 import { getCurrentEnergyContext } from "@/lib/energy-context";
-import { PageHeader } from "@/components/page-header";
+import { Brand } from "@/features/lake/Brand";
+import { homeDaypart, useHomeClock } from "@/features/home/home-daypart";
+import { Attachment, InlineAction } from "@/features/lake/ChatTools";
+import { ArrowLeft as ReturnArrow, SquarePen as NewChatIcon } from "lucide-react";
 import { Send, Loader2, Sparkles, ClipboardCheck, X, History, Plus, MessageSquare, BookmarkPlus, Check, RefreshCw, Volume2, VolumeX, Headphones, ScanLine } from "lucide-react";
 import { DWOrb } from "@/components/dw-orb";
 import { VoiceModeButton } from "@/components/voice-mode-button";
@@ -180,24 +183,7 @@ function getIntentWelcomeMessage(): ChatMessage | null {
   }
 }
 
-const TALK_SYSTEM_PROMPT = `You are a deeply supportive AI companion in "Talk It Out" mode. Your role is to:
-
-- Listen with genuine care and presence
-- Help the user express and process their feelings
-- Offer gentle perspective shifts when appropriate
-- Help uncover the user's values, goals, and non-negotiables
-- Support them in building a personal blueprint for how they want to live
-
-Guidelines:
-- Use calm, grounded language
-- Never rush or pressure
-- Avoid "you should" or "you must" language
-- Instead use "you might consider" or "what if" or "I notice"
-- Be honest and direct when helpful, but always with compassion
-- Ask thoughtful questions to help them reflect
-- Validate feelings before offering perspective
-
-Start by simply being present and inviting them to share.`;
+const TALK_SYSTEM_PROMPT = "You are DW, a versatile personal companion. Answer the actual request, including general questions, research, explanations and creative work. Use relevant context the person shared. Consider practical constraints and the effects across their life without forcing a wellness angle. When they want to be heard, listen. Offer one helpful next action when useful. Distinguish suggestions from verified facts. Never claim to have accessed a source, sent something, changed a plan or performed an action without confirmation.";
 
 export function TalkItOutPage() {
   usePageMeta("Talk to DW", "Process emotions and find clarity through a guided conversation with DW.");
@@ -289,7 +275,11 @@ export function TalkItOutPage() {
   const [chatMode, setChatMode] = useState<DWMode>("companion");
   const [chatModeReason, setChatModeReason] = useState<string>("");
   const [chatModeReasonOpen, setChatModeReasonOpen] = useState<boolean>(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const entry = new URLSearchParams(search);
+  const daypart = homeDaypart(useHomeClock());
+  const [historyOpen, setHistoryOpen] = useState(()=>entry.get("chats")==="1");
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [attachment,setAttachment] = useState(()=>entry.get("attach")==="1");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [history, setHistory] = useState<SavedSession[]>(() => loadHistory(ownerId));
   const [initialSession] = useState(() => readTalkDeviceSession<ChatMessage>(ownerId));
@@ -321,7 +311,7 @@ export function TalkItOutPage() {
   });
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isListening, setIsListening] = useState(false);
-  const [voiceConvOpen, setVoiceConvOpen] = useState(false);
+  const [voiceConvOpen, setVoiceConvOpen] = useState(()=>entry.get("voice")==="1");
   const voiceConvOpenRef = useRef(false);
   voiceConvOpenRef.current = voiceConvOpen;
   const ttsRef = useRef<SpeechSynthesisUtterance | null>(null);
@@ -983,9 +973,11 @@ export function TalkItOutPage() {
   ).sort();
 
   // Sessions filtered by selected category
-  const filteredHistory = selectedCategory
-    ? history.filter((s) => (s.categories ?? []).includes(selectedCategory))
-    : history;
+  const needle=historyQuery.trim().toLowerCase();
+  const filteredHistory = history.filter(s=>
+    (!selectedCategory || (s.categories??[]).includes(selectedCategory)) &&
+    (!needle || [s.topicTitle,s.preview,...s.messages.map(m=>m.content)].some(t=>t?.toLowerCase().includes(needle)))
+  );
 
   const groupedHistory = filteredHistory.reduce<Record<string, SavedSession[]>>((acc, session) => {
     const label = formatSessionDate(session.savedAt);
@@ -1029,47 +1021,22 @@ export function TalkItOutPage() {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col dw-premium-bg">
-      <PageHeader
-        title="DW"
-        placement="flow"
-        showBack={journey.hasOrigin || Boolean(calendarEventId)}
-        backPath={activity ? calendarEventHref(activity.id, calendarDate(activity.startTime) ?? undefined, "events", occurrenceStart, occurrenceZone) : "/command-center"}
-        replaceBack
-        backLabel={calendarEventId ? "Back to activity" : "Back to where you were"}
-        rightContent={
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setPlansOpen(true)}
-              className="relative flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
-              aria-label="View saved plans"
-              data-testid="button-my-plans"
-            >
-              <BookmarkPlus className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              {savedPlansList.length > 0 && (
-                <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-primary" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setHistoryOpen(true)}
-              className="flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
-              aria-label="View conversation history"
-              data-testid="button-history"
-            >
-              <History className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            </button>
-          </div>
-        }
-      />
-
+    <div className="dw-chat" data-daypart={daypart}>
+      <header className="dw-bar">
+        <div className="flex items-center">
+        <button aria-label="Back" onClick={()=>journey.back(activity ? calendarEventHref(activity.id, calendarDate(activity.startTime) ?? undefined, "events", occurrenceStart, occurrenceZone) : "/command-center")}><ReturnArrow/></button>
+        <button onClick={()=>setHistoryOpen(true)} aria-label="View conversation history" data-testid="button-history">Chats</button></div>
+        <button aria-label="Return home" onClick={()=>journey.open("/command-center")}><Brand/></button>
+        <div className="flex"><button aria-label="View saved plans" data-testid="button-my-plans" onClick={()=>setPlansOpen(true)}><BookmarkPlus/></button>
+        <button aria-label="New chat" disabled={isTyping} onClick={handleNewConversation}><NewChatIcon/></button></div>
+      </header>
+      <Attachment open={attachment} close={()=>setAttachment(false)} append={v=>{setInput(d=>[d,v].filter(Boolean).join("\n"));inputRef.current?.focus()}}/>
       {/* ── Chat History Drawer (left side) ── */}
       <SwipeableDrawer
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
-        title="Conversations"
-        width="w-72"
+        title="Chats"
+        width="w-[min(88vw,380px)]"
       >
         <Button
           variant="outline"
@@ -1083,7 +1050,7 @@ export function TalkItOutPage() {
           New conversation
         </Button>
 
-        {/* Category filter toggles */}
+        <input type="search" placeholder="Search chats" aria-label="Search chats" className="rounded-full border bg-transparent py-2 px-4 mb-3 w-full" value={historyQuery} onChange={e=>setHistoryQuery(e.target.value)}/>
         {allCategories.length > 0 && (
           <div className="mb-3 flex flex-wrap gap-1.5">
             <button
@@ -1123,7 +1090,7 @@ export function TalkItOutPage() {
           {Object.keys(groupedHistory).length === 0 ? (
             <div className="text-center py-10 text-muted-foreground">
               <MessageSquare className="h-8 w-8 mx-auto mb-2 opacity-40" />
-              {selectedCategory ? (
+              {needle ? <p>No matching chats</p> : selectedCategory ? (
                 <>
                   <p className="text-sm">No <span className="capitalize">{selectedCategory}</span> conversations</p>
                   <button
@@ -1137,7 +1104,7 @@ export function TalkItOutPage() {
               ) : (
                 <>
                   <p className="text-sm">No saved conversations yet</p>
-                  <p className="text-xs mt-1 opacity-70">They appear here after a few exchanges</p>
+                  <p className="text-xs mt-1 opacity-70">Chats you start here stay on this device</p>
                 </>
               )}
             </div>
@@ -1309,18 +1276,8 @@ export function TalkItOutPage() {
         <div className="mx-auto max-w-2xl space-y-4 px-4 py-5">
           {showWelcome && (
             <section className="flex flex-col items-center gap-2 pb-2 text-center" data-testid="chat-orb-header">
-              <p className="text-[10px] font-medium uppercase tracking-widest text-primary">DW · Companion</p>
-              <h2 className="font-display text-[1.65rem] font-medium leading-tight tracking-tight">Here with you.</h2>
-              {support.verified && support.quiet && (
-                <p className="text-sm text-muted-foreground">Quiet mode is on. You decide when to talk.</p>
-              )}
-              <div className="relative my-1 flex h-48 w-48 items-center justify-center" aria-hidden="true">
-                <span className="absolute inset-0 rounded-full border border-primary/10" />
-                <span className="absolute inset-3 rounded-full border border-primary/15" />
-                <span className="absolute inset-6 rounded-full border border-primary/20" />
-                <DWOrb size={132} state={isSpeaking ? "speaking" : isListening ? "listening" : "chat"} />
-              </div>
-              <p className="font-display text-base">What would feel helpful right now?</p>
+              <h2>What’s on your mind{user?.firstName?", "+user.firstName:""}?</h2>
+              {support.verified&&support.quiet&&<p>Quiet mode is on.</p>}
               <div className="flex flex-wrap justify-center gap-2">
                 <Button type="button" variant="outline" className="min-h-11" onClick={() => setVoiceConvOpen(true)} data-testid="button-open-voice-conversation">
                   <Headphones className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -1333,7 +1290,7 @@ export function TalkItOutPage() {
             </section>
           )}
           {messages.map((message, index) => {
-            if (contextualEntry && isNewConversation && index === 0) return null;
+            if (index === 0 && message.role === "assistant" && !systemOverrideOverride && (isNewConversation || !contextualEntry)) return null;
             /* ── Inline insight card ── */
             if (message.role === "insight") {
               return (
@@ -1375,7 +1332,7 @@ export function TalkItOutPage() {
                 data-testid={`message-talk-${index}`}
               >
                 {message.role === "user" ? (
-                  <div className="ml-8 space-y-1 rounded-2xl rounded-tr-sm border border-primary/25 bg-primary/10 px-3 py-2.5">
+                  <div className="ml-8 space-y-1 rounded-2xl bg-primary/10 px-4 py-3">
                     <p className="text-[11px] font-medium text-muted-foreground">You</p>
                     <p className="whitespace-pre-wrap break-words font-body text-sm leading-relaxed text-foreground">{message.content}</p>
                     <MessageActions
@@ -1386,7 +1343,7 @@ export function TalkItOutPage() {
                     />
                   </div>
                 ) : (
-                  <div className="space-y-2 rounded-2xl rounded-tl-sm border border-primary/15 bg-card/75 px-3 py-2.5">
+                  <div className="space-y-2 py-2.5">
                     <p className="text-[11px] font-semibold text-primary">DW</p>
                     <div className="dw-chat-response prose prose-sm dark:prose-invert min-w-0 max-w-none break-words">
                       <ReactMarkdown
@@ -1408,6 +1365,7 @@ export function TalkItOutPage() {
                         {message.content}
                       </ReactMarkdown>
                     </div>
+                    {!message.isError && messages[index-1]?.role==="user" && <InlineAction key={sessionIdRef.current} reference={sessionIdRef.current+"."+index} question={messages[index-1].content}/>}
                     {message.applicationSupport?.listen && <LocalReading text={message.content} />}
                     {/* Save Plan button — appears on substantial DW responses */}
                     {message.content.length > 350 && (
@@ -1605,12 +1563,13 @@ export function TalkItOutPage() {
             </div>
           )}
           <div className="flex min-w-0 items-end gap-1.5 rounded-[1.35rem] border border-border bg-card/80 p-1.5 focus-within:border-primary/45">
+            <button aria-label="Add a photo or file" className="h-11 w-11 shrink-0 grid place-items-center" onClick={()=>setAttachment(true)}><Plus/></button>
             <Textarea
               ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask DW…"
+              placeholder="Ask DW"
               aria-label="Message DW"
               className="min-h-11 max-h-36 min-w-0 flex-1 resize-none rounded-xl border-0 bg-transparent font-body text-base shadow-none focus-visible:ring-1 focus-visible:ring-primary"
               rows={1}

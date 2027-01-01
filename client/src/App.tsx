@@ -39,6 +39,9 @@ import { isFeatureEnabled } from "@/config/featureFlags";
 import { hydrateLanguageFromServer } from "@/lib/i18n";
 import { AccountabilityCheckIn } from "@/components/accountability-check-in";
 import "@/features/home/lake-home.css";
+import "@/features/lake/scene.css";
+const LakeHome = lazy(() => import("@/features/lake/Home"));
+const LifeSpace = lazy(() => import("@/features/lake/LifeSpace"));
 
 // ── Page-level ErrorBoundary ──────────────────────────────────────────────────
 // Catches rendering exceptions inside any page component and shows a calm
@@ -440,7 +443,10 @@ function Router() {
       <Route path="/guidance/conversations" component={GuidanceConversationsPage} />
       <Route path="/tools" component={ToolsPage} />
       <Route path="/profile"><Redirect to="/profile/progress" replace /></Route>
-      <Route path="/command-center" component={HomeCommandCenter} />
+      <Route path="/command-center" component={LakeHome} />
+      <Route path="/dimensions" component={LifeSpace} />
+      <Route path="/wellness/:area" component={LifeSpace} />
+      <Route path="/home/tools" component={HomeCommandCenter} />
       <Route path="/life-system-import" component={LifeSystemImportPage} />
       {/* /life-blueprint is now the Life System overview (Core / Expression /
           Creation pillars + the orbit). The previous life-blueprint-v2
@@ -596,9 +602,10 @@ function getConnectionState() {
 function AppContent() {
   const [location, setLocation] = useLocation();
   const calendarShell = isCalendarEntryPath(location);
-  const home = location === "/command-center";
+  const home = location === "/command-center" || location === "/home/tools";
   const conversation = location === "/talk";
-  const lakeReview = home || conversation || calendarShell ||
+  const space = location === "/dimensions" || location.startsWith("/wellness/");
+  const lakeReview = space || home || conversation || calendarShell ||
     location === "/my-life" || location === "/my-plan" ||
     location === "/weekly-review" || location === "/calendar/manage" || location === "/feed" || location === "/meal-prep";
   const [demoActive, setDemoActive] = useState(() => isDemoMode());
@@ -616,7 +623,7 @@ function AppContent() {
   useEffect(()=>{
     if ((!mainExperience||!allowPrompts)&&tutorialState.isActive&&!tutorialState.explicit) cancelAutomatic();
   },[mainExperience,allowPrompts,tutorialState.isActive,tutorialState.explicit,cancelAutomatic]);
-  const showBottomNav = mainExperience;
+  const showBottomNav = mainExperience && !space && !home && !conversation;
   const [identityPromptOwner, setIdentityPromptOwner] = useState<string | null>(null);
   const identitySurface = location === "/community" || location.startsWith("/community/");
   const canPromptIdentity = !!user && mainExperience && allowPrompts && !demoActive && identitySurface && !user.username;
@@ -700,7 +707,7 @@ function AppContent() {
   };
 
   return (
-    <div className={`app-shell${calendarShell || home || conversation ? " app-shell-bounded" : ""}${showBottomNav ? " app-shell-with-nav" : ""}${lakeReview ? " app-shell-lake-review" : ""}${home ? " app-shell-home-lake" : ""}`}>
+    <div className={`app-shell${calendarShell || home || conversation || space ? " app-shell-bounded" : ""}${showBottomNav ? " app-shell-with-nav" : ""}${lakeReview ? " app-shell-lake-review" : ""}${home || space || conversation ? " dw-immersive" : ""}`}>
       <a href="#main-content" className="skip-to-main">Skip to main content</a>
       {demoActive && <DemoModeBanner onExit={handleExitDemo} />}
       {!isOnline && (
@@ -717,11 +724,11 @@ function AppContent() {
       )}
       <Toaster />
       {mainExperience&&(allowPrompts||tutorialState.explicit)&&<TutorialOverlay />}
-      {mainExperience && user && !demoActive && <TogetherHost key={user.id} owner={user.id}/>}
+      {mainExperience && user && !demoActive && <TogetherHost key={"together:"+user.id} owner={user.id}/>}
       {mainExperience && (!user||support.verified) && <ReminderBanner quiet={support.quiet} keepCustom={support.interaction.quiet.keepCustomReminders}/>}
-      {home && mainExperience && allowPrompts && user && !demoActive && <AccountabilityCheckIn key={user.id} />}
+      {home && mainExperience && allowPrompts && user && !demoActive && <AccountabilityCheckIn key={"checkin:"+user.id} />}
       {canPromptIdentity && user && identityPromptOwner===user.id && (
-        <UsernameSetupModal key={user.id} open onClose={()=>setIdentityPromptOwner(null)} />
+        <UsernameSetupModal key={"identity:"+user.id} open onClose={()=>setIdentityPromptOwner(null)} />
       )}
       <Suspense fallback={null}>
         <InteractiveTour

@@ -11,6 +11,12 @@ import { apiRequest } from "@/lib/queryClient";
 import { getRouteByPath, isRouteEnabled } from "@/routes/registry";
 
 const destinations = [
+  { name:"Chats",path:"/talk?chats=1",terms:"history conversations"},
+  { name:"Explore all 8 dimensions",path:"/dimensions",terms:"wellness"},
+  { name:"Physical",path:"/wellness/physical",terms:"movement health"},
+  { name:"Workouts with DW",path:"/wellness/workouts",terms:"practice equipment gym camera history"},
+  { name:"Food & meals",path:"/wellness/food",terms:"scan fridge pantry freezer recipes cook groceries nutrition allergies"},
+  { name:"All tools & check-ins",path:"/home/tools",terms:"preferences check in support"},
   ...BOTTOM_NAV_ITEMS.map(item => ({ name: item.label, path: item.path, terms: "" })),
   ...NAV_SECTIONS.flatMap(section => section.items.map(item => ({
     name: item.name, path: item.path, terms: section.title,

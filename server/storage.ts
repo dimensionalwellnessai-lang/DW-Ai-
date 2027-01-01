@@ -1152,6 +1152,7 @@ export class DatabaseStorage implements IStorage {
       await tx.delete(mealPrepPreferences).where(eq(mealPrepPreferences.userId, id));
       await tx.delete(shoppingListItems).where(inArray(shoppingListItems.shoppingListId, tx.select({ id: shoppingLists.id }).from(shoppingLists).where(eq(shoppingLists.userId, id))));
       await tx.delete(shoppingLists).where(eq(shoppingLists.userId, id));
+      await tx.delete(mealLogs).where(eq(mealLogs.userId, id));
       await tx.delete(mealPlans).where(eq(mealPlans.userId, id));
       await tx.delete(wearableData).where(eq(wearableData.userId, id));
       await tx.delete(wearableDevices).where(eq(wearableDevices.userId, id));
@@ -1176,6 +1177,8 @@ export class DatabaseStorage implements IStorage {
       await tx.delete(dailyMoodCheckins).where(eq(dailyMoodCheckins.userId, id));
       await tx.delete(activityCompletions).where(eq(activityCompletions.userId, id));
       await tx.delete(trackerSettings).where(eq(trackerSettings.userId, id));
+      await tx.delete(workoutSessionSteps).where(eq(workoutSessionSteps.userId, id));
+      await tx.delete(workoutSessions).where(eq(workoutSessions.userId, id));
       await tx.delete(workoutPlans).where(eq(workoutPlans.userId, id));
       await tx.delete(userCurrents).where(eq(userCurrents.userId, id));
       await tx.delete(zoneStates).where(eq(zoneStates.userId, id));

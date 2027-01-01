@@ -86,6 +86,34 @@ await newcomer.request("/api/cosmic/consent", "PATCH", { useAstrologyInGuidance:
 assert.equal((await newcomer.request("/api/cosmic/consent")).useAstrologyInGuidance, true);
 assert.equal((await owner.request("/api/cosmic/consent")).useAstrologyInGuidance, false);
 console.log("PASS: mounted role, admin, dimension and Cosmic handlers returned their expected owner-scoped contracts");
+// Verify the same API writes as the phone journey, with a real account boundary.
+const loggedMeal = await owner.request("/api/meal-logs", "POST", {
+  title: "Oat bowl", items: [{ name: "banana" }],
+});
+assert.ok((await owner.request("/api/meal-logs")).some(m => m.id === loggedMeal.id && m.items[0].name === "banana"));
+assert.ok(!(await newcomer.request("/api/meal-logs")).some(m => m.id === loggedMeal.id));
+const practice = await owner.request("/api/workout-sessions", "POST", {
+  title: "Seated chest press", sessionType: "strength",
+}, 201);
+const workoutPath = "/api/workout-sessions/" + practice.id;
+const recordedSet = {
+  title: practice.title, stepType: "strength", completed: true,
+  setsCompleted: 2, repsPerSet: "[8,10]", weightPerSet: "[13.61,15.75]",
+};
+await owner.request(workoutPath + "/steps/0", "PUT", recordedSet);
+await owner.request(workoutPath + "/steps/0", "PUT", recordedSet);
+await owner.request(workoutPath, "PATCH", {
+  status: "completed", durationSeconds: 80, completedAt: new Date().toISOString(),
+  metadata: { lakeSets: [{ move: "press", weight: 30, unit: "lb", reps: 8 }, { move: "press", weight: 15.75, unit: "kg", reps: 10 }] },
+});
+const savedPractice = await owner.request(workoutPath);
+assert.equal(savedPractice.steps.length, 1);
+assert.equal(savedPractice.metadata.lakeSets[0].weight, 30);
+const stats = await owner.request("/api/workout-sessions/analytics");
+assert.equal(stats.totalSessions, 1);
+assert.equal(Number(stats.personalRecords[0].max_weight), 15.75);
+assert.equal((await newcomer.request("/api/workout-sessions/analytics")).totalSessions, 0);
+console.log("PASS: meal ingredients, logged sets, retry, multiple loads, analytics and account isolation");
 
 const activityDraft = {
   title: "Fictional Calendar retry", description: "Put on comfortable shoes.", eventType: "workout",

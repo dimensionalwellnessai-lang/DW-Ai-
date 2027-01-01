@@ -75,6 +75,7 @@ import { registerLearningThreadRoutes } from "./routes/learning-threads";
 import { registerExperienceStateRoutes } from "./routes/experience-state";
 import { registerEnergyTransmutationRoutes } from "./routes/energy-transmutation";
 import { sendPasswordResetEmail, sendFeedbackEmail, sendAccountDeletionEmail, sendSupportReportEmail, sendWelcomeEmail } from "./email";
+import { visualReading } from "./visual-reading";
 import { generateChatResponse, generateLifeSystemRecommendations, generateDashboardInsight, generateFullAnalysis, detectIntentAndRespond, detectIntentAndRespondStreaming, generateLearnModeQuestion, generateWorkoutPlan, generateMeditationSuggestions, analyzeMealPlanDocument, generateInteractionInsights, generateContextualSearch, generateIngredientSubstitutes, processConversationIntoInsights, generateElevationPlanStructure, openai, getAiConfigStatus, generateDiscoverRandomContent, enforceOneQuestion, type SearchCategory } from "./openai";
 import { generateProactiveNudges, generateMorningBriefing } from "./proactive";
 import { chatComplete } from "./ai-engine";
@@ -5313,6 +5314,7 @@ Return only valid JSON, no markdown, no extra text.`;
 
   // ── Body Scan AI Analysis ─────────────────────────────────────────────────
   const canAnalyzeBodyScan = () => process.env.DWAI_CHAT_LOCAL_ONLY !== "1" && getAiConfigStatus().configured;
+  app.post("/api/visual-reading", requireAuth, publicAiLimiter, visualReading);
   app.get("/api/body-scan/availability", requireAuth, (_req, res) => {
     res.set("Cache-Control", "private, no-store").json({ available: canAnalyzeBodyScan() });
   });
@@ -7085,7 +7087,8 @@ Return only valid JSON, no other text.`;
     }
   });
 
-  app.get("/api/workout-sessions/:id", requireAuth, async (req, res) => {
+  app.get("/api/workout-sessions/:id", requireAuth, async (req, res, next) => {
+    if (req.params.id === "analytics") return next();
     try {
       const session = await storage.getWorkoutSession(req.params.id);
       if (!session || session.userId !== req.session.userId) {
@@ -12624,10 +12627,9 @@ Return ONLY this JSON:
           title,
           MAX(sets_completed) as max_sets,
           MAX(logged_at) as last_logged,
-          MAX(CASE WHEN weight_per_set IS NOT NULL
-            THEN (regexp_match(weight_per_set, '[0-9]+\.?[0-9]*'))[1]::numeric
-            ELSE NULL END) as max_weight
+          MAX((load_match.part)[1]::numeric) as max_weight
         FROM workout_session_steps
+        LEFT JOIN LATERAL regexp_matches(weight_per_set, '[0-9]+(?:[.][0-9]+)?', 'g') AS load_match(part) ON TRUE
         WHERE user_id = ${userId} AND step_type = 'strength' AND completed = true
         GROUP BY title
         ORDER BY max_weight DESC NULLS LAST, max_sets DESC NULLS LAST
