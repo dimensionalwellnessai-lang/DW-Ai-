@@ -421,16 +421,69 @@ try {
         transcript: "Plan my walk",
         item_id: "user1",
       },
-      { type: "response.output_audio_transcript.delta", delta: "When would " },
+      { type: "response.created", response: { id: "r0", status: "in_progress" } },
       {
         type: "response.output_audio_transcript.done",
+        response_id: "r0",
+        output_index: 0,
+        content_index: 0,
+        item_id: "a0",
+        transcript: "Interrupted preview only",
+      },
+      { type: "response.done", response: { id: "r0", status: "cancelled", output: [] } },
+      // A complete response can recover a lost preview. Never save an interrupted one.
+      { type: "response.created", response: { id: "no-preview", status: "in_progress" } },
+      {
+        type: "response.done",
+        response: {
+          id: "no-preview",
+          status: "completed",
+          output: [{
+            id: "final-only",
+            type: "message",
+            role: "assistant",
+            content: [{ type: "output_audio", transcript: "Let's plan a short walk." }],
+          }],
+        },
+      },
+      { type: "response.created", response: { id: "r1", status: "in_progress" } },
+      {
+        type: "response.output_audio_transcript.delta",
+        response_id: "r1",
+        item_id: "a1",
+        output_index: 0,
+        content_index: 0,
+        delta: "When would ",
+      },
+      {
+        type: "response.output_audio_transcript.done",
+        response_id: "r1",
+        output_index: 0,
+        content_index: 0,
         transcript: "When would you like to go?",
         item_id: "a1",
       },
-      { type: "response.done" },
+      ...Array(2).fill({
+        type: "response.done",
+        response: {
+          id: "r1",
+          status: "completed",
+          output_modalities: ["audio"],
+          output: [
+            {
+              id: "a1",
+              type: "message",
+              role: "assistant",
+              status: "completed",
+              content: [{ type: "output_audio", transcript: "When would you like to go?" }],
+            },
+          ],
+        },
+      }),
     ])
       window.peerChannel.send(JSON.stringify(event));
   });
+  await expect(test("text-voice-status")).toHaveText("Your turn");
   await expect(test("text-voice-dw-transcript")).toContainText("When would you like to go?");
   await snapshot("voice-loop");
   await page.evaluate(() => window.peerChannel.close());
@@ -439,6 +492,9 @@ try {
   await button("Continue typing").click();
   await expect(test("input-talk-message")).toBeFocused();
   await expect(page.getByText("Plan my walk", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Let's plan a short walk.", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("When would you like to go?", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Interrupted preview only", { exact: true })).toHaveCount(0);
   console.log(
     "PASS Chromium WebRTC SDP exchange with simulated data channel, stubbed token and transcript events, mic denial, connection failure and retry, mute, duplicate event and disconnect cleanup"
   );

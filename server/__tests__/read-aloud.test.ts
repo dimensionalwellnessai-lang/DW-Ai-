@@ -37,17 +37,20 @@ function begin(signal?: AbortSignal) {
     socket.emit("message", Buffer.from(JSON.stringify({ type, ...extra })), false);
   const open = () =>
     send("session.created", { session: { type: "realtime", model: "gpt-realtime-2.1-mini" } });
-  const header = { response_id: "demo", content_index: 0, output_index: 0 };
+  const header = { response_id: "demo", item_id: "item", content_index: 0, output_index: 0 };
   const start = () => send("response.created", { response: { id: "demo" } });
   const audio = (data = "AQACAA==", id = "demo") =>
     send("response.output_audio.delta", { ...header, response_id: id, delta: data });
   const done = () => send("response.output_audio.done", header);
-  const finish = (transcript = script, status = "completed") =>
+  const finish = (transcript = script, status = "completed", type = "output_audio") =>
     send("response.done", {
       response: {
         id: "demo",
         status,
-        output: [{ type: "message", role: "assistant", content: [{ type: "audio", transcript }] }],
+        output_modalities: ["audio"],
+        output: [
+          { id: "item", status, type: "message", role: "assistant", content: [{ type, transcript }] },
+        ],
       },
     });
   return { result, socket, open, start, audio, done, finish, send };
@@ -81,6 +84,60 @@ it("sends a single out-of-conversation reading and returns 24 kHz mono WAV", asy
   expect(b.toString("ascii", 0, 4)).toBe("RIFF");
   expect([b.readUInt16LE(22), b.readUInt32LE(24), b.readUInt32LE(40)]).toEqual([1, 24000, 4]);
   expect(b.subarray(44).toString("hex")).toBe("01000200");
+  expect(fixture.terminate).toHaveBeenCalledOnce();
+});
+it("also accepts a matching legacy gateway audio part", async () => {
+  const p = begin();
+  p.open();
+  p.start();
+  p.audio();
+  p.done();
+  p.finish(script, "completed", "audio");
+  await expect(p.result).resolves.toHaveLength(48);
+  expect(fixture.send).toHaveBeenCalledOnce();
+});
+it.each([
+  "output_text",
+  "input_audio",
+  "unknown part",
+  "changed item",
+  "mixed chunks",
+  "wrong end",
+  "incomplete item",
+  "other role",
+  "extra content",
+  "extra output",
+  "wrong modality",
+])("refuses %s even with matching words", async (fault) => {
+  const p = begin();
+  p.open();
+  p.start();
+  p.audio();
+  const other = { response_id: "demo", item_id: "other", output_index: 0, content_index: 0 };
+  if (fault === "mixed chunks") p.send("response.output_audio.delta", { ...other, delta: "AQACAA==" });
+  if (fault === "wrong end") p.send("response.output_audio.done", other);
+  else p.done();
+  const part = {
+    type: ["output_text", "input_audio", "unknown part"].includes(fault) ? fault : "output_audio",
+    transcript: script,
+  };
+  const item = {
+    id: fault === "changed item" ? "other" : "item",
+    type: "message",
+    role: fault === "other role" ? "user" : "assistant",
+    status: fault === "incomplete item" ? "incomplete" : "completed",
+    content: fault === "extra content" ? [part, part] : [part],
+  };
+  p.send("response.done", {
+    response: {
+      id: "demo",
+      status: "completed",
+      output_modalities: [fault === "wrong modality" ? "text" : "audio"],
+      output: fault === "extra output" ? [item, item] : [item],
+    },
+  });
+  await expect(p.result).rejects.toThrow("incomplete");
+  expect(fixture.send).toHaveBeenCalledOnce();
   expect(fixture.terminate).toHaveBeenCalledOnce();
 });
 it.each([

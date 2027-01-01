@@ -1,3 +1,4 @@
+import { completedAudioMessage } from "@shared/realtime-output";
 import { isBundledIOS } from "@/lib/bundled-ios";
 import { useState, useRef, useEffect } from "react";
 import { Mic, MicOff, X } from "lucide-react";
@@ -64,6 +65,9 @@ export function DWVoiceConversation(props: DWVoiceConversationProps) {
     let stopped = false,
       mutedNow = false,
       buffer = "",
+      responseId = "",
+      previewItem: string | undefined,
+      previewDone = "",
       activeMode = mode,
       turn = 0;
     const transcripts = new Set<string>();
@@ -89,6 +93,7 @@ export function DWVoiceConversation(props: DWVoiceConversationProps) {
     function fail(message: string) {
       if (!online()) return;
       end();
+      if (responseId) reply("");
       show("error");
       say("Microphone off");
       warn(message);
@@ -170,32 +175,63 @@ export function DWVoiceConversation(props: DWVoiceConversationProps) {
             void adapt(text);
           }
           break;
-        case "response.created":
-          buffer = "";
+        case "response.created": {
+          const next = event.response?.id;
+          if (typeof next !== "string" || !next.trim() || transcripts.has("r:" + next)) break;
+          transcripts.add("r:" + next);
+          responseId = next;
+          previewItem = undefined;
+          previewDone = buffer = "";
+          reply("");
           speakStatus("Thinking…");
           break;
+        }
         case "response.output_audio.delta":
         case "response.audio.delta":
-          speakStatus("DW is speaking");
+          if (responseId && event.response_id === responseId) speakStatus("DW is speaking");
           break;
         case "response.output_audio_transcript.delta":
         case "response.audio_transcript.delta":
-          if (typeof event.delta === "string") {
-            buffer += event.delta;
-            reply(buffer.slice(-600));
+        case "response.output_audio_transcript.done":
+        case "response.audio_transcript.done": {
+          // Transcript completion can also accompany a cancelled response.
+          // Preview captions now. Commit only the matching completed turn below.
+          if (
+            !responseId ||
+            event.response_id !== responseId ||
+            typeof event.item_id !== "string" ||
+            !event.item_id.trim() ||
+            (previewItem !== undefined && event.item_id !== previewItem) ||
+            event.output_index !== 0 ||
+            event.content_index !== 0 ||
+            previewDone
+          )
+            break;
+          previewItem = event.item_id;
+          if (event.type.endsWith(".done")) {
+            previewDone = text;
+            if (text) reply(text.slice(-600));
+          } else if (typeof event.delta === "string") {
+            buffer = (buffer + event.delta).slice(-600);
+            reply(buffer);
           }
           break;
-        case "response.output_audio_transcript.done":
-        case "response.audio_transcript.done":
+        }
         case "response.done": {
-          if (event.response?.status === "failed")
-            return fail("Voice could not finish that reply.");
-          const final = text || buffer.trim();
-          buffer = "";
-          if (final && (!id || !transcripts.has("a" + id))) {
-            if (id) transcripts.add("a" + id);
-            reply(final.slice(-600));
-            current.current.onAssistantTranscript?.(final);
+          const r = event.response;
+          if (!responseId || r?.id !== responseId) break;
+          const final = completedAudioMessage(r, responseId, previewItem);
+          responseId = "";
+          if (!final || (previewDone && final.transcript !== previewDone)) {
+            reply("");
+            if (r.status === "failed") return fail("Voice could not finish that reply.");
+            speakStatus(r.status === "cancelled" ? "Listening…" : "Reply incomplete. Please try again.");
+            break;
+          }
+          if (!transcripts.has("a:" + final.id)) {
+            transcripts.add("a:" + final.id);
+            reply(final.transcript.slice(-600));
+            current.current.onAssistantTranscript?.(final.transcript);
           }
           speakStatus("Your turn");
           break;

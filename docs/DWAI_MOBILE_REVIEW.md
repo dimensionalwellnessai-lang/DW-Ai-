@@ -1,6 +1,29 @@
 # DWAI mobile review · Draft #327
 
-## Supported model migration after 4dc26c45
+## Realtime response check after 3bdff3e9
+
+**Hold the phone trial. The one permitted direct test has ended.** The private Realtime client accepted the session settings, submitted one fictional text message and requested one reply. It received a completed response with a single output, then stopped at the final `message` check. No answer or token totals were retained. No audio connection, upload or second generation occurred. The test authorization is consumed. Do not retry it, reset its reservation or use its key in the app.
+
+### What the failure establishes
+
+The [OpenAI Realtime server events reference](https://developers.openai.com/api/reference/resources/realtime/server-events) uses different labels at two stages.
+
+| Location | Text | Audio |
+| --- | --- | --- |
+| Streaming `response.content_part.done` → `part.type` | `text` | `audio` |
+| Completed `response.done` → `response.output[0].content[0].type` | `output_text` | `output_audio` |
+
+The V2 probe compared the final label to the short streaming name. Its original offline fixtures used the same short name at both stages. An offline replay of the original reader reproduced the live error by changing only the final label to the documented form. A mismatched item ID, different role, different item type or second content part produced the same code. The receipt cannot identify which check failed in the live turn. No answer quality or final bill can be inferred.
+
+### Reproduction and scope
+
+* The private ZIP stayed unchanged. Its SHA-256 is `3a97038fb411c219495a6c8ee6b13cd2bf18bcf518dd9af39baf895b4a0c704b`. The Python replay used only its response reader and pure validators in memory, with networking blocked. For each modality it compared the original shape, the documented shape and the four mismatches above. All 12 predictions matched. No credentials, sessions or reservation operations were involved.
+* The app has a separate Read Aloud path. On the previous source, a completed audio message with `output_audio` failed while the older `audio` fixture passed. The new reader accepts both only for matching completed assistant audio. Read Aloud still requires the requested wording, matching response and item IDs, a single part, valid PCM framing and end of stream. The app never receives the private test key.
+* In voice chat a transcript-done event can precede cancellation. The previous callback saved that preview and lost a finished turn if no preview arrived. Only the completed response now enters the chat. An interrupted caption clears. Repeated completion events do not add a second message.
+* Focused offline checks passed on the revised source using Node 24 with TypeScript syntax stripped. The checks exercised the Read Aloud handler with a mock WebSocket (28 cases including generated PCM), the voice event handler with memory callbacks (17 cases), and the media script's fictional event sequence (one user turn, two distinct assistant replies, no cancelled reply). This replay did not render React or run WebRTC.
+* Regression fixtures live in `server/__tests__/read-aloud.test.ts` and `scripts/verify-dwai-media.mjs`. Run the former with the project Vitest suite and the latter with the existing isolated browser setup below. The full build, type check, Vitest and compiled browser walkthrough were not rerun for this change. Live text quality, actual voice quality, playback timing, microphone, camera and device behavior remain unverified.
+
+## Supported model migration at 3bdff3e9
 
 **The phone trial is still on hold.** This revision changes provider contracts. Earlier simulator, camera and browser evidence below belongs to earlier revisions.
 
@@ -10,7 +33,7 @@
 | Conversation | `gpt-realtime-2.1-mini` with low reasoning and the existing Shimmer voice. Committed turns use `gpt-transcribe`, preserving server VAD. Recorded files use auto-detection and JSON. The separate audio chat integration uses `gpt-audio-1.5`. | Confirm voice activity detection, transcription, timing, interruption, cancellation and WebRTC media routing. |
 | Read aloud | One bounded WebSocket reading using Realtime, with no microphone or saved conversation. New recordings use mono 24 kHz WAV. Existing meditation MP3s remain readable. The app controls playback speed. Unsupported legacy voice selections map to similar supported voices. | A gateway must support WSS. An incomplete response or changed transcript stops playback of that generated reading. The browser can offer built-in speech. A matching transcript alone cannot prove pronunciation or accuracy. |
 
-### Verification for this revision
+### Verification at 3bdff3e9
 
 The full local run passed TypeScript, the production web and server build, 1,286 Vitest checks in 138 files and 21 Node checks. The optional private Life OS fixture stayed disabled. A fresh disposable PostgreSQL 17 database, synthetic identities and the compiled loopback HTTP walkthrough passed with external sockets blocked. The local test launcher set the host to 127.0.0.1 and injected the outbound guard. There was no new browser, simulator, device, pose model, live AI or live voice acceptance run for this revision.
 
@@ -18,7 +41,7 @@ The focused checks include the real OpenAI SDK against a local HTTP fixture for 
 
 ### Live cost and privacy boundary
 
-The single private test client is separate from the app. It uses `gpt-realtime-2.1-mini` for one text-only response and one generated-audio response over independent WebSockets. It never invokes normal DWAI fallbacks, automatic greetings, input transcription or microphone access. Its local tests cover protocol and reservation behavior. They cannot establish a paid result, invoice amount or device performance. Never reuse an earlier cost estimate, repeat the attempt or provide the test credential to the application.
+The single private test client is separate from the app. It was designed to check one text-only response followed by one generated-audio response on separate `gpt-realtime-2.1-mini` connections. It stopped on the first response. It never invokes normal DWAI fallbacks, automatic greetings, input transcription or microphone access. Its local tests cover protocol and reservation behavior. They cannot establish a paid result, invoice amount or device performance. Never reuse an earlier cost estimate, repeat the attempt or provide the test credential to the application.
 
 Luna’s full-context long cache-write scenario can exceed the entire private test limit, so Luna traffic is excluded from that test. The app is not a budget-limited test client. Keep provider connections disabled for local acceptance. Any future connected app trial requires separate scope and cost controls.
 

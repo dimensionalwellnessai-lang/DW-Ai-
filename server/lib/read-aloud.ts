@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import WebSocket from "ws";
+import { completedAudioMessage } from "@shared/realtime-output";
 import { DW_REALTIME_MODEL } from "@shared/dw-persona";
 
 const voices = new Set([
@@ -79,7 +80,7 @@ export async function readScript(
       sent = false,
       ended = false,
       finished = false;
-    let id: string | undefined;
+    let id: string | undefined, itemId: string | undefined;
     const finish = (audio?: Buffer) => {
       if (finished) return;
       finished = true;
@@ -132,6 +133,9 @@ export async function readScript(
           if (
             !id ||
             e.response_id !== id ||
+            typeof e.item_id !== "string" ||
+            !e.item_id.trim() ||
+            (itemId !== undefined && itemId !== e.item_id) ||
             ended ||
             e.output_index !== 0 ||
             e.content_index !== 0 ||
@@ -139,34 +143,27 @@ export async function readScript(
             !e.delta
           )
             return fail();
+          itemId = e.item_id;
           const chunk = Buffer.from(e.delta, "base64");
           size += chunk.length;
           if (chunk.toString("base64") !== e.delta || size > 10 * 1024 * 1024) return fail();
           chunks.push(chunk);
         } else if (e.type === "response.output_audio.done") {
-          if (!id || e.response_id !== id || ended || e.output_index !== 0 || e.content_index !== 0)
+          if (
+            !id ||
+            !itemId ||
+            e.response_id !== id ||
+            e.item_id !== itemId ||
+            ended ||
+            e.output_index !== 0 ||
+            e.content_index !== 0
+          )
             return fail();
           ended = true;
         } else if (e.type === "response.done") {
-          const r = e.response,
-            item = r?.output?.[0],
-            part = item?.content?.[0];
-          if (
-            !id ||
-            !ended ||
-            r?.id !== id ||
-            r.status !== "completed" ||
-            !size ||
-            size % 2 ||
-            r.output?.length !== 1 ||
-            item?.type !== "message" ||
-            item.role !== "assistant" ||
-            item.content?.length !== 1 ||
-            part?.type !== "audio" ||
-            typeof part.transcript !== "string" ||
-            normalized(part.transcript) !== normalized(text)
-          )
-            return fail();
+          if (!id || !itemId || !ended || !size || size % 2) return fail();
+          const message = completedAudioMessage(e.response, id, itemId);
+          if (!message || normalized(message.transcript) !== normalized(text)) return fail();
           finish(wav(chunks, size));
         } else if (e.type === "error" || e.type === "response.function_call_arguments.delta") {
           fail();
