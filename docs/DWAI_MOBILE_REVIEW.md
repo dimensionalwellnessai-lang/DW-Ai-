@@ -1,8 +1,54 @@
 # DWAI mobile review · Draft #327
 
-## Realtime response check after 3bdff3e9
+## Offline acceptance · application revision 210589c5988dc9fd0fc0f8a3652bbdeb564537c9
 
-**Hold the phone trial. The one permitted direct test has ended.** The private Realtime client accepted the session settings, submitted one fictional text message and requested one reply. It received a completed response with a single output, then stopped at the final `message` check. No answer or token totals were retained. No audio connection, upload or second generation occurred. The test authorization is consumed. Do not retry it, reset its reservation or use its key in the app.
+**Hold the phone trial.** The live attempt is closed. Voice quality, natural turn taking, the production Ask DW model, microphone behavior, physical camera coaching and native device behavior remain open.
+
+### Live attempt closed on January 1, 2027
+
+DW confirmed **189 tokens and $0.00033** in the filtered project and key usage report for the one direct, fictional Realtime text request. The run stopped before opening voice. No audio was sent or received and no request was retried. DW verified revocation of the temporary restricted key at 7:27 Pacific. The original keys were untouched. The one-use authorization is consumed. The reply text and exact cause of the validation failure remain unknown.
+
+### What changed in the compiled app
+
+The first pass on `adac7053` passed TypeScript, build, Vitest, Node, the authenticated HTTP walkthrough and the main browser journey. The separate media test caught an extra blocked request. A welcome, one spoken turn and two finished replies reached the four-message naming threshold. A second diagnostic run confirmed the request was for `title-gen` and included the synthetic voice turn. The browser intercepted it before transmission. Dictation was not the source.
+
+On `210589c5`, the app skips automatic title requests once a voice transcript joins the conversation. The local preview, search, existing title and explicit account save remain available. New typed conversations retain their original naming behavior. The browser test checks for zero smart-chat submissions both before dictation and after interruption.
+
+### Isolated regression
+
+The temporary Mac workspace used Node 22.22.0, TypeScript 5.6.3, Vitest 1.6.1, cached project packages and a separate PostgreSQL 17.8 instance bound to loopback. 1,018 application, configuration, migration and test files matched the tested Git blobs. The database used a fresh schema and migrations 0039 and 0049 through 0058 were applied twice before creating separate test databases. Only fictional accounts signed in. External provider traffic was blocked. All camera and microphone inputs were simulated.
+
+| Check | Result on the revised source |
+| --- | --- |
+| Static checks and production build | TypeScript passed. Vite and esbuild produced web and server assets. Large client chunks and outdated Browserslist data remain warnings. |
+| Vitest | 1,298 passed across 138 files. Only the opt-in private Life OS input was skipped. Includes 26 Read Aloud tests and 7 Realtime contract tests. |
+| Standalone Node | 21 passed across both `scripts/test-*.cjs` suites. |
+| Authenticated HTTP | 17 scenario groups passed. They covered CSRF, owner isolation, concurrent decisions, duplicate prevention, revocation, protected data and account deletion on the disposable server. |
+| Compiled browser | 16 groups passed. Covered the lake and both rail views, meal and grocery actions, owned chat search from a separate profile, guest return, manual recovery, workout retries and history. Checked layout and focus at 320, 360, 375, 390, 414, 430 and 768 px with simulated insets and short keyboard viewport. |
+| Media | 5 groups passed. Chromium negotiated SDP. Simulated events produced two completed replies exactly once, excluded the canceled preview and triggered no extra smart-chat request. Tested microphone denial, mute, retry, synthetic dictation and draft preservation. Generated camera frames exercised lens switching, one-lens fallback, unavailable model and disconnect without an image upload. |
+| Handoff and privacy | 7 groups passed. Included recognition interruption, local budget corrections, five Calendar views, disabled billing, invitation ownership, 19 export sections and deletion of only the selected synthetic account. |
+| Day and learning | 2 journeys passed. Moved a workout, resumed the same step and confirmed one completion across Today, analytics and Weekly Review. Quiet mode persisted. Learning preserved pace and private notes across missed days and resumed with one explicit completion. |
+| Weekly planning | 3 groups passed. A goal carried through plan, task and review after reload. Chart consent could be changed independently. Invalid invitations retried without sharing. |
+| Offline return | The real service worker excluded API responses and private links from cache and recovered on reconnect. A separate simulated offline profile checked both rail views and return from all eight dimensions. |
+| Guest and tools | 4 guest groups and 4 tool groups passed. One selected event imported once. Sign-out and account changes retained separate local records. Exercises included meal planning, grocery check-off after reload, recovery, one Becoming Me outcome and the return from a Master Life Plan chat draft. |
+| Finance and Discovery | 7 groups passed. The app distinguished missing data from a recorded zero. Overview and Goals agreed on $960 after reload. Food spending showed $48 of $325. Editing and deleting manual records, replacing dismissed content and returning to saved projects all worked. |
+| Other workflows | 10 action sequences passed. They covered a shared dimension task, keyboard retry and project changes, an edited contact, a manual finance entry, a private prayer entry, Cosmic navigation, community return, a shared learning task, an environmental task and goal persistence. |
+| Additional layout checks | Registration at seven widths, 13 tool routes at three widths, and 17 wellness and planning routes at four widths passed the scripted checks. These included toolbar fit, goal button contrast and the expected empty chart response for a new account. These checks cover selected controls and paths. |
+
+### Reproduction and limits
+
+Use the isolated setup under **Repeating a check privately** below with provider traffic blocked and no provider credentials. Run TypeScript, the production build, Vitest and `node --test scripts/test-*.cjs`. The production browser runs used the scripts in `scripts/verify-dwai-*.mjs` with the `http`, `browser`, `media`, `handoff`, `day`, `worker`, `week` and `support` suffixes. Use `DWAI_REVIEW_PATH` values `guest`, `tools` and `layout` for `entry` and `deeper` and `wellness` for `workspaces`. The browser runner already includes `lake`, `continuity` and the `activity` workspace. The separate `owner-ui` fixture uses `node --import tsx` and mocked account data. These walkthroughs overlap, so their scenario counts are reported separately.
+
+SHA-256 of the local production outputs used for these checks
+
+* `dist/index.cjs` — `30058870f944f2f6768e54749d0f6c86a2a40fdcc8056be88092e6b92e793bac`
+* `dist/public/index.html` — `60dbce69c9406aed24e616a4da6baff9e18fbf9813916f19d70c8fbc0d8560cb`
+
+The cached dependencies included MediaPipe WASM. The pinned 5,777,746-byte Pose Landmarker Lite model was absent from this isolated workspace. No download was made. The optional `pose` and `coach` runs with that model remain historical evidence. No native, real camera, microphone, bank, provider or deployment tests ran in this pass. No paid request, credential access or changes to the consumed authorization occurred during regression.
+
+## Earlier Realtime response check at adac7053
+
+**Hold the phone trial. The one permitted direct test has ended.** The private Realtime client accepted the session settings, submitted one fictional text message and requested one reply. It received a completed response with a single output, then stopped at the final `message` check. The local receipt retained neither the answer nor token totals. Provider usage was confirmed separately as recorded above. No audio connection, upload or second generation occurred. The test authorization is consumed. Do not retry it, reset its reservation or use its key in the app.
 
 ### What the failure establishes
 
@@ -13,7 +59,7 @@ The [OpenAI Realtime server events reference](https://developers.openai.com/api/
 | Streaming `response.content_part.done` → `part.type` | `text` | `audio` |
 | Completed `response.done` → `response.output[0].content[0].type` | `output_text` | `output_audio` |
 
-The V2 probe compared the final label to the short streaming name. Its original offline fixtures used the same short name at both stages. An offline replay of the original reader reproduced the live error by changing only the final label to the documented form. A mismatched item ID, different role, different item type or second content part produced the same code. The receipt cannot identify which check failed in the live turn. No answer quality or final bill can be inferred.
+The V2 probe compared the final label to the short streaming name. Its original offline fixtures used the same short name at both stages. An offline replay of the original reader reproduced the live error by changing only the final label to the documented form. A mismatched item ID, different role, different item type or second content part produced the same code. The receipt cannot identify which check failed in the live turn. The receipt alone cannot establish answer quality or billing.
 
 ### Reproduction and scope
 
@@ -21,7 +67,7 @@ The V2 probe compared the final label to the short streaming name. Its original 
 * The app has a separate Read Aloud path. On the previous source, a completed audio message with `output_audio` failed while the older `audio` fixture passed. The new reader accepts both only for matching completed assistant audio. Read Aloud still requires the requested wording, matching response and item IDs, a single part, valid PCM framing and end of stream. The app never receives the private test key.
 * In voice chat a transcript-done event can precede cancellation. The previous callback saved that preview and lost a finished turn if no preview arrived. Only the completed response now enters the chat. An interrupted caption clears. Repeated completion events do not add a second message.
 * Focused offline checks passed on the revised source using Node 24 with TypeScript syntax stripped. The checks exercised the Read Aloud handler with a mock WebSocket (28 cases including generated PCM), the voice event handler with memory callbacks (17 cases), and the media script's fictional event sequence (one user turn, two distinct assistant replies, no cancelled reply). This replay did not render React or run WebRTC.
-* Regression fixtures live in `server/__tests__/read-aloud.test.ts` and `scripts/verify-dwai-media.mjs`. Run the former with the project Vitest suite and the latter with the existing isolated browser setup below. The full build, type check, Vitest and compiled browser walkthrough were not rerun for this change. Live text quality, actual voice quality, playback timing, microphone, camera and device behavior remain unverified.
+* Regression fixtures live in `server/__tests__/read-aloud.test.ts` and `scripts/verify-dwai-media.mjs`. Run the former with the project Vitest suite and the latter with the existing isolated browser setup below. The subsequent full offline run is recorded above. Live text quality, actual voice quality, playback timing, microphone, camera and device behavior remain unverified.
 
 ## Supported model migration at 3bdff3e9
 
