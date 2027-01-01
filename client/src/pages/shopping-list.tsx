@@ -1,9 +1,11 @@
+import {
+  mealStorage
+} from "@/lib/guest-storage";
 import { TogetherButton } from "@/components/together";
 import { cue } from "@shared/together";
 import { useState, useEffect, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { useTutorialStart } from "@/contexts/tutorial-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,7 +15,10 @@ import { PageHeader } from "@/components/page-header";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { useUserRole } from "@/hooks/use-user-role";
+import { useAuth } from "@/hooks/use-auth";
+import { useSearch } from "wouter";
+import { JourneyLink, useJourneyNavigation } from "@/lib/journey-navigation";
+import { useMemo } from "react";
 import { 
   ShoppingCart, 
   Plus, 
@@ -33,14 +38,8 @@ import {
 } from "lucide-react";
 import type { ShoppingList, ShoppingListItem, MealPlan } from "@shared/schema";
 import {
-  getGroceryLists,
-  createGroceryList,
-  addItemToGroceryList,
-  toggleGroceryItemChecked,
-  removeGroceryItem,
-  deleteGroceryList,
   type GroceryList,
-  type GroceryItem,
+  type GroceryItem
 } from "@/lib/guest-storage";
 import { usePageMeta } from "@/hooks/use-page-meta";
 
@@ -105,11 +104,20 @@ function convertGroceryListToLocal(list: GroceryList): LocalShoppingList {
 
 export default function ShoppingListPage() {
   usePageMeta("Shopping List", "Your personalized grocery and shopping list.");
-  useTutorialStart("shopping-list", 1000);
   const { toast } = useToast();
-  const { isAuthenticated, isLoading: userLoading } = useUserRole();
+  const {user,isLoading:userLoading,hasKnownSession} = useAuth();
+  const nav=useJourneyNavigation();
+  const params=new URLSearchParams(useSearch());
+  const isAuthenticated=!!user && params.get("scope")!=="device";
+  const {getGroceryLists, createGroceryList, addItemToGroceryList, toggleGroceryItemChecked, removeGroceryItem, deleteGroceryList}=useMemo(()=>mealStorage(user?.id),[user?.id]);
   
-  const [selectedListId, setSelectedListId] = useState<string | null>(null);
+  const selectedListId = params.get("list");
+  function setSelectedListId(id:string|null) {
+    const next = new URLSearchParams();
+    if(!isAuthenticated) next.set("scope","device");
+    if(id) next.set("list",id);
+    nav.replace("/shopping-list"+(next.size?"?"+next:""));
+  }
   const [newItemText, setNewItemText] = useState("");
   const [showGenerateDialog, setShowGenerateDialog] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -122,15 +130,15 @@ export default function ShoppingListPage() {
     const converted = groceryLists.map(convertGroceryListToLocal);
     setLocalLists(converted);
     setLocalListsLoading(false);
-  }, []);
+  }, [getGroceryLists]);
   
   useEffect(() => {
-    if (!isAuthenticated && !userLoading) {
+    if (hasKnownSession && !isAuthenticated && !userLoading) {
       loadLocalLists();
     }
-  }, [isAuthenticated, userLoading, loadLocalLists]);
+  }, [hasKnownSession,isAuthenticated,userLoading,loadLocalLists]);
 
-  const { data: lists = [], isLoading: listsLoading } = useQuery<ShoppingList[]>({
+  const { data: lists = [], isLoading: listsLoading, isError: listsFailed, refetch: reloadLists } = useQuery<ShoppingList[]>({
     queryKey: ["/api/shopping-lists"],
     enabled: isAuthenticated,
   });
@@ -158,6 +166,7 @@ export default function ShoppingListPage() {
       const res = await apiRequest("POST", "/api/shopping-lists", { title });
       return res.json();
     },
+    onError:()=>toast({title:"Couldn’t create the list",variant:"destructive"}),
     onSuccess: (newList) => {
       if (isAuthenticated) {
         queryClient.invalidateQueries({ queryKey: ["/api/shopping-lists"] });
@@ -207,6 +216,7 @@ export default function ShoppingListPage() {
       const res = await apiRequest("POST", `/api/shopping-lists/${listId}/items`, { ingredient });
       return res.json();
     },
+    onError:()=>toast({title:"Couldn’t confirm this list change", description:"Check your connection and reopen the list.",variant:"destructive"}),
     onSuccess: () => {
       if (isAuthenticated) {
         queryClient.invalidateQueries({ queryKey: ["/api/shopping-lists", selectedListId] });
@@ -226,6 +236,7 @@ export default function ShoppingListPage() {
       const res = await apiRequest("PATCH", `/api/shopping-lists/${listId}/items/${itemId}`, { isChecked });
       return res.json();
     },
+    onError:()=>toast({title:"Couldn’t confirm this list change", description:"Check your connection and reopen the list.",variant:"destructive"}),
     onSuccess: () => {
       if (isAuthenticated) {
         queryClient.invalidateQueries({ queryKey: ["/api/shopping-lists", selectedListId] });
@@ -243,6 +254,7 @@ export default function ShoppingListPage() {
       }
       await apiRequest("DELETE", `/api/shopping-lists/${listId}/items/${itemId}`);
     },
+    onError:()=>toast({title:"Couldn’t confirm this list change", description:"Check your connection and reopen the list.",variant:"destructive"}),
     onSuccess: () => {
       if (isAuthenticated) {
         queryClient.invalidateQueries({ queryKey: ["/api/shopping-lists", selectedListId] });
@@ -260,6 +272,7 @@ export default function ShoppingListPage() {
       }
       await apiRequest("DELETE", `/api/shopping-lists/${listId}`);
     },
+    onError:()=>toast({title:"Couldn’t confirm this list change", description:"Check your connection and reopen the list.",variant:"destructive"}),
     onSuccess: () => {
       setSelectedListId(null);
       if (isAuthenticated) {
@@ -273,7 +286,7 @@ export default function ShoppingListPage() {
 
   const handleAddItem = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newItemText.trim() || !selectedListId) return;
+    if (addItemMutation.isPending || !newItemText.trim() || !selectedListId) return;
     addItemMutation.mutate({ listId: selectedListId, ingredient: newItemText.trim() });
   };
 
@@ -292,6 +305,8 @@ export default function ShoppingListPage() {
   const completedCount = displaySelectedList?.items.filter(i => i.isChecked).length || 0;
   const totalCount = displaySelectedList?.items.length || 0;
 
+  if (!hasKnownSession && !userLoading) return <div role="status">Reconnect to open your lists.</div>;
+  if(isAuthenticated && listsFailed) return <div><PageHeader title="Shopping Lists"/><section className="dw-local"><p role="status">Couldn’t open your account lists. Check your connection.</p><Button onClick={()=>void reloadLists()}>Try again</Button><JourneyLink href="/shopping-list?scope=device">Open this profile’s device lists</JourneyLink></section></div>;
   if (userLoading || isListsLoading) {
     return (
       <div className="flex items-center justify-center h-full p-8">
@@ -303,14 +318,19 @@ export default function ShoppingListPage() {
   return (
     <div className="h-full flex flex-col">
       <PageHeader title="Shopping Lists" />
+      <nav className="dw-nearby" aria-label="List source">
+        <JourneyLink href="/meal-prep">Meal plans</JourneyLink>
+        {user && <JourneyLink href={isAuthenticated?"/shopping-list?scope=device":"/shopping-list"}>{isAuthenticated?"Grocery builder list":"Account shopping lists"}</JourneyLink>}
+        <small>{isAuthenticated?"Saved to your account.":"On this device only. Shared with Grocery Builder in Meal Plans."}</small>
+      </nav>
       <TogetherButton label="Shop with DW" plan={{kind:"shop",title:"Review my list",steps:[
         cue("Set a limit. Check what you already have."),
         ...Object.values(groupedItems).flat().filter(i=>!i.isChecked).map(i=>cue("Check "+i.ingredient+" "+(i.quantity??"")+" "+(i.unit??"")+". Compare unit prices and decide whether to keep it.")),
         cue("Check your total. Update your shopping list only for items you actually got.")
       ]}}/>
       
-      <div className="flex-1 overflow-hidden flex">
-        <aside className="w-64 border-r p-4 flex flex-col gap-3">
+      <div className="flex-1 flex flex-col sm:flex-row w-full max-w-4xl mx-auto">
+        <aside className="w-full sm:w-60 sm:border-r p-4 flex flex-col gap-3">
           <Button 
             variant="outline" 
             className="w-full justify-start gap-2"
@@ -366,14 +386,14 @@ export default function ShoppingListPage() {
           </ScrollArea>
         </aside>
         
-        <main className="flex-1 overflow-auto p-6">
+        <main className="flex-1 min-w-0 p-4">
           {!selectedListId ? (
             <div className="h-full flex items-center justify-center">
               <div className="text-center space-y-4 max-w-sm">
                 <ShoppingCart className="w-12 h-12 mx-auto text-muted-foreground" />
                 <h2 className="text-lg font-medium">Select or create a list</h2>
                 <p className="text-sm text-muted-foreground">
-                  Choose a shopping list from the sidebar, or create a new one to get started.
+                  Choose a saved list or tap New List to get started.
                 </p>
               </div>
             </div>
@@ -404,7 +424,7 @@ export default function ShoppingListPage() {
               
               <form onSubmit={handleAddItem} className="flex gap-2">
                 <Input
-                  placeholder="Add an item..."
+                  aria-label="Add an item" placeholder="Add an item…"
                   value={newItemText}
                   onChange={(e) => setNewItemText(e.target.value)}
                   className="flex-1"
@@ -451,7 +471,7 @@ export default function ShoppingListPage() {
                               data-testid={`shopping-item-${item.id}`}
                             >
                               <Checkbox
-                                checked={item.isChecked || false}
+                                aria-label={item.ingredient} checked={item.isChecked || false}
                                 onCheckedChange={(checked) => {
                                   toggleItemMutation.mutate({
                                     listId: selectedListId,
@@ -486,7 +506,7 @@ export default function ShoppingListPage() {
                 </div>
               )}
             </div>
-          ) : null}
+          ) : <p role="status">This list is unavailable. <Button variant="ghost" onClick={()=>setSelectedListId(null)}>Choose another list</Button></p>}
         </main>
       </div>
       

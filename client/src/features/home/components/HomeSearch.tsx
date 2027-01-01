@@ -11,7 +11,19 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
 import { getRouteByPath, isRouteEnabled } from "@/routes/registry";
 
-const help: Record<string, [string, string]> = {
+export const help: Record<string, [string, string]> = {
+  "/settings":["Settings","Find a setting by name. Select a result to jump to the control. Search DWAI also finds settings from anywhere."],
+  "/home/tools":["Tools","Filter by what you want to do. Open a tool and use Back to return to your list."],
+  "/tools":["Tools","Start typing a word like workout or reflection. Choose a tool and use Back to return here."],
+  "/workout":["Workout","Use Library to explore workouts and My Plans to return to saved ones. Analytics shows recorded sessions."],
+  "/workout/analytics":["Workout analytics","Review logged activity over time. Open History for individual sessions."],
+  "/meal-prep":["Meal plans","Choose a recipe or plan. In Shopping lists, choose From Meal Plan to build a list from a saved plan."],
+  "/shopping-list":["Shopping lists","Create a list, add ingredients and check them off. Choose a different list to switch."],
+  "/recovery":["Recovery","Select a practice, then save it to Routines or review a time in Calendar."],
+  "/routines":["Routines","Open a template, edit the steps and save your routine. Use the task button on a step to add it to Tasks."],
+  "/tasks":["Tasks","Add a task or mark one complete. Guest tasks stay in this browser."],
+  "/journal":["Journal","Use New Entry to write a private note. Search past entries by title or text on this device."],
+  "/my-plan":["My plan","Choose Becoming Me for learning and practice or Support preferences to change how DW helps."],
   "/command-center": ["Home", "Swipe For you to resume something or choose Discover for fresh ideas. Today opens Calendar. Use the plus beside Ask DW to find chats."],
   "/dimensions": ["Dimensions", "Choose a part of your life to open its tools. The eye takes you home."],
   "/wellness/physical": ["Physical", "Open Workouts for movement and History, or Food & Meals for your kitchen, groceries and nutrition."],
@@ -28,7 +40,39 @@ const help: Record<string, [string, string]> = {
   "/weekly-review": ["Weekly Review", "Use your recorded week to reflect. Back takes you to the screen you came from."],
 };
 
+export const settingIndex = [
+  ["quick","Quick Setup","times schedule focus"],
+  ["practice","Practice Preferences","exercise mobility"],
+  ["values","Values & Rules","boundaries"],
+  ["checkin","Life Check-in","refresh life blueprint"],
+  ["cosmic","Cosmic Guidance","astrology"],
+  ["premium","Premium Features","subscription"],
+  ["account","Account","email"],
+  ["notifications","Notifications","alerts push"],
+  ["reminders","Reminders","times schedule"],
+  ["devices","Wearable devices","health tracker watch"],
+  ["appearance","Appearance","dark mode light theme"],
+  ["tours","App Tours","learn help tutorial walk through"],
+  ["support","Support","feedback help report"],
+  ["labs","Labs","experimental features"],
+  ["privacy","Privacy","data consent memory onboarding reset delete account"],
+  ["demo","Demo Mode","examples"],
+].map(([id,name,terms])=>({name,terms:"settings "+terms, path:"/settings?section="+id,id}));
+
 const destinations = [
+  ...settingIndex,
+  {name:"Finish setup",path:"/voice-onboarding?resume=1",terms:"resume onboarding continue introduction"},
+  {name:"Daily check-ins",path:"/home/tools?view=checkins",terms:"tools mood energy"},
+  {name:"Becoming Me",path:"/my-plan?view=learning",terms:"personal growth learn practice"},
+  {name:"Workout builder",path:"/workout",terms:"exercise library save training"},
+  {name:"Workout analytics",path:"/workout/analytics",terms:"progress strength history sessions"},
+  {name:"Recovery",path:"/recovery",terms:"rest stretch"},
+  {name:"Meal plans",path:"/meal-prep",terms:"meal prep plans recipes"},
+  {name:"Shopping lists",path:"/shopping-list",terms:"groceries ingredients meal plan"},
+  {name:"Calendar tools and imports",path:"/calendar/manage",terms:"device events csv"},
+  {name:"Tasks",path:"/tasks",terms:"to do list"},
+  {name:"Routines",path:"/routines",terms:"saved templates morning"},
+  {name:"Journal",path:"/journal",terms:"diary reflections writing"},
   { name:"Guided app tour",path:"/app-tour",terms:"help tutorial walkthrough"},
   { name:"Adjust today",path:"/day/start?adjust=1",terms:"day changed reschedule plan energy"},
   { name:"Weekly review",path:"/my-life?view=review",terms:"progress outcomes activities week"},
@@ -60,7 +104,15 @@ for (const item of destinations) {
     ? { ...existing, terms: `${existing.terms} ${item.name} ${item.terms}` }
     : item);
 }
-const uniqueDestinations = [...destinationsByPath.values()];
+export function findDestinations(search: string, signedIn:boolean) {
+  const terms = search.toLowerCase().trim().split(/\s+/);
+  return [...destinationsByPath.values()].filter(item => {
+    const path = item.path.split("?")[0], route=getRouteByPath(path);
+    if (route && (!isRouteEnabled(path) || (route.requiresAuth && !signedIn && !["/tasks","/calendar/manage","/routines","/journal","/settings"].includes(path)))) return false;
+    const searchable = (item.name+" "+item.terms).toLowerCase();
+    return terms.every(term=>searchable.includes(term));
+  }).sort((a,b)=>Number(b.name.toLowerCase().startsWith(terms[0]))-Number(a.name.toLowerCase().startsWith(terms[0])));
+}
 
 interface SavedTaskResult {
   id: string;
@@ -70,7 +122,7 @@ interface SavedTaskResult {
 export function HomeSearch() {
   const { user } = useAuth();
   const [location] = useLocation();
-  const guide = help[location];
+  const guide = help[location.startsWith("/routines/") ? "/routines" : location];
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const searchText = query.trim();
@@ -83,13 +135,7 @@ export function HomeSearch() {
     },
   });
   const currentTaskSearch = Boolean(user && searchText && savedTasks.variables === searchText);
-  const matchingPages = searchText ? uniqueDestinations.filter(item => {
-    const path = item.path.split("?")[0];
-    const route = getRouteByPath(path);
-    if (route && (!isRouteEnabled(path) || (route.requiresAuth && !user))) return false;
-    const searchable = `${item.name} ${item.terms}`.toLowerCase();
-    return terms.every(term => searchable.includes(term));
-  }).slice(0, 10) : [];
+  const matchingPages = searchText ? findDestinations(searchText,!!user) : [];
 
   function changeOpen(next: boolean) {
     setOpen(next);

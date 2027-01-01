@@ -13,7 +13,7 @@ import { getMenuFeatures, getMoreMenuFeatures } from "@/lib/feature-visibility";
 import { APP_VERSION } from "@/lib/routes";
 import { useTutorial } from "@/contexts/tutorial-context";
 import { useAuth } from "@/hooks/use-auth";
-import { HomeSearch } from "@/features/home/components/HomeSearch";
+import { HomeSearch, help } from "@/features/home/components/HomeSearch";
 import { useJourneyNavigation } from "@/lib/journey-navigation";
 import { 
   Sun, Sparkles, Heart, Dumbbell, Utensils, Wallet,
@@ -62,6 +62,7 @@ export function PageHeader({
 }: PageHeaderProps) {
   const [path, setLocation] = useLocation();
   const planning = isPlanningPage(path);
+  const tourId=["/settings","/shopping-list","/routines","/workout","/journal","/meal-prep"].includes(path) ? path.substring(1) : null;
   const journey = useJourneyNavigation();
   const [menuOpen, setMenuOpen] = useState(false);
   const { menuOpen: navMenuOpen, toggleMenu, closeMenu } = useNavigationStore();
@@ -72,7 +73,8 @@ export function PageHeader({
   const moreFeatures = getMoreMenuFeatures();
   const { 
     state: tutorialState, 
-    startNavigationTutorial, 
+    startNavigationTutorial,
+    startTutorial,
     hasSeenNavigationTutorial,
     requiresMenuOpen,
   } = useTutorial();
@@ -163,7 +165,7 @@ export function PageHeader({
           </Button>
         </div>
         {planning && <>
-          <Link href="/command-center" aria-label="Return home"><Brand /></Link>
+          <Link href="/command-center" aria-label={path==="/home/tools"?"Return to lake home":"Return home"}><Brand /></Link>
           <div className="flex items-center"><HomeSearch /><NotificationBell /></div>
         </>}
         {!planning && <div className="flex flex-1 min-w-0 items-center gap-2">
@@ -182,6 +184,14 @@ export function PageHeader({
         </div>
         {rightContent}
       </div>}
+      {tourId && help[path] && <details className="dw-tool-help" key={path}>
+        <summary>How to use {help[path][0]}</summary>
+        <p>{help[path][1]}</p>
+        <button type="button" onClick={event=>{
+          event.currentTarget.closest("details")?.removeAttribute("open");
+          startTutorial(tourId,true);
+        }}>Show me the controls</button>
+      </details>}
       {!planning && placement === "fixed" && <div className="page-header-spacer" aria-hidden="true" />}
 
       {/* Use new navigation if feature flag is enabled */}

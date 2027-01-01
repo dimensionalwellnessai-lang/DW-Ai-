@@ -117,10 +117,11 @@ export function CalendarPlansPage() {
   const { user, hasKnownSession } = useAuth();
   const [importingGuest, setImportingGuest] = useState(false);
   const [guestReceipt, setGuestReceipt] = useState<string>();
+  const [chosenEvents,setChosenEvents]=useState<string[]>([]);
   const [guestImportOpen, setGuestImportOpen] = useState(false);
   const guestCandidates = localEvents.filter(event => {
     const claim = localStorage.getItem("dw:calendar-claim:" + event.id);
-    return !claim || claim === user?.id;
+    return (!claim || claim === user?.id) && !localStorage.getItem("dw:calendar-copied:" + event.id);
   });
 
   const { data: dbEvents = [], isLoading, isError } = useQuery<DbCalendarEvent[]>({
@@ -212,18 +213,19 @@ export function CalendarPlansPage() {
     setImportingGuest(true);
     let confirmed = 0;
     try {
-      for (const event of guestCandidates) {
+      for (const event of guestCandidates.filter(item=>chosenEvents.includes(item.id))) {
         const claimKey = "dw:calendar-claim:" + event.id;
         const claim = localStorage.getItem(claimKey);
         if (claim && claim !== user.id) continue;
         localStorage.setItem(claimKey, user.id);
         const saved = await createCalendarEvent(localCalendarDraft(event), "guest-calendar:" + event.id, user.id);
         if (saved.userId !== user.id || !saved.id) throw new Error("Calendar receipt unavailable");
-        deleteCalendarEvent(event.id);
+        // A receipt never erases the guest original or reoffers it to another account.
+        localStorage.setItem("dw:calendar-copied:" + event.id, "1");
         localStorage.removeItem(claimKey);
         confirmed++;
       }
-      setGuestReceipt(`${confirmed} device events saved to this account.`);
+      setGuestReceipt(`${confirmed} device event${confirmed === 1 ? '' : 's'} saved to this account.`);
     } catch {
       setGuestReceipt(`${confirmed} events confirmed. Unconfirmed events are still on this device. Retry from this account.`);
     } finally {
@@ -333,7 +335,7 @@ export function CalendarPlansPage() {
 
       {!user && <p className="px-4 py-2 text-sm text-muted-foreground">These are events stored on this device. Sign in to move them to your account.</p>}
       <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0 w-full">
-        {user && guestCandidates.length > 0 && <Button variant="outline" onClick={() => setGuestImportOpen(true)}>Review device event import</Button>}
+        {user && guestCandidates.length > 0 && <Button variant="outline" onClick={() => {setChosenEvents([]);setGuestImportOpen(true);}}>Review device event import</Button>}
         {guestReceipt && <p role="status" className="text-sm text-muted-foreground">{guestReceipt}</p>}
 
         <div className="flex-1 flex flex-col border-b lg:border-b-0 lg:border-r min-w-0">
@@ -513,12 +515,12 @@ export function CalendarPlansPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Import events from this device?</DialogTitle>
-            <DialogDescription>Continue only if these device events belong to you. Calendar will copy {guestCandidates.length} events to the account you’re signed in to.</DialogDescription>
+            <DialogDescription>Only select events that belong to you. Copy {chosenEvents.length} to {user?.email ?? "this account"}. Originals stay on this device in guest mode.</DialogDescription>
           </DialogHeader>
           <ul aria-label="Device events to import" className="max-h-[35dvh] list-disc space-y-1 overflow-auto pl-5 text-sm">
-            {guestCandidates.map(event => <li key={event.id}>{event.title} · {new Date(event.startTime).toLocaleDateString()}</li>)}
+            {guestCandidates.map(event => <li key={event.id}><label className="flex items-center gap-3 min-h-11"><input type="checkbox" disabled={importingGuest} checked={chosenEvents.includes(event.id)} onChange={e=>setChosenEvents(e.target.checked?[...chosenEvents,event.id]:chosenEvents.filter(id=>id!==event.id))}/>{event.title} · {new Date(event.startTime).toLocaleDateString()}</label></li>)}
           </ul>
-          <Button disabled={importingGuest} onClick={() => void importGuestEvents()}>{importingGuest ? "Confirming events…" : "Import my device events"}</Button>
+          <Button disabled={importingGuest || !chosenEvents.length} onClick={() => void importGuestEvents()}>{importingGuest ? "Confirming events…" : "Import my device events"}</Button>
         </DialogContent>
       </Dialog>
       <UploadDocDialog

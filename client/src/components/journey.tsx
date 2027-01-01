@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { JourneyLink as Link } from "@/lib/journey-navigation";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
@@ -114,8 +114,7 @@ function Panel({ userId, compact }: { userId: string; compact: boolean }) {
       {!p ? (
         <>
           <p>
-            This is an optional goal-specific plan, separate from your guided 90-day lessons. Choose a first step or paste up to 90 steps, one per line. DW creates one task now and
-            prepares the next after recorded completion.
+            Choose a first step or paste up to 90, one per line. Once you approve the plan, DW creates one task at a time. Record what you did to move forward.
           </p>
           <button
             className="underline"
@@ -207,6 +206,7 @@ function Panel({ userId, compact }: { userId: string; compact: boolean }) {
           )}
           {p.taskId && !p.paused && (
             <div key={p.taskId} className="space-y-2">
+              <Link href={"/tasks?selected="+encodeURIComponent(p.taskId)} className="block underline">View current task</Link>
               <Link href="/talk?src=journey&prefill=%2Fplan" className="block underline">
                 Open this step in Talk to DW
               </Link>

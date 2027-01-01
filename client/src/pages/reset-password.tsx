@@ -1,3 +1,4 @@
+import { Brand } from "@/features/lake/Brand";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -74,17 +75,16 @@ export default function ResetPasswordPage() {
   if (!token) {
     return (
       <div className="min-h-screen bg-background flex flex-col font-body">
-        <header className="p-6 flex items-center justify-between">
+        <header className="dw-entry-sky"><nav>
           <Link href="/login">
             <Button variant="ghost" data-testid="link-back-login">
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back to Login
             </Button>
           </Link>
-          <ThemeToggle />
-        </header>
+          <Brand/><ThemeToggle /></nav><h1>Account recovery</h1></header>
 
-        <main className="flex-1 flex items-center justify-center p-6">
+        <main className="dw-entry-form">
           <Card className="w-full max-w-md">
             <CardHeader className="text-center">
               <CardTitle className="text-xl">Invalid Reset Link</CardTitle>
@@ -116,20 +116,24 @@ export default function ResetPasswordPage() {
     );
   }
 
+  if (token && !tokenStatus && !isSuccess) return <div>
+    <header className="dw-entry-sky"><nav><span/><Brand/><span/></nav><h1>Account recovery</h1></header>
+    <section className="dw-entry-form"><p role="status">We couldn’t verify this link. Reconnect before trying again.</p>
+    <Button onClick={()=>window.location.reload()}>Retry</Button><Link href="/login">Return to sign in</Link></section>
+  </div>;
   if (tokenStatus && !tokenStatus.valid) {
     return (
       <div className="min-h-screen bg-background flex flex-col font-body">
-        <header className="p-6 flex items-center justify-between">
+        <header className="dw-entry-sky"><nav>
           <Link href="/login">
             <Button variant="ghost" data-testid="link-back-login">
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back to Login
             </Button>
           </Link>
-          <ThemeToggle />
-        </header>
+          <Brand/><ThemeToggle /></nav><h1>Account recovery</h1></header>
 
-        <main className="flex-1 flex items-center justify-center p-6">
+        <main className="dw-entry-form">
           <Card className="w-full max-w-md">
             <CardHeader className="text-center">
               <CardTitle className="text-xl">Link Expired or Invalid</CardTitle>
@@ -153,11 +157,9 @@ export default function ResetPasswordPage() {
   if (isSuccess) {
     return (
       <div className="min-h-screen bg-background flex flex-col font-body">
-        <header className="p-6 flex items-center justify-end">
-          <ThemeToggle />
-        </header>
+        <header className="dw-entry-sky"><nav><span/><Brand/><ThemeToggle /></nav><h1>Account recovery</h1></header>
 
-        <main className="flex-1 flex items-center justify-center p-6">
+        <main className="dw-entry-form">
           <Card className="w-full max-w-md">
             <CardHeader className="text-center">
               <div className="mx-auto w-12 h-12 rounded-full bg-green-100 dark:bg-green-900 flex items-center justify-center mb-4">
@@ -183,27 +185,18 @@ export default function ResetPasswordPage() {
 
   return (
     <div className="min-h-screen bg-background flex flex-col font-body">
-      <header className="p-6 flex items-center justify-between">
+      <header className="dw-entry-sky"><nav>
         <Link href="/login">
           <Button variant="ghost" data-testid="link-back-login">
             <ArrowLeft className="mr-2 h-4 w-4" />
             Back to Login
           </Button>
         </Link>
-        <ThemeToggle />
-      </header>
+        <Brand/><ThemeToggle /></nav><h1>Account recovery</h1></header>
 
-      <main className="flex-1 flex items-center justify-center p-6">
+      <main className="dw-entry-form">
         <Card className="w-full max-w-md">
           <CardHeader className="text-center">
-            <div className="flex flex-col items-center mb-4">
-              <div className="flex items-center gap-2 mb-1">
-                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center">
-                  <Sparkles className="h-5 w-5 text-primary-foreground" />
-                </div>
-                <span className="font-display font-bold text-2xl tracking-tight">DW.ai</span>
-              </div>
-            </div>
             <CardTitle className="text-xl">Create New Password</CardTitle>
             <CardDescription>
               Enter your new password below.

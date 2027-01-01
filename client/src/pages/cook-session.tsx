@@ -1,3 +1,8 @@
+import { useAuth } from "@/hooks/use-auth";
+import {
+  mealStorage,
+  cookingHistory
+} from "@/lib/guest-storage";
 import { TogetherButton } from "@/components/together";
 import { cue } from "@shared/together";
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -41,15 +46,10 @@ import {
   Utensils,
 } from "lucide-react";
 import {
-  getMealPrepPreferences,
-  getActiveCookSession,
-  getCookSessionHistory,
-  upsertCookSessionHistoryEntry,
-  deleteCookSessionHistoryEntry,
   type CookSessionRecipe,
   type CookSessionHistoryEntry,
   type CookMismatchReport,
-  type CookSessionIngredient,
+  type CookSessionIngredient
 } from "@/lib/guest-storage";
 import { usePageMeta } from "@/hooks/use-page-meta";
 
@@ -278,7 +278,9 @@ export default function CookSessionPage() {
   const [history, setHistory] = useState<CookSessionHistoryEntry[]>([]);
 
   // ── preferences (for AI context)
-  const prefs = getMealPrepPreferences();
+  const ownerId = useAuth().user?.id;
+  const prefs = mealStorage(ownerId).getMealPrepPreferences();
+  const { getCookSessionHistory, upsertCookSessionHistoryEntry, deleteCookSessionHistoryEntry, getActiveCookSession } = cookingHistory(ownerId);
 
   // Load history and check for active session
   useEffect(() => {

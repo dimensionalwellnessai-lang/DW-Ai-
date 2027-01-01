@@ -41,6 +41,7 @@ import { AccountabilityCheckIn } from "@/components/accountability-check-in";
 import "@/features/home/lake-home.css";
 import "@/features/lake/scene.css";
 import "@/features/lake/continuity.css";
+import "@/features/lake/entry.css";
 import { isPlanningPage } from "@/features/lake/planning";
 import { Ask } from "@/features/lake/Scene";
 import { homeDaypart, useHomeClock } from "@/features/home/home-daypart";
@@ -450,7 +451,7 @@ function Router() {
       <Route path="/command-center" component={LakeHome} />
       <Route path="/dimensions" component={LifeSpace} />
       <Route path="/wellness/:area" component={LifeSpace} />
-      <Route path="/home/tools" component={HomeCommandCenter} />
+      <Route path="/home/tools">{new URLSearchParams(search).get("view") === "checkins" ? <HomeCommandCenter /> : <ToolsPage />}</Route>
       <Route path="/life-system-import" component={LifeSystemImportPage} />
       {/* /life-blueprint is now the Life System overview (Core / Expression /
           Creation pillars + the orbit). The previous life-blueprint-v2
@@ -606,12 +607,15 @@ function getConnectionState() {
 function AppContent() {
   const [location, setLocation] = useLocation();
   const calendarShell = isCalendarEntryPath(location);
-  const home = location === "/command-center" || location === "/home/tools";
+  const currentSearch = useSearch();
+  const checkins = location === "/home/tools" && new URLSearchParams(currentSearch).get("view") === "checkins";
+  const home = location === "/command-center" || checkins;
+  const entry = ["/login", "/reset-password", "/voice-onboarding", "/onboarding"].includes(location);
   const conversation = location === "/talk";
   const space = location === "/dimensions" || location.startsWith("/wellness/");
-  const planning = isPlanningPage(location);
+  const planning = !checkins && isPlanningPage(location);
   const daypart = homeDaypart(useHomeClock());
-  const immersive = space || home || conversation || planning;
+  const immersive = entry || space || home || conversation || planning;
   const lakeReview = immersive || location === "/feed" || location === "/meal-prep";
   const [demoActive, setDemoActive] = useState(() => isDemoMode());
   const isOnline = useSyncExternalStore(subscribeToConnection, getConnectionState, () => true);
@@ -712,7 +716,7 @@ function AppContent() {
   };
 
   return (
-    <div data-daypart={immersive ? daypart : undefined} className={`app-shell${calendarShell || home || conversation || space ? " app-shell-bounded" : ""}${showBottomNav ? " app-shell-with-nav" : ""}${lakeReview ? " app-shell-lake-review" : ""}${immersive ? " dw-immersive" : ""}${planning ? " dw-planning" : ""}`}>
+    <div data-daypart={immersive ? daypart : undefined} className={`app-shell${calendarShell || home || conversation || space ? " app-shell-bounded" : ""}${showBottomNav ? " app-shell-with-nav" : ""}${lakeReview ? " app-shell-lake-review" : ""}${immersive ? " dw-immersive" : ""}${planning || entry ? " dw-planning" : ""}${entry ? " dw-entry" : ""}`}>
       <a href="#main-content" className="skip-to-main">Skip to main content</a>
       {demoActive && <DemoModeBanner onExit={handleExitDemo} />}
       {!isOnline && (
@@ -752,7 +756,7 @@ function AppContent() {
           </PageErrorBoundary>
         </FirstRunGuard>
       </main>
-      {planning && mainExperience && <Ask key={location} context={calendarShell ? "my calendar" : location === "/day/start" ? "today" : location === "/weekly-review" ? "my week" : "my plan"} />}
+      {planning && mainExperience && (calendarShell || ["/day/start","/my-life","/my-plan","/weekly-review"].includes(location)) && <Ask key={location} context={calendarShell ? "my calendar" : location === "/day/start" ? "today" : location === "/weekly-review" ? "my week" : "my plan"} />}
       {showBottomNav && <BottomNav />}
     </div>
   );
@@ -777,7 +781,7 @@ function App() {
             <TutorialProvider>
               {showSplash && <SplashScreen onComplete={handleSplashComplete} />}
               {needsTerms && (
-                <FirstTimeAgreement onAccept={() => setTermsAccepted(true)} />
+                <div className="app-shell dw-immersive dw-planning dw-entry" data-daypart={homeDaypart(new Date())}><FirstTimeAgreement onAccept={() => setTermsAccepted(true)} /></div>
               )}
               {showApp && <AppContent />}
             </TutorialProvider>

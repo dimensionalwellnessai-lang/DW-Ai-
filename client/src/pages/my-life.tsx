@@ -242,6 +242,7 @@ export default function MyLifePage() {
             </div>
           </section>
           <TransformationEntry source="plan" />
+          <JourneyLink className="min-h-11 inline-flex items-center gap-3 text-primary" href="/my-plan?view=learning">Open Becoming Me and practice plans <ChevronRight size={16}/></JourneyLink>
           <section className="space-y-2" aria-labelledby="master-plan-week-heading">
             <div className="flex items-center justify-between">
               <h2 id="master-plan-week-heading" className="lake-editorial-title text-2xl">This week</h2>

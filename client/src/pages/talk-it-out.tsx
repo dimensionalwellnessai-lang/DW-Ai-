@@ -670,7 +670,7 @@ export function TalkItOutPage() {
         url.searchParams.delete("insightId");
         const newSearch = url.searchParams.toString();
         const newPath = newSearch ? `${url.pathname}?${newSearch}` : url.pathname;
-        navigate(newPath, { replace: true });
+        journey.replace(newPath);
       } catch {
         // URL parsing failed – fail silently without changing the URL
       }
@@ -705,7 +705,7 @@ export function TalkItOutPage() {
       url.searchParams.delete("src");
       const newSearch = url.searchParams.toString();
       const newPath = newSearch ? `${url.pathname}?${newSearch}` : url.pathname;
-      navigate(newPath, { replace: true });
+      journey.replace(newPath);
     } catch {
       // URL parsing failed – fail silently
     }

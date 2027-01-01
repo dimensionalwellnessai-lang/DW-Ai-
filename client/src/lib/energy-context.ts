@@ -75,12 +75,12 @@ function mapSoftOnboardingMood(mood: SoftOnboardingMood): EnergyLevel {
 }
 
 export function getCurrentEnergyContext(ownerId?: string): EnergyContext {
-  const guestData = getGuestData();
+  const guestData = ownerId ? null : getGuestData();
   const bodyProfile = getBodyProfile(ownerId);
-  const softMood = getSoftOnboardingMood();
+  const softMood = ownerId ? null : getSoftOnboardingMood();
   
   let energy: EnergyLevel = "medium";
-  let clarity: ClarityLevel = getCurrentClarity();
+  let clarity: ClarityLevel = ownerId ? "medium" : getCurrentClarity();
   let mood: string | null = null;
   let energySource: EnergyContext["energySource"] = "default";
   

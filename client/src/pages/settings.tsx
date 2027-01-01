@@ -1,6 +1,9 @@
 import { useAuth } from "@/hooks/use-auth";
 import { onboardingStorageKey, ownerStorageKey } from "@/lib/onboarding";
-import { useState } from "react";
+import { useState,useLayoutEffect } from "react";
+import { useSearch } from "wouter";
+import { settingIndex } from "@/features/home/components/HomeSearch";
+import { JourneyLink,useJourneyScroll } from "@/lib/journey-navigation";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -117,8 +120,24 @@ const LABS_FLAGS: LabsFlagConfig[] = [
 
 export function SettingsPage() {
   const { user } = useAuth();
+  const search = useSearch();
+  const setting = new URLSearchParams(search).get("section");
+  const [filter,setFilter] = useState("");
+  const [missing,setMissing] = useState(false);
+  useJourneyScroll("settings:"+(user?.id??"guest")+search);
+  useLayoutEffect(()=>{
+    if(!setting){setMissing(false);return;}
+    const target=document.getElementById("setting-"+setting);
+    setMissing(!target);
+    if(!target) return;
+    const frame=requestAnimationFrame(()=>{
+      target.tabIndex=-1;
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"start"});
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[setting]);
   usePageMeta("Settings", "Customize your DW.ai preferences and account settings.");
-  useTutorialStart("settings", 1000);
   const { resetAllTutorials } = useTutorial();
   const { permission, isSupported, requestPermission, sendTestNotification } = usePushNotifications();
   const [showProfileSetup, setShowProfileSetup] = useState(false);
@@ -181,7 +200,7 @@ export function SettingsPage() {
         localStorage.removeItem(onboardingStorageKey(user?.id));
         localStorage.removeItem(ownerStorageKey("dw_voice_onboarding_completed", user?.id));
         localStorage.removeItem(ownerStorageKey("dw_voice_onboarding_skipped", user?.id));
-        const guestData = localStorage.getItem("dw_guest_data");
+        const guestData = !user && localStorage.getItem("dw_guest_data");
         if (guestData) {
           const parsed = JSON.parse(guestData);
           if (parsed.profileSetup) {
@@ -341,8 +360,19 @@ export function SettingsPage() {
 
       <div className="flex-1 overflow-auto">
         <main className="p-4 pb-24 max-w-2xl mx-auto space-y-4 page-enter" data-tour="settings">
+        <section className="dw-local">
+          <label htmlFor="setting-search">Find a setting</label>
+          <input id="setting-search" type="search" value={filter} placeholder="Privacy, reminders, appearance…" onChange={e=>setFilter(e.target.value)} />
+          {missing && <p role="status">That setting isn’t available in this profile. You can still browse the other options here.</p>}
+          {filter.trim() && <div aria-live="polite">
+            {settingIndex.filter(x=>(x.name+" "+x.terms).toLowerCase().includes(filter.trim().toLowerCase())).map(x=>
+              <JourneyLink key={x.id} href={x.path} onClick={()=>{setFilter("");if(setting===x.id) requestAnimationFrame(()=>document.getElementById("setting-"+x.id)?.scrollIntoView());}}>{x.name}</JourneyLink>)}
+            {!settingIndex.some(x=>(x.name+" "+x.terms).toLowerCase().includes(filter.trim().toLowerCase())) && <p>No setting matched. Try a shorter phrase or search DWAI.</p>}
+          </div>}
+          <JourneyLink href="/voice-onboarding?resume=1">Continue setup</JourneyLink>
+        </section>
         {user && <Card><CardHeader><CardTitle className="text-base">Support preferences &amp; quiet mode</CardTitle><CardDescription>Choose how DW supports you, including when you need space.</CardDescription></CardHeader><CardContent><Button variant="outline" onClick={()=>setLocation("/my-plan?view=support")}>Manage DW support</Button></CardContent></Card>}
-        <Card>
+        <Card id="setting-quick">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Settings2 className="h-5 w-5 text-muted-foreground" />
@@ -363,7 +393,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id="setting-practice">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Activity className="h-5 w-5 text-muted-foreground" />
@@ -384,7 +414,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id="setting-values">
           <CardHeader>
             <div className="flex items-center gap-3">
               <BookHeart className="h-5 w-5 text-muted-foreground" />
@@ -404,7 +434,7 @@ export function SettingsPage() {
         </Card>
 
         {/* ── Life Check-in — keep DW in sync as life changes ──────────────── */}
-        <Card data-testid="card-life-checkin">
+        <Card id="setting-checkin" data-testid="card-life-checkin">
           <CardHeader>
             <div className="flex items-center gap-3">
               <RefreshCw className="h-5 w-5 text-muted-foreground" />
@@ -433,7 +463,7 @@ export function SettingsPage() {
         </Card>
 
         {/* ── Cosmic Guidance Consent ───────────────────────────────────────── */}
-        <Card>
+        <Card id="setting-cosmic">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Star className="h-5 w-5 text-muted-foreground" />
@@ -491,7 +521,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        <Card className="card-modern">
+        <Card id="setting-premium" className="card-modern">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Sparkles className="h-5 w-5 text-accent" />
@@ -516,7 +546,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id="setting-account">
           <CardHeader>
             <div className="flex items-center gap-3">
               <User className="h-5 w-5 text-muted-foreground" />
@@ -528,13 +558,13 @@ export function SettingsPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex items-center justify-between">
-              <Label>Email notifications</Label>
-              <Switch data-testid="switch-email-notifications" />
+              <Label>Email notifications · unavailable</Label>
+              <Switch data-testid="switch-email-notifications" disabled aria-label="Email notifications unavailable" />
             </div>
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id="setting-notifications">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Bell className="h-5 w-5 text-muted-foreground" />
@@ -583,7 +613,7 @@ export function SettingsPage() {
 
         {/* ── Reminders (PR #7) ──────────────────────────────────────────── */}
         {remindersEnabled && (
-          <Card>
+          <Card id="setting-reminders">
             <CardHeader>
               <div className="flex items-center gap-3">
                 <BellRing className="h-5 w-5 text-muted-foreground" />
@@ -665,9 +695,9 @@ export function SettingsPage() {
         <ThemeSelector />
 
         {/* Wearable Device Manager */}
-        <WearableManager />
+        <div id="setting-devices"><WearableManager /></div>
 
-        <Card>
+        <Card id="setting-appearance">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Moon className="h-5 w-5 text-muted-foreground" />
@@ -690,7 +720,7 @@ export function SettingsPage() {
         {/* Voice Settings */}
         <VoiceSettings />
 
-        <Card>
+        <Card id="setting-tours">
           <CardHeader>
             <div className="flex items-center gap-3">
               <HelpCircle className="h-5 w-5 text-muted-foreground" />
@@ -746,7 +776,7 @@ export function SettingsPage() {
           requestPermission={requestPermission}
         />
 
-        <Card>
+        <Card id="setting-support">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Flag className="h-5 w-5 text-muted-foreground" />
@@ -869,7 +899,7 @@ export function SettingsPage() {
           </Card>
         )}
 
-        <Card data-testid="card-labs-flags">
+        <Card id="setting-labs" data-testid="card-labs-flags">
           <CardHeader>
             <div className="flex items-center gap-3">
               <TestTube className="h-5 w-5 text-muted-foreground" />
@@ -900,7 +930,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id="setting-privacy">
           <CardHeader>
             <div className="flex items-center gap-3">
               <Shield className="h-5 w-5 text-muted-foreground" />
@@ -1066,7 +1096,7 @@ export function SettingsPage() {
           </Card>
         )}
 
-        <Card>
+        <Card id="setting-demo">
           <CardHeader>
             <div className="flex items-center gap-3">
               <TestTube className="h-5 w-5 text-muted-foreground" />

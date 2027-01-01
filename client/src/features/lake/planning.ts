@@ -5,9 +5,10 @@ const planningPages = new Set([
   "/my-life",
   "/my-plan",
   "/weekly-review",
-  "/calendar/manage",
+  "/calendar/manage", "/settings", "/tools", "/home/tools", "/workout", "/workout/analytics", "/meal-prep", "/shopping-list",
+  "/journal", "/recovery", "/tasks", "/routines", "/app-tour",
 ]);
 
 export function isPlanningPage(path: string) {
-  return isCalendarEntryPath(path) || planningPages.has(path);
+  return path.startsWith("/routines/") || isCalendarEntryPath(path) || planningPages.has(path);
 }

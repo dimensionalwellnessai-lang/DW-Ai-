@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { useState, useRef, type ChangeEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -25,7 +26,10 @@ import {
   Sparkles,
   AlertCircle,
 } from "lucide-react";
-import { saveUserResource, type UserResourceType } from "@/lib/guest-storage";
+import {
+  type UserResourceType,
+  resourceStorage
+} from "@/lib/guest-storage";
 
 interface DocumentItem {
   id: string;
@@ -106,6 +110,7 @@ export function DocumentImportFlow({
   onComplete,
   context = "general" 
 }: DocumentImportFlowProps) {
+  const { saveUserResource } = resourceStorage(useAuth().user?.id);
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);

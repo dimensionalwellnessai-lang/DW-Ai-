@@ -5,6 +5,7 @@ import { exerciseCue } from "@/components/calendar-together-button";
 import { useAuth } from "@/hooks/use-auth";
 import { TogetherButton } from "@/components/together";
 import { useState, useRef, useEffect } from "react";
+import { JourneyLink, useJourneyNavigation } from "@/lib/journey-navigation";
 import { useLocation, useSearch } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -54,8 +55,8 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { BodyScanDialog } from "@/components/body-scan-dialog";
 import { FormCheckDialog } from "@/components/form-check-dialog";
-import { 
-  getBodyProfile, 
+import {
+  getBodyProfile,
   hasCompletedBodyScan,
   getWorkoutPreferences,
   saveWorkoutPreferences,
@@ -63,15 +64,14 @@ import {
   saveRoutine,
   getSpiritualProfile,
   getDimensionSignals,
-  getUserResourcesByType,
-  deleteUserResource,
   rotateContent,
   getRotationIndex,
   getSoftOnboardingMood,
   type BodyProfile,
   type WorkoutPreferences,
   type SavedRoutine,
-  type UserResource
+  type UserResource,
+  resourceStorage
 } from "@/lib/guest-storage";
 import { PlanningScopeDialog, usePlanningScope } from "@/components/planning-scope-dialog";
 import { ResourceFormDialog } from "@/components/resource-form-dialog";
@@ -79,10 +79,9 @@ import { DocumentImportFlow } from "@/components/document-import-flow";
 import { InAppSearch, type SearchResult } from "@/components/in-app-search";
 import { AlternativesDialog } from "@/components/alternatives-dialog";
 import { ExclusionsButton } from "@/components/exclusions-manager";
-import { getDomainExclusions } from "@/lib/guest-storage";
+
 import { WearableInfluenceBadge } from "@/components/wearable-influence-badge";
 import { ArrowRightLeft } from "lucide-react";
-import { useTutorialStart } from "@/contexts/tutorial-context";
 import { ExerciseAnimation } from "@/components/exercise-animation";
 import { AddToSheet, type AddToSheetItem } from "@/components/add-to-sheet";
 import { DWLearnCard } from "@/components/dw-learn-card";
@@ -243,16 +242,17 @@ export default function WorkoutPage() {
   const { user, hasKnownSession } = useAuth();
   const ownerId = user?.id;
   usePageMeta("Workouts", "Access personalized workout programs and training plans.");
-  useTutorialStart("workout", 1000);
   const [, setLocation] = useLocation();
   const searchString = useSearch();
   const searchParams = new URLSearchParams(searchString);
+  const trainingNav=useJourneyNavigation();
+  const workoutView=searchParams.get("view");
   const selectedWorkoutParam = searchParams.get("selected");
   
   const [bodyScanOpen, setBodyScanOpen] = useState(false);
   const [formCheckOpen, setFormCheckOpen] = useState(false);
   const [bodyProfile, setBodyProfile] = useState<BodyProfile | null>(getBodyProfile(ownerId));
-  const [guestSavedWorkouts, setSavedWorkouts] = useState<SavedRoutine[]>(getSavedRoutinesByType("workout"));
+  const [guestSavedWorkouts, setSavedWorkouts] = useState<SavedRoutine[]>(getSavedRoutinesByType("workout", ownerId));
   const [hasBodyScan, setHasBodyScan] = useState(hasCompletedBodyScan(ownerId));
   const [selectedWorkout, setSelectedWorkout] = useState<WorkoutData | null>(null);
   const [selectedPickedWorkout, setSelectedPickedWorkout] = useState<WorkoutData | null>(null);
@@ -270,7 +270,7 @@ export default function WorkoutPage() {
   const [rotationIndex, setRotationIndex] = useState(() => getRotationIndex("workouts"));
 
   const rotateWorkouts = () => {
-    const mood = getSoftOnboardingMood();
+    const mood = ownerId ? null : getSoftOnboardingMood();
     const rotation = rotateContent("workouts", "", mood || undefined);
     setRotationIndex(rotation.currentIndex);
     toast({
@@ -289,6 +289,7 @@ export default function WorkoutPage() {
   const [addItem, setAddItem] = useState<AddToSheetItem | null>(null);
   const [resourceDialogOpen, setResourceDialogOpen] = useState(false);
   const [documentImportOpen, setDocumentImportOpen] = useState(false);
+  const { getUserResourcesByType, deleteUserResource } = resourceStorage(ownerId);
   const [userResources, setUserResources] = useState<UserResource[]>(getUserResourcesByType("workout"));
   const [workoutSearch, setWorkoutSearch] = useState("");
   const [aiWorkoutSuggestion, setAiWorkoutSuggestion] = useState<string | null>(null);
@@ -560,7 +561,7 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
       type: "workout", title: workout.title, description: workout.description,
       data: { duration: workout.duration, intensity: workout.intensity, steps: workout.steps },
       tags: workout.tags,
-    });
+    }, ownerId);
     setSavedWorkouts([saved, ...guestSavedWorkouts]);
   };
 
@@ -600,41 +601,31 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
   const recommendedWorkout = recommendation?.workout || null;
   const recommendedWhy = recommendation?.why || "";
 
-  const userName = (() => {
-    try { return JSON.parse(localStorage.getItem("dw_onboarding_data") || "{}").name || ""; } catch { return ""; }
-  })();
-
-  const heroGreeting = (() => {
-    const h = new Date().getHours();
-    if (h < 12) return "Morning movement";
-    if (h < 17) return "Afternoon session";
-    return "Evening workout";
-  })();
+  const [savingWorkout,setSavingWorkout] = useState(false);
+  const saveSelection = async (workout:WorkoutData)=>{
+    if(savingWorkout)return;
+    setSavingWorkout(true);
+    try{await handleSaveWorkout(workout);}finally{setSavingWorkout(false);}
+  };
 
   return (
     <div className="flex flex-col h-full bg-background">
       <PageHeader title="Workout" />
-      <TogetherButton kind="workout"/>
+      <nav aria-label="Workout tools" className="dw-nearby">
+        <JourneyLink href="/wellness/workouts">Start with DW</JourneyLink>
+        <JourneyLink href="/workout/analytics">Workout analytics</JourneyLink>
+        <JourneyLink href="/recovery">Recovery</JourneyLink>
+      </nav>
+      <TogetherButton label="Guide a movement break" kind="workout"/>
 
       <ScrollArea className="flex-1 overflow-auto">
-        {/* Atmospheric hero */}
-        <div className="relative overflow-hidden bg-gradient-to-b from-primary/8 via-background to-background">
-          <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-transparent to-purple-500/5 pointer-events-none" />
-          <div className="p-6 max-w-2xl mx-auto flex flex-col items-center text-center gap-4 pt-8">
-            <div className="relative">
-              <div className="w-20 h-20 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center shadow-lg">
-                <Dumbbell className="w-9 h-9 text-primary" />
-              </div>
-              <div className="absolute inset-0 rounded-full bg-primary/10 animate-ping opacity-20" />
-            </div>
+        <div>
+          <div className="p-4 max-w-2xl mx-auto flex flex-col items-center text-center gap-4">
             <div>
-              <h1 className="text-xl font-display font-semibold text-foreground">
-                {heroGreeting}{userName ? `, ${userName}` : ""}
-              </h1>
               <p className="text-sm text-muted-foreground mt-1" data-testid="text-dw-line-workout">
                 {hasBodyScan
                   ? (bodyProfile?.bodyGoal ? `Goal: ${GOAL_LABELS[bodyProfile.bodyGoal]}` : "Move with intention today.")
-                  : "Tell DW about your body to get personalized workouts."}
+                  : "Pick a workout by time and energy, or browse the library."}
               </p>
             </div>
             <div className="flex gap-3 flex-wrap justify-center">
@@ -659,7 +650,7 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
           !savedWorkoutPlans.some(plan => plan.id === selectedWorkoutParam) &&
           !SAMPLE_WORKOUTS.some(workout => workout.title === selectedWorkoutParam) &&
           <p role="status" className="px-4 py-2 text-sm text-muted-foreground">That workout is unavailable. Open a workout you have saved to this account.</p>}
-        <Tabs defaultValue={selectedWorkoutParam ? "plans" : "today"} className="max-w-2xl mx-auto w-full px-4 pb-24">
+        <Tabs value={selectedWorkoutParam ? (SAMPLE_WORKOUTS.some(w=>w.title===selectedWorkoutParam)?"library":"plans") : workoutView==="library" || workoutView==="plans" ? workoutView : "today"} onValueChange={tab=>trainingNav.replace("/workout?view="+tab)} className="max-w-2xl mx-auto w-full px-4 pb-24">
           <TabsList className="w-full grid grid-cols-3 my-4">
             <TabsTrigger value="today" data-testid="tab-today">Today</TabsTrigger>
             <TabsTrigger value="library" data-testid="tab-library">Library</TabsTrigger>
@@ -1029,7 +1020,7 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
                           size="icon"
                           className="h-8 w-8"
                           onClick={(e) => { e.stopPropagation(); handleStartSession(workout); }}
-                          data-testid={`button-start-session-${index}`}
+                          aria-label={`Start ${workout.title}`} data-testid={`button-start-session-${index}`}
                         >
                           <Play className="w-3.5 h-3.5" />
                         </Button>
@@ -1038,12 +1029,16 @@ Suggest 2-3 specific workout ideas in a calm, supportive tone. Keep it brief and
                           variant="outline"
                           className="h-8 w-8"
                           onClick={(e) => { e.stopPropagation(); promptAddToCalendar(workout); }}
-                          data-testid={`button-add-today-${index}`}
+                          aria-label={`Schedule ${workout.title}`} data-testid={`button-add-today-${index}`}
                         >
                           <Calendar className="w-3.5 h-3.5" />
                         </Button>
                       </div>
                     </div>
+                    <Button size="sm" variant="ghost" className="min-h-11" disabled={savingWorkout || savedWorkouts.some(saved=>saved.title===workout.title)} onClick={()=>void saveSelection(workout)} data-testid={`save-library-${index}`}>
+                      {savedWorkouts.some(saved=>saved.title===workout.title) ? "Saved in My Plans" : "Save to My Plans"}
+                    </Button>
+
 
                     {expandedWorkout === index && (
                       <div className="mt-4 pt-4 border-t space-y-4">

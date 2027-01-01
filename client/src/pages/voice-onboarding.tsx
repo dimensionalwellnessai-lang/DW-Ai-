@@ -22,6 +22,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { VOICE_SCRIPTS } from "@/config/voiceScripts";
+import { Brand } from "@/features/lake/Brand";
 import { OnboardingValuePreview } from "@/components/onboarding-value-preview";
 import { isFeatureEnabled } from "@/config/featureFlags";
 import { usePageMeta } from "@/hooks/use-page-meta";
@@ -1101,7 +1102,18 @@ function VoiceOnboardingFlow({ ownerId }: { ownerId?: string }) {
   const [inputMode, setInputMode] = useState<InputMode>("voice");
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [liveTranscript, setLiveTranscript] = useState("");
-  const [textInput, setTextInput] = useState("");
+  const draftKey = ownerStorageKey("dw:setup-draft:" + (entryMode === "refresh" ? "refresh" : "setup"), ownerId);
+  const [textInput, setTextInput] = useState(() => {
+    try { return sessionStorage.getItem(draftKey) ?? ""; } catch { return ""; }
+  });
+  const [draftBlocked,setDraftBlocked]=useState(false);
+  useEffect(()=>{
+    try {
+      if(textInput) sessionStorage.setItem(draftKey,textInput);
+      else sessionStorage.removeItem(draftKey);
+      setDraftBlocked(false);
+    } catch {setDraftBlocked(true);}
+  },[draftKey,textInput]);
   const [thread, setThread] = useState<ThreadMessage[]>([]);
   const [isReplying, setIsReplying] = useState(false);
   const [setupSaveError, setSetupSaveError] = useState<string | null>(null);
@@ -1268,9 +1280,11 @@ function VoiceOnboardingFlow({ ownerId }: { ownerId?: string }) {
   // The server derives the onboarding system prompt from `context: "voice-onboarding"`,
   // so it is applied on every turn without needing to pass text from the client.
   const chatMutation = useMutation({
+    networkMode:"always",
     mutationFn: async (history: ThreadMessage[]) => {
       const latestMessage = history[history.length - 1];
 
+      if (!navigator.onLine) throw new Error("Offline");
       const response = await apiRequest("POST", "/api/chat/smart", {
         message: latestMessage.content,
         context: "voice-onboarding",
@@ -1290,12 +1304,17 @@ function VoiceOnboardingFlow({ ownerId }: { ownerId?: string }) {
       setThread((prev) => [...prev, reply]);
       setIsReplying(false);
     },
-    onError: () => {
+    onError: (_error, history) => {
+      const last = history.at(-1);
+      if(last?.role === "user" && last.content !== START_ONBOARDING_TRIGGER) {
+        setTextInput(current => current || last.content);
+        setThread(previous => previous.filter(message => message.id !== last.id));
+      }
       const fallback: ThreadMessage = {
         id: `a-${Date.now()}`,
         role: "assistant",
         content:
-          "I'm having a small moment on my end — nothing to worry about. Take a breath and share that again whenever you're ready.",
+          "I couldn’t connect. You can retry your message or leave setup and come back later.",
       };
       setThread((prev) => [...prev, fallback]);
       setIsReplying(false);
@@ -1979,6 +1998,7 @@ function VoiceOnboardingFlow({ ownerId }: { ownerId?: string }) {
         className="min-h-screen bg-background flex flex-col items-center justify-center gap-8 px-6 relative"
         data-testid="voice-onboarding-intro"
       >
+        <div className="dw-entry-sky"><nav><span/><Brand/><span/></nav></div>
         <Button
           variant="ghost"
           size="sm"
@@ -1999,18 +2019,16 @@ function VoiceOnboardingFlow({ ownerId }: { ownerId?: string }) {
               ? "Life refresh"
               : entryMode === "resume"
                 ? "Finish your setup"
-                : "Meet DW"}
+                : "Hey, I’m DW."}
           </h1>
           <p className="text-muted-foreground text-sm max-w-xs mx-auto">
             {entryMode === "refresh"
               ? "Let's take stock of what's changed and re-sync your Life Blueprint."
               : entryMode === "resume"
                 ? "Pick up where you left off — a short conversation shapes your Life Blueprint."
-                : "Your dimensional wellness companion. Let\u2019s start with a quick conversation."}
+                : "I’m here to help you understand yourself, take care of your life and become whoever you want to be."}
           </p>
         </motion.div>
-
-        <AvatarOrb voiceState={voiceState} phase={phase} />
 
         <motion.div
           initial={{ opacity: 0, y: 8 }}
@@ -2018,6 +2036,7 @@ function VoiceOnboardingFlow({ ownerId }: { ownerId?: string }) {
           transition={{ delay: 0.3 }}
           className="flex flex-col items-center gap-4 w-full max-w-xs"
         >
+          <p className="text-lg text-center">{entryMode ? "How would you like to continue?" : "Where would you like to begin?"}</p>
           <Button
             size="lg"
             className="w-full"
@@ -2038,8 +2057,10 @@ function VoiceOnboardingFlow({ ownerId }: { ownerId?: string }) {
             data-testid="button-use-text-instead"
           >
             <Keyboard className="w-4 h-4 mr-1.5" />
-            Use text instead
+            {textInput ? "Resume my text draft" : "Use text instead"}
           </Button>
+          <Button variant="outline" className="w-full" onClick={()=>{markOnboardingComplete(ownerId);setLocation(returnAfterSetup ?? "/command-center",{replace:true});}}>{returnAfterSetup ? "Continue without setup" : "Let me look around"}</Button>
+          {!ownerId && <Button variant="ghost" className="underline" onClick={()=>setLocation("/login")}>I already have an account</Button>}
         </motion.div>
       </div>
     );
@@ -2076,6 +2097,7 @@ function VoiceOnboardingFlow({ ownerId }: { ownerId?: string }) {
       {/* Step progress */}
       <StepProgressBar currentStep={currentStep} />
       {setupSaveError && <p role="alert" className="px-4 py-2 text-sm text-destructive">{setupSaveError}</p>}
+      {draftBlocked && <p role="status">Draft storage is unavailable. Keep this page open while you write.</p>}
       {!ownerId && <p className="px-4 py-2 text-sm text-muted-foreground">Sign in before starting to save this setup to your account.</p>}
       {/* Thread */}
       <div className="flex-1 overflow-auto">

@@ -88,6 +88,9 @@ assert.equal((await owner.request("/api/cosmic/consent")).useAstrologyInGuidance
 console.log("PASS: mounted role, admin, dimension and Cosmic handlers returned their expected owner-scoped contracts");
 // Verify the same API writes as the phone journey, with a real account boundary.
 // All users below were registered in the disposable DB above.
+const originalTasks = await newcomer.request("/api/tasks");
+await newcomer.request("/api/tasks", "POST", { title: "Unconfirmed switch", expectedOwner: ownerAccount.id }, 409);
+assert.deepEqual(await newcomer.request("/api/tasks"), originalTasks);
 const chats="/api/conversations";
 const transcript=[{role:"user",content:"Workshop on Thursday"}];
 const first={id:"talk_owner_01",title:"Workshop",messages:transcript};

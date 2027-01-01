@@ -4411,6 +4411,9 @@ Return ONLY this exact JSON structure, no other text:
   });
 
   app.post("/api/tasks", requireAuth, async (req, res) => {
+    if (req.body?.expectedOwner !== undefined && req.body.expectedOwner !== req.session.userId) {
+      return res.status(409).json({error:"Account changed. Reopen Tasks."});
+    }
     try {
       const data = insertTaskSchema.parse({ ...req.body, userId: req.session.userId! });
       const created = await storage.createTask(data);

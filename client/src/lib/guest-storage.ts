@@ -1075,63 +1075,290 @@ export function setUseMetricUnits(useMetric: boolean): void {
   saveGuestData(data);
 }
 
-export function getMealPrepPreferences(): MealPrepPreferences | null {
-  const data = getGuestData();
-  return data?.mealPrepPreferences || null;
-}
+// Bind once to the profile that opened the kitchen. A stale callback cannot
+// switch the target of a write when another account signs in.
+export function mealStorage(ownerId?:string) {
+  type Kitchen = Partial<Pick<GuestData,"savedRecipes"|"groceryLists"|"mealPrepPreferences">>;
+  const key = "dw:meals:owner:" + encodeURIComponent(ownerId ?? "");
+  function read():Kitchen|null {
+    if (!ownerId) return getGuestData();
+    const value=localStorage.getItem(key);
+    return value ? JSON.parse(value) : null;
+  }
+  function write(data:Kitchen) {
+    if (ownerId) localStorage.setItem(key,JSON.stringify(data));
+    else saveGuestData(data as GuestData);
+  }
+  function getMealPrepPreferences(): MealPrepPreferences | null {
+    const data = read();
+    return data?.mealPrepPreferences || null;
+  }
 
-export function saveMealPrepPreferences(prefs: MealPrepPreferences): void {
-  const data = getGuestData() || initGuestData();
-  data.mealPrepPreferences = { ...prefs, updatedAt: Date.now() };
-  saveGuestData(data);
-}
+  function saveMealPrepPreferences(prefs: MealPrepPreferences): void {
+    const data = read() ?? (ownerId ? {} : initGuestData());
+    data.mealPrepPreferences = { ...prefs, updatedAt: Date.now() };
+    write(data);
+  }
 
-export function getBannedIngredients(): string[] {
-  const prefs = getMealPrepPreferences();
-  return prefs?.bannedIngredients || [];
-}
+  function getBannedIngredients(): string[] {
+    const prefs = getMealPrepPreferences();
+    return prefs?.bannedIngredients || [];
+  }
 
-export function addBannedIngredient(ingredient: string): void {
-  const prefs = getMealPrepPreferences() || {
-    dietaryStyle: null,
-    restrictions: [],
-    allergies: [],
-    dislikedIngredients: [],
-    bannedIngredients: [],
-    caloricTarget: null,
-    mealsPerDay: 3,
-    syncWithBodyGoal: false,
-    notes: "",
-    updatedAt: Date.now()
-  };
-  
-  const normalized = ingredient.toLowerCase().trim();
-  if (!prefs.bannedIngredients.includes(normalized)) {
-    prefs.bannedIngredients = [...prefs.bannedIngredients, normalized];
+  function addBannedIngredient(ingredient: string): void {
+    const prefs = getMealPrepPreferences() || {
+      dietaryStyle: null,
+      restrictions: [],
+      allergies: [],
+      dislikedIngredients: [],
+      bannedIngredients: [],
+      caloricTarget: null,
+      mealsPerDay: 3,
+      syncWithBodyGoal: false,
+      notes: "",
+      updatedAt: Date.now()
+    };
+
+    const normalized = ingredient.toLowerCase().trim();
+    if (!prefs.bannedIngredients.includes(normalized)) {
+      prefs.bannedIngredients = [...prefs.bannedIngredients, normalized];
+      saveMealPrepPreferences(prefs);
+    }
+  }
+
+  function removeBannedIngredient(ingredient: string): void {
+    const prefs = getMealPrepPreferences();
+    if (!prefs) return;
+
+    const normalized = ingredient.toLowerCase().trim();
+    prefs.bannedIngredients = prefs.bannedIngredients.filter(i => i !== normalized);
     saveMealPrepPreferences(prefs);
   }
-}
 
-export function removeBannedIngredient(ingredient: string): void {
-  const prefs = getMealPrepPreferences();
-  if (!prefs) return;
-  
-  const normalized = ingredient.toLowerCase().trim();
-  prefs.bannedIngredients = prefs.bannedIngredients.filter(i => i !== normalized);
-  saveMealPrepPreferences(prefs);
-}
+  function getAllExcludedIngredients(): string[] {
+    const prefs = getMealPrepPreferences();
+    if (!prefs) return [];
 
-export function getAllExcludedIngredients(): string[] {
-  const prefs = getMealPrepPreferences();
-  if (!prefs) return [];
-  
-  const excluded = new Set<string>();
-  prefs.bannedIngredients.forEach(i => excluded.add(i.toLowerCase()));
-  prefs.allergies.forEach(i => excluded.add(i.toLowerCase()));
-  prefs.dislikedIngredients.forEach(i => excluded.add(i.toLowerCase()));
-  
-  return Array.from(excluded);
+    const excluded = new Set<string>();
+    prefs.bannedIngredients.forEach(i => excluded.add(i.toLowerCase()));
+    prefs.allergies.forEach(i => excluded.add(i.toLowerCase()));
+    prefs.dislikedIngredients.forEach(i => excluded.add(i.toLowerCase()));
+
+    return Array.from(excluded);
+  }
+
+  function getSavedRecipes(): SavedRecipe[] {
+    const data = read();
+    return data?.savedRecipes || [];
+  }
+
+  function getSavedRecipeById(id: string): SavedRecipe | null {
+    const recipes = getSavedRecipes();
+    return recipes.find(r => r.id === id) || null;
+  }
+
+  function saveRecipe(recipe: Omit<SavedRecipe, "id" | "createdAt" | "updatedAt">): SavedRecipe {
+    const data = read() ?? (ownerId ? {} : initGuestData());
+    if (!data.savedRecipes) data.savedRecipes = [];
+
+    const newRecipe: SavedRecipe = {
+      ...recipe,
+      id: generateId(),
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+
+    data.savedRecipes.unshift(newRecipe);
+    write(data);
+    return newRecipe;
+  }
+
+  function updateRecipe(id: string, updates: Partial<SavedRecipe>): SavedRecipe | null {
+    const data = read();
+    if (!data?.savedRecipes) return null;
+
+    const index = data.savedRecipes.findIndex(r => r.id === id);
+    if (index < 0) return null;
+
+    data.savedRecipes[index] = {
+      ...data.savedRecipes[index],
+      ...updates,
+      updatedAt: Date.now()
+    };
+    write(data);
+    return data.savedRecipes[index];
+  }
+
+  function deleteRecipe(id: string): void {
+    const data = read();
+    if (!data?.savedRecipes) return;
+
+    data.savedRecipes = data.savedRecipes.filter(r => r.id !== id);
+    write(data);
+  }
+
+  function toggleRecipeFavorite(id: string): SavedRecipe | null {
+    const data = read();
+    if (!data?.savedRecipes) return null;
+
+    const recipe = data.savedRecipes.find(r => r.id === id);
+    if (!recipe) return null;
+
+    return updateRecipe(id, { isFavorite: !recipe.isFavorite });
+  }
+
+  // Grocery list functions
+  function getGroceryLists(): GroceryList[] {
+    const data = read();
+    return data?.groceryLists || [];
+  }
+
+  function getActiveGroceryList(): GroceryList | null {
+    const lists = getGroceryLists();
+    return lists.find(l => l.isActive) || null;
+  }
+
+  function createGroceryList(name: string): GroceryList {
+    const data = read() ?? (ownerId ? {} : initGuestData());
+    if (!data.groceryLists) data.groceryLists = [];
+
+    data.groceryLists.forEach(l => l.isActive = false);
+
+    const newList: GroceryList = {
+      id: generateId(),
+      name,
+      items: [],
+      isActive: true,
+      shoppingDate: null,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+
+    data.groceryLists.unshift(newList);
+    write(data);
+    return newList;
+  }
+
+  function addItemToGroceryList(
+    listId: string,
+    item: Omit<GroceryItem, "id" | "addedAt">
+  ): GroceryItem | null {
+    const data = read();
+    if (!data?.groceryLists) return null;
+
+    const list = data.groceryLists.find(l => l.id === listId);
+    if (!list) return null;
+
+    const existingItem = list.items.find(
+      i => i.name.toLowerCase() === item.name.toLowerCase() && i.unit === item.unit
+    );
+
+    if (existingItem) {
+      const existingAmount = parseFloat(existingItem.amount) || 0;
+      const newAmount = parseFloat(item.amount) || 0;
+      existingItem.amount = String(existingAmount + newAmount);
+      existingItem.sourceRecipeIds = Array.from(new Set([...existingItem.sourceRecipeIds, ...item.sourceRecipeIds]));
+      existingItem.sourceMealPlanIds = Array.from(new Set([...existingItem.sourceMealPlanIds, ...item.sourceMealPlanIds]));
+      write(data);
+      return existingItem;
+    }
+
+    const newItem: GroceryItem = {
+      ...item,
+      id: generateId(),
+      addedAt: Date.now(),
+    };
+
+    list.items.push(newItem);
+    list.updatedAt = Date.now();
+    write(data);
+    return newItem;
+  }
+
+  function toggleGroceryItemChecked(listId: string, itemId: string): void {
+    const data = read();
+    if (!data?.groceryLists) return;
+
+    const list = data.groceryLists.find(l => l.id === listId);
+    if (!list) return;
+
+    const item = list.items.find(i => i.id === itemId);
+    if (!item) return;
+
+    item.isChecked = !item.isChecked;
+    list.updatedAt = Date.now();
+    write(data);
+  }
+
+  function toggleGroceryItemPantry(listId: string, itemId: string): void {
+    const data = read();
+    if (!data?.groceryLists) return;
+
+    const list = data.groceryLists.find(l => l.id === listId);
+    if (!list) return;
+
+    const item = list.items.find(i => i.id === itemId);
+    if (!item) return;
+
+    item.isInPantry = !item.isInPantry;
+    list.updatedAt = Date.now();
+    write(data);
+  }
+
+  function removeGroceryItem(listId: string, itemId: string): void {
+    const data = read();
+    if (!data?.groceryLists) return;
+
+    const list = data.groceryLists.find(l => l.id === listId);
+    if (!list) return;
+
+    list.items = list.items.filter(i => i.id !== itemId);
+    list.updatedAt = Date.now();
+    write(data);
+  }
+
+  function getGroceryListById(listId: string): GroceryList | null {
+    const lists = getGroceryLists();
+    return lists.find(l => l.id === listId) || null;
+  }
+
+  function deleteGroceryList(listId: string): void {
+    const data = read();
+    if (!data?.groceryLists) return;
+
+    data.groceryLists = data.groceryLists.filter(l => l.id !== listId);
+    write(data);
+  }
+
+  function addRecipeIngredientsToGroceryList(recipeId: string, listId?: string): GroceryList | null {
+    const recipe = getSavedRecipeById(recipeId);
+    if (!recipe) return null;
+
+    let list = listId ? getGroceryLists().find(l => l.id === listId) : getActiveGroceryList();
+    if (!list) {
+      list = createGroceryList("Shopping List");
+    }
+
+    for (const ing of recipe.ingredients) {
+      addItemToGroceryList(list.id, {
+        name: ing.name,
+        amount: ing.amount,
+        unit: ing.unit,
+        category: ing.category,
+        isChecked: false,
+        isInPantry: false,
+        sourceRecipeIds: [recipeId],
+        sourceMealPlanIds: [],
+        notes: "",
+      });
+    }
+
+    return getGroceryLists().find(l => l.id === list!.id) || null;
+  }
+
+  return { getMealPrepPreferences, saveMealPrepPreferences, getBannedIngredients, addBannedIngredient, removeBannedIngredient, getAllExcludedIngredients, getSavedRecipes, getSavedRecipeById, saveRecipe, updateRecipe, deleteRecipe, toggleRecipeFavorite, getGroceryLists, getActiveGroceryList, createGroceryList, addItemToGroceryList, toggleGroceryItemChecked, toggleGroceryItemPantry, removeGroceryItem, getGroceryListById, deleteGroceryList, addRecipeIngredientsToGroceryList };
 }
+export const { getMealPrepPreferences, saveMealPrepPreferences, getBannedIngredients, addBannedIngredient, removeBannedIngredient, getAllExcludedIngredients, getSavedRecipes, getSavedRecipeById, saveRecipe, updateRecipe, deleteRecipe, toggleRecipeFavorite, getGroceryLists, getActiveGroceryList, createGroceryList, addItemToGroceryList, toggleGroceryItemChecked, toggleGroceryItemPantry, removeGroceryItem, getGroceryListById, deleteGroceryList, addRecipeIngredientsToGroceryList } = mealStorage();
 
 export type AlternativesDomain = "meals" | "workouts" | "recovery" | "spiritual" | "community";
 
@@ -1139,65 +1366,6 @@ export interface DomainExclusions {
   domain: AlternativesDomain;
   exclusions: string[];
   updatedAt: number;
-}
-
-export function getDomainExclusions(domain: AlternativesDomain): string[] {
-  if (domain === "meals") {
-    return getAllExcludedIngredients();
-  }
-  
-  const data = getGuestData();
-  const domainData = data?.domainExclusions?.[domain];
-  return domainData?.exclusions || [];
-}
-
-export function addDomainExclusion(domain: AlternativesDomain, item: string): void {
-  if (domain === "meals") {
-    addBannedIngredient(item);
-    return;
-  }
-  
-  const data = getGuestData() || initGuestData();
-  if (!data.domainExclusions) {
-    data.domainExclusions = {};
-  }
-  
-  const normalized = item.toLowerCase().trim();
-  const existing = data.domainExclusions[domain] || { domain, exclusions: [], updatedAt: Date.now() };
-  
-  if (!existing.exclusions.includes(normalized)) {
-    existing.exclusions = [...existing.exclusions, normalized];
-    existing.updatedAt = Date.now();
-    data.domainExclusions[domain] = existing;
-    saveGuestData(data);
-  }
-}
-
-export function removeDomainExclusion(domain: AlternativesDomain, item: string): void {
-  if (domain === "meals") {
-    removeBannedIngredient(item);
-    return;
-  }
-  
-  const data = getGuestData();
-  if (!data?.domainExclusions?.[domain]) return;
-  
-  const normalized = item.toLowerCase().trim();
-  data.domainExclusions[domain].exclusions = data.domainExclusions[domain].exclusions.filter(
-    (i: string) => i !== normalized
-  );
-  data.domainExclusions[domain].updatedAt = Date.now();
-  saveGuestData(data);
-}
-
-export function getAllDomainExclusions(): Record<AlternativesDomain, string[]> {
-  return {
-    meals: getAllExcludedIngredients(),
-    workouts: getDomainExclusions("workouts"),
-    recovery: getDomainExclusions("recovery"),
-    spiritual: getDomainExclusions("spiritual"),
-    community: getDomainExclusions("community")
-  };
 }
 
 export function getWorkoutPreferences(): WorkoutPreferences | null {
@@ -1211,57 +1379,51 @@ export function saveWorkoutPreferences(prefs: WorkoutPreferences): void {
   saveGuestData(data);
 }
 
-export function getSavedRoutines(): SavedRoutine[] {
-  const data = getGuestData();
-  return data?.savedRoutines || [];
+// Legacy records have no provable owner. Retain them on the guest side.
+// Account routines stay local to the verified profile that created them.
+function routineKey(ownerId: string) { return "dw:routines:owner:" + encodeURIComponent(ownerId); }
+export function getSavedRoutines(ownerId?: string): SavedRoutine[] {
+  if (!ownerId) return getGuestData()?.savedRoutines ?? [];
+  const saved = JSON.parse(localStorage.getItem(routineKey(ownerId)) ?? "[]");
+  if (!Array.isArray(saved)) throw new Error("Could not open routines");
+  return saved;
 }
-
-export function getSavedRoutinesByType(type: RoutineType): SavedRoutine[] {
-  return getSavedRoutines().filter(r => r.type === type);
-}
-
-export function saveRoutine(routine: Omit<SavedRoutine, "id" | "createdAt" | "lastUsedAt">): SavedRoutine {
-  const data = getGuestData() || initGuestData();
-  if (!data.savedRoutines) data.savedRoutines = [];
-  
-  const newRoutine: SavedRoutine = {
-    ...routine,
-    id: generateId(),
-    createdAt: Date.now(),
-    lastUsedAt: Date.now(),
-  };
-  
-  data.savedRoutines.unshift(newRoutine);
-  saveGuestData(data);
-  return newRoutine;
-}
-
-export function updateRoutineLastUsed(routineId: string): void {
-  const data = getGuestData();
-  if (!data) return;
-  
-  const routine = data.savedRoutines?.find(r => r.id === routineId);
-  if (routine) {
-    routine.lastUsedAt = Date.now();
+function writeRoutines(items: SavedRoutine[], ownerId?: string) {
+  if (ownerId) localStorage.setItem(routineKey(ownerId), JSON.stringify(items));
+  else {
+    const data = getGuestData() || initGuestData();
+    data.savedRoutines = items;
     saveGuestData(data);
   }
+  if (JSON.stringify(getSavedRoutines(ownerId)) !== JSON.stringify(items)) throw new Error("Could not confirm routine save");
+}
+export function getSavedRoutinesByType(type: RoutineType, ownerId?: string): SavedRoutine[] {
+  return getSavedRoutines(ownerId).filter(r => r.type === type);
+}
+export function saveRoutine(routine: Omit<SavedRoutine, "id" | "createdAt" | "lastUsedAt">, ownerId?: string): SavedRoutine {
+  const saved = {...routine, id:generateId(), createdAt:Date.now(), lastUsedAt:Date.now()};
+  writeRoutines([saved, ...getSavedRoutines(ownerId)], ownerId);
+  return saved;
+}
+export function updateRoutineLastUsed(id: string, ownerId?: string) {
+  writeRoutines(getSavedRoutines(ownerId).map(r => r.id === id ? {...r,lastUsedAt:Date.now()} : r), ownerId);
+}
+export function deleteRoutine(id: string, ownerId?: string) {
+  writeRoutines(getSavedRoutines(ownerId).filter(r => r.id !== id), ownerId);
+}
+export function updateSavedRoutineSteps(id: string, steps: string[], ownerId?: string) {
+  writeRoutines(getSavedRoutines(ownerId).map(r => r.id === id ? {...r, data:{...(r.data as Record<string,unknown>), steps}} : r),ownerId);
 }
 
-export function deleteRoutine(routineId: string): void {
-  const data = getGuestData();
-  if (!data || !data.savedRoutines) return;
-  
-  data.savedRoutines = data.savedRoutines.filter(r => r.id !== routineId);
-  saveGuestData(data);
+export function guestTasks(): GuestTask[] {
+  const tasks = JSON.parse(localStorage.getItem("dw_guest_tasks") ?? "[]");
+  if(!Array.isArray(tasks)) throw new Error("Unable to open tasks");
+  return tasks;
 }
-
-export function updateSavedRoutineSteps(routineId: string, steps: string[]): void {
-  const data = getGuestData();
-  if (!data || !data.savedRoutines) return;
-  const routine = data.savedRoutines.find(r => r.id === routineId);
-  if (!routine) return;
-  routine.data = { ...(routine.data as Record<string, unknown>), steps };
-  saveGuestData(data);
+export function toggleGuestTask(id:string) {
+  const next = guestTasks().map(task=> task.id===id ? {...task,isCompleted:!task.isCompleted} : task);
+  localStorage.setItem("dw_guest_tasks", JSON.stringify(next));
+  return next;
 }
 
 export interface GuestTask {
@@ -1815,54 +1977,151 @@ export function getChatFeedback(): ChatFeedback[] {
   return data?.chatFeedback || [];
 }
 
-export function getUserResources(): UserResource[] {
-  const data = getGuestData();
-  return data?.userResources || [];
-}
+export function resourceStorage(ownerId?: string) {
+  type RecordSet = Partial<Pick<GuestData, "userResources" | "domainExclusions">>;
+  const key = "dw:resources:owner:" + encodeURIComponent(ownerId ?? "");
+  function read(): RecordSet | null {
+    if (!ownerId) return getGuestData();
+    return JSON.parse(localStorage.getItem(key) ?? "null");
+  }
+  function write(data: RecordSet) {
+    if (ownerId) localStorage.setItem(key, JSON.stringify(data));
+    else saveGuestData(data as GuestData);
+  }
+  const { getAllExcludedIngredients, addBannedIngredient, removeBannedIngredient } = mealStorage(ownerId);
 
-export function getUserResourcesByType(resourceType: UserResourceType): UserResource[] {
-  return getUserResources().filter(r => r.resourceType === resourceType);
-}
+  function getDomainExclusions(domain: AlternativesDomain): string[] {
+    if (domain === "meals") {
+      return getAllExcludedIngredients();
+    }
 
-export function saveUserResource(resource: Omit<UserResource, "id" | "createdAt" | "updatedAt">): UserResource {
-  const data = getGuestData() || initGuestData();
-  if (!data.userResources) data.userResources = [];
-  
-  const newResource: UserResource = {
-    ...resource,
-    id: generateId(),
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
+    const data = read();
+    const domainData = data?.domainExclusions?.[domain];
+    return domainData?.exclusions || [];
+  }
+
+  function addDomainExclusion(domain: AlternativesDomain, item: string): void {
+    if (domain === "meals") {
+      addBannedIngredient(item);
+      return;
+    }
+
+    const data = read() ?? (ownerId ? {} as RecordSet : initGuestData());
+    if (!data.domainExclusions) {
+      data.domainExclusions = {};
+    }
+
+    const normalized = item.toLowerCase().trim();
+    const existing = data.domainExclusions[domain] || { domain, exclusions: [], updatedAt: Date.now() };
+
+    if (!existing.exclusions.includes(normalized)) {
+      existing.exclusions = [...existing.exclusions, normalized];
+      existing.updatedAt = Date.now();
+      data.domainExclusions[domain] = existing;
+      write(data);
+    }
+  }
+
+  function removeDomainExclusion(domain: AlternativesDomain, item: string): void {
+    if (domain === "meals") {
+      removeBannedIngredient(item);
+      return;
+    }
+
+    const data = read();
+    if (!data?.domainExclusions?.[domain]) return;
+
+    const normalized = item.toLowerCase().trim();
+    data.domainExclusions[domain].exclusions = data.domainExclusions[domain].exclusions.filter(
+      (i: string) => i !== normalized
+    );
+    data.domainExclusions[domain].updatedAt = Date.now();
+    write(data);
+  }
+
+  function getAllDomainExclusions(): Record<AlternativesDomain, string[]> {
+    return {
+      meals: getAllExcludedIngredients(),
+      workouts: getDomainExclusions("workouts"),
+      recovery: getDomainExclusions("recovery"),
+      spiritual: getDomainExclusions("spiritual"),
+      community: getDomainExclusions("community")
+    };
+  }
+
+  function getUserResources(): UserResource[] {
+    const data = read();
+    return data?.userResources || [];
+  }
+
+  function getUserResourcesByType(resourceType: UserResourceType): UserResource[] {
+    return getUserResources().filter(r => r.resourceType === resourceType);
+  }
+
+  function saveUserResource(resource: Omit<UserResource, "id" | "createdAt" | "updatedAt">): UserResource {
+    const data = read() ?? (ownerId ? {} as RecordSet : initGuestData());
+    if (!data.userResources) data.userResources = [];
+
+    const newResource: UserResource = {
+      ...resource,
+      id: generateId(),
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+
+    data.userResources.unshift(newResource);
+    write(data);
+    return newResource;
+  }
+
+  function updateUserResource(resourceId: string, updates: Partial<UserResource>): UserResource | null {
+    const data = read();
+    if (!data?.userResources) return null;
+
+    const index = data.userResources.findIndex(r => r.id === resourceId);
+    if (index < 0) return null;
+
+    data.userResources[index] = {
+      ...data.userResources[index],
+      ...updates,
+      updatedAt: Date.now()
+    };
+    write(data);
+    return data.userResources[index];
+  }
+
+  function deleteUserResource(resourceId: string): void {
+    const data = read();
+    if (!data?.userResources) return;
+
+    data.userResources = data.userResources.filter(r => r.id !== resourceId);
+    write(data);
+  }
+
+  return {
+    getDomainExclusions,
+    addDomainExclusion,
+    removeDomainExclusion,
+    getAllDomainExclusions,
+    getUserResources,
+    getUserResourcesByType,
+    saveUserResource,
+    updateUserResource,
+    deleteUserResource
   };
-  
-  data.userResources.unshift(newResource);
-  saveGuestData(data);
-  return newResource;
 }
 
-export function updateUserResource(resourceId: string, updates: Partial<UserResource>): UserResource | null {
-  const data = getGuestData();
-  if (!data?.userResources) return null;
-  
-  const index = data.userResources.findIndex(r => r.id === resourceId);
-  if (index < 0) return null;
-  
-  data.userResources[index] = { 
-    ...data.userResources[index], 
-    ...updates, 
-    updatedAt: Date.now() 
-  };
-  saveGuestData(data);
-  return data.userResources[index];
-}
-
-export function deleteUserResource(resourceId: string): void {
-  const data = getGuestData();
-  if (!data?.userResources) return;
-  
-  data.userResources = data.userResources.filter(r => r.id !== resourceId);
-  saveGuestData(data);
-}
+export const {
+    getDomainExclusions,
+    addDomainExclusion,
+    removeDomainExclusion,
+    getAllDomainExclusions,
+    getUserResources,
+    getUserResourcesByType,
+    saveUserResource,
+    updateUserResource,
+    deleteUserResource
+} = resourceStorage();
 
 // Draft auto-save functions
 export function saveChatDraft(draft: string): void {
@@ -1973,215 +2232,6 @@ export function getRotationIndex(domain: PlanningDomain): number {
 }
 
 // Recipe functions
-export function getSavedRecipes(): SavedRecipe[] {
-  const data = getGuestData();
-  return data?.savedRecipes || [];
-}
-
-export function getSavedRecipeById(id: string): SavedRecipe | null {
-  const recipes = getSavedRecipes();
-  return recipes.find(r => r.id === id) || null;
-}
-
-export function saveRecipe(recipe: Omit<SavedRecipe, "id" | "createdAt" | "updatedAt">): SavedRecipe {
-  const data = getGuestData() || initGuestData();
-  if (!data.savedRecipes) data.savedRecipes = [];
-  
-  const newRecipe: SavedRecipe = {
-    ...recipe,
-    id: generateId(),
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-  };
-  
-  data.savedRecipes.unshift(newRecipe);
-  saveGuestData(data);
-  return newRecipe;
-}
-
-export function updateRecipe(id: string, updates: Partial<SavedRecipe>): SavedRecipe | null {
-  const data = getGuestData();
-  if (!data?.savedRecipes) return null;
-  
-  const index = data.savedRecipes.findIndex(r => r.id === id);
-  if (index < 0) return null;
-  
-  data.savedRecipes[index] = { 
-    ...data.savedRecipes[index], 
-    ...updates, 
-    updatedAt: Date.now() 
-  };
-  saveGuestData(data);
-  return data.savedRecipes[index];
-}
-
-export function deleteRecipe(id: string): void {
-  const data = getGuestData();
-  if (!data?.savedRecipes) return;
-  
-  data.savedRecipes = data.savedRecipes.filter(r => r.id !== id);
-  saveGuestData(data);
-}
-
-export function toggleRecipeFavorite(id: string): SavedRecipe | null {
-  const data = getGuestData();
-  if (!data?.savedRecipes) return null;
-  
-  const recipe = data.savedRecipes.find(r => r.id === id);
-  if (!recipe) return null;
-  
-  return updateRecipe(id, { isFavorite: !recipe.isFavorite });
-}
-
-// Grocery list functions
-export function getGroceryLists(): GroceryList[] {
-  const data = getGuestData();
-  return data?.groceryLists || [];
-}
-
-export function getActiveGroceryList(): GroceryList | null {
-  const lists = getGroceryLists();
-  return lists.find(l => l.isActive) || null;
-}
-
-export function createGroceryList(name: string): GroceryList {
-  const data = getGuestData() || initGuestData();
-  if (!data.groceryLists) data.groceryLists = [];
-  
-  data.groceryLists.forEach(l => l.isActive = false);
-  
-  const newList: GroceryList = {
-    id: generateId(),
-    name,
-    items: [],
-    isActive: true,
-    shoppingDate: null,
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-  };
-  
-  data.groceryLists.unshift(newList);
-  saveGuestData(data);
-  return newList;
-}
-
-export function addItemToGroceryList(
-  listId: string, 
-  item: Omit<GroceryItem, "id" | "addedAt">
-): GroceryItem | null {
-  const data = getGuestData();
-  if (!data?.groceryLists) return null;
-  
-  const list = data.groceryLists.find(l => l.id === listId);
-  if (!list) return null;
-  
-  const existingItem = list.items.find(
-    i => i.name.toLowerCase() === item.name.toLowerCase() && i.unit === item.unit
-  );
-  
-  if (existingItem) {
-    const existingAmount = parseFloat(existingItem.amount) || 0;
-    const newAmount = parseFloat(item.amount) || 0;
-    existingItem.amount = String(existingAmount + newAmount);
-    existingItem.sourceRecipeIds = Array.from(new Set([...existingItem.sourceRecipeIds, ...item.sourceRecipeIds]));
-    existingItem.sourceMealPlanIds = Array.from(new Set([...existingItem.sourceMealPlanIds, ...item.sourceMealPlanIds]));
-    saveGuestData(data);
-    return existingItem;
-  }
-  
-  const newItem: GroceryItem = {
-    ...item,
-    id: generateId(),
-    addedAt: Date.now(),
-  };
-  
-  list.items.push(newItem);
-  list.updatedAt = Date.now();
-  saveGuestData(data);
-  return newItem;
-}
-
-export function toggleGroceryItemChecked(listId: string, itemId: string): void {
-  const data = getGuestData();
-  if (!data?.groceryLists) return;
-  
-  const list = data.groceryLists.find(l => l.id === listId);
-  if (!list) return;
-  
-  const item = list.items.find(i => i.id === itemId);
-  if (!item) return;
-  
-  item.isChecked = !item.isChecked;
-  list.updatedAt = Date.now();
-  saveGuestData(data);
-}
-
-export function toggleGroceryItemPantry(listId: string, itemId: string): void {
-  const data = getGuestData();
-  if (!data?.groceryLists) return;
-  
-  const list = data.groceryLists.find(l => l.id === listId);
-  if (!list) return;
-  
-  const item = list.items.find(i => i.id === itemId);
-  if (!item) return;
-  
-  item.isInPantry = !item.isInPantry;
-  list.updatedAt = Date.now();
-  saveGuestData(data);
-}
-
-export function removeGroceryItem(listId: string, itemId: string): void {
-  const data = getGuestData();
-  if (!data?.groceryLists) return;
-  
-  const list = data.groceryLists.find(l => l.id === listId);
-  if (!list) return;
-  
-  list.items = list.items.filter(i => i.id !== itemId);
-  list.updatedAt = Date.now();
-  saveGuestData(data);
-}
-
-export function getGroceryListById(listId: string): GroceryList | null {
-  const lists = getGroceryLists();
-  return lists.find(l => l.id === listId) || null;
-}
-
-export function deleteGroceryList(listId: string): void {
-  const data = getGuestData();
-  if (!data?.groceryLists) return;
-  
-  data.groceryLists = data.groceryLists.filter(l => l.id !== listId);
-  saveGuestData(data);
-}
-
-export function addRecipeIngredientsToGroceryList(recipeId: string, listId?: string): GroceryList | null {
-  const recipe = getSavedRecipeById(recipeId);
-  if (!recipe) return null;
-  
-  let list = listId ? getGroceryLists().find(l => l.id === listId) : getActiveGroceryList();
-  if (!list) {
-    list = createGroceryList("Shopping List");
-  }
-  
-  for (const ing of recipe.ingredients) {
-    addItemToGroceryList(list.id, {
-      name: ing.name,
-      amount: ing.amount,
-      unit: ing.unit,
-      category: ing.category,
-      isChecked: false,
-      isInPantry: false,
-      sourceRecipeIds: [recipeId],
-      sourceMealPlanIds: [],
-      notes: "",
-    });
-  }
-  
-  return getGroceryLists().find(l => l.id === list!.id) || null;
-}
-
 export function saveOnboardingLog(log: Omit<OnboardingLog, "id" | "createdAt">): OnboardingLog {
   const data = getGuestData() || initGuestData();
   if (!data.onboardingLogs) {
@@ -2568,67 +2618,85 @@ export function markTourCompleted(): void {
 // CookSession Storage
 // ============================================
 
-const COOK_SESSION_HISTORY_KEY = "dw_cook_session_history";
-const MAX_COOK_SESSION_HISTORY = 20;
+export function cookingHistory(ownerId?: string) {
+  const COOK_SESSION_HISTORY_KEY = ownerId
+    ? "dw_cook_session_history:owner:" + encodeURIComponent(ownerId)
+    : "dw_cook_session_history";
+  const MAX_COOK_SESSION_HISTORY = 20;
 
-export function getCookSessionHistory(): CookSessionHistoryEntry[] {
-  try {
-    const raw = localStorage.getItem(COOK_SESSION_HISTORY_KEY);
-    if (raw) return JSON.parse(raw) as CookSessionHistoryEntry[];
-  } catch (e) {
-    console.error("Failed to parse cook session history:", e);
+  function getCookSessionHistory(): CookSessionHistoryEntry[] {
+    try {
+      const raw = localStorage.getItem(COOK_SESSION_HISTORY_KEY);
+      if (raw) return JSON.parse(raw) as CookSessionHistoryEntry[];
+    } catch (e) {
+      console.error("Failed to parse cook session history:", e);
+    }
+    return [];
   }
-  return [];
-}
 
-function saveCookSessionHistoryAll(entries: CookSessionHistoryEntry[]): void {
-  try {
-    localStorage.setItem(
-      COOK_SESSION_HISTORY_KEY,
-      JSON.stringify(entries.slice(0, MAX_COOK_SESSION_HISTORY)),
-    );
-  } catch (e) {
-    // Handle storage quota issues explicitly to provide clearer feedback
-    if (
-      typeof DOMException !== "undefined" &&
-      e instanceof DOMException &&
-      (e.name === "QuotaExceededError" ||
-        // Firefox
-        e.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
-        // Legacy codes
-        (typeof (e as any).code === "number" &&
-          ((e as any).code === 22 || (e as any).code === 1014)))
-    ) {
-      console.error(
-        "Unable to save cook session history: browser storage quota has been exceeded.",
-        e,
+  function saveCookSessionHistoryAll(entries: CookSessionHistoryEntry[]): void {
+    try {
+      localStorage.setItem(
+        COOK_SESSION_HISTORY_KEY,
+        JSON.stringify(entries.slice(0, MAX_COOK_SESSION_HISTORY)),
       );
-    } else {
-      console.error("Failed to save cook session history:", e);
+    } catch (e) {
+      // Handle storage quota issues explicitly to provide clearer feedback
+      if (
+        typeof DOMException !== "undefined" &&
+        e instanceof DOMException &&
+        (e.name === "QuotaExceededError" ||
+          // Firefox
+          e.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+          // Legacy codes
+          (typeof (e as any).code === "number" &&
+            ((e as any).code === 22 || (e as any).code === 1014)))
+      ) {
+        console.error(
+          "Unable to save cook session history: browser storage quota has been exceeded.",
+          e,
+        );
+      } else {
+        console.error("Failed to save cook session history:", e);
+      }
     }
   }
-}
 
-export function upsertCookSessionHistoryEntry(entry: CookSessionHistoryEntry): void {
-  const entries = getCookSessionHistory();
-  const existingIndex = entries.findIndex(e => e.id === entry.id);
-  if (existingIndex >= 0) {
-    entries[existingIndex] = entry;
-  } else {
-    entries.unshift(entry);
+  function upsertCookSessionHistoryEntry(entry: CookSessionHistoryEntry): void {
+    const entries = getCookSessionHistory();
+    const existingIndex = entries.findIndex(e => e.id === entry.id);
+    if (existingIndex >= 0) {
+      entries[existingIndex] = entry;
+    } else {
+      entries.unshift(entry);
+    }
+    saveCookSessionHistoryAll(entries);
   }
-  saveCookSessionHistoryAll(entries);
+
+  function deleteCookSessionHistoryEntry(id: string): void {
+    const entries = getCookSessionHistory().filter(e => e.id !== id);
+    saveCookSessionHistoryAll(entries);
+  }
+
+  function getActiveCookSession(): CookSessionHistoryEntry | null {
+    const entries = getCookSessionHistory();
+    return entries.find(e => e.status === "in-progress" || e.status === "paused") ?? null;
+  }
+
+  return {
+    getCookSessionHistory,
+    upsertCookSessionHistoryEntry,
+    deleteCookSessionHistoryEntry,
+    getActiveCookSession
+  };
 }
 
-export function deleteCookSessionHistoryEntry(id: string): void {
-  const entries = getCookSessionHistory().filter(e => e.id !== id);
-  saveCookSessionHistoryAll(entries);
-}
-
-export function getActiveCookSession(): CookSessionHistoryEntry | null {
-  const entries = getCookSessionHistory();
-  return entries.find(e => e.status === "in-progress" || e.status === "paused") ?? null;
-}
+export const {
+    getCookSessionHistory,
+    upsertCookSessionHistoryEntry,
+    deleteCookSessionHistoryEntry,
+    getActiveCookSession
+} = cookingHistory();
 
 // ── DW Intelligence: Guest-side localStorage storage ─────────────────────────
 

@@ -1,4 +1,5 @@
 import { scheduleDeviceActivity } from "@/lib/calendar-records";
+import { JourneyLink } from "@/lib/journey-navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { useState, useEffect } from "react";
 import { Link, useLocation } from "wouter";
@@ -24,16 +25,17 @@ import {
   Bed,
   Droplets
 } from "lucide-react";
-import { 
-  getSavedRoutinesByType, 
-  saveRoutine, 
-  type SavedRoutine 
+import {
+  getSavedRoutinesByType,
+  saveRoutine,
+  type SavedRoutine,
+  resourceStorage
 } from "@/lib/guest-storage";
 import { getCurrentEnergyContext, type EnergyLevel } from "@/lib/energy-context";
 import { InAppSearch, type SearchResult } from "@/components/in-app-search";
 import { AlternativesDialog } from "@/components/alternatives-dialog";
 import { ExclusionsButton } from "@/components/exclusions-manager";
-import { getDomainExclusions } from "@/lib/guest-storage";
+
 import { ArrowRightLeft } from "lucide-react";
 
 interface RecoveryItem {
@@ -284,7 +286,7 @@ export function RecoveryPage() {
   const currentEnergy = energyContext?.energy || "medium";
 
   useEffect(() => {
-    const saved = getSavedRoutinesByType("workout").filter(r => 
+    const saved = getSavedRoutinesByType("workout", ownerId).filter(r =>
       r.tags?.some(t => ["recovery", "rest", "stretch", "massage"].includes(t.toLowerCase()))
     );
     setSavedRecovery(saved);
@@ -297,11 +299,11 @@ export function RecoveryPage() {
       description: item.why,
       data: { duration: item.duration, tag: item.tag },
       tags: [item.tag.toLowerCase(), "recovery"],
-    });
+    }, ownerId);
     setSavedRecovery([saved, ...savedRecovery]);
     toast({
       title: "Added to your system.",
-      description: `"${item.title}" (${item.duration} min). Notice how this matches your current energy and supports recovery.`,
+      description: `"${item.title}" (${item.duration} min). Find it in Routines.`,
     });
   };
 
@@ -312,7 +314,7 @@ export function RecoveryPage() {
       description: item.description,
       data: { duration: item.duration, category: item.category },
       tags: [item.tag.toLowerCase(), "recovery"],
-    });
+    }, ownerId);
     setSavedRecovery([saved, ...savedRecovery]);
     toast({
       title: "Saved.",
@@ -416,6 +418,7 @@ export function RecoveryPage() {
   return (
     <div className="flex flex-col h-full bg-background">
       <PageHeader title="Recovery" />
+      <nav className="dw-nearby"><JourneyLink href="/routines">Saved routines</JourneyLink><JourneyLink href="/journal">Reflect in my journal</JourneyLink></nav>
       
       <div className="flex-1 overflow-auto">
         <div className="p-4 max-w-2xl mx-auto space-y-6 pb-24">
@@ -423,11 +426,11 @@ export function RecoveryPage() {
             <div className="flex items-center gap-2 mb-1">
               <Sparkles className="h-4 w-4 text-primary" />
               <h2 className="font-display font-semibold text-sm text-foreground">
-                AI Picks
+                Recovery ideas
               </h2>
             </div>
             <p className="text-xs text-muted-foreground mb-3">
-              Recommended based on how you're feeling today.
+              {energyContext.energySource !== "default" ? "Based on your last energy check-in." : "Choose the option that feels right today."}
             </p>
             <p className="text-xs text-muted-foreground mb-2">
               {selectedSuggestionId ? "Tap Save to add this practice" : "Pick 1 option to save."}
@@ -442,6 +445,8 @@ export function RecoveryPage() {
                     key={item.id} 
                     className={`hover-elevate cursor-pointer transition-all ${isSelected ? 'ring-2 ring-primary bg-primary/5' : ''}`}
                     onClick={() => setSelectedSuggestionId(isSelected ? null : item.id)}
+                    tabIndex={0} role="button" aria-pressed={isSelected}
+                    onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();setSelectedSuggestionId(isSelected?null:item.id);}}}
                     data-testid={`card-recovery-suggested-${item.id}`}
                   >
                     <CardContent className="p-4">
@@ -535,7 +540,7 @@ export function RecoveryPage() {
                     steps: result.details || []
                   },
                   tags: [...(result.tags || []), "recovery"],
-                });
+                }, ownerId);
                 setSavedRecovery([routine, ...savedRecovery]);
                 toast({ title: "Recovery saved", description: `${result.title} added to your practices` });
               }}
@@ -728,7 +733,7 @@ export function RecoveryPage() {
         onOpenChange={setAlternativesOpen}
         domain="recovery"
         item={selectedPractice}
-        excludedItems={getDomainExclusions("recovery")}
+        excludedItems={resourceStorage(ownerId).getDomainExclusions("recovery")}
       />
     </div>
   );

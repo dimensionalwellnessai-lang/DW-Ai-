@@ -1,3 +1,4 @@
+import { guestTasks, toggleGuestTask, addGuestTask } from "@/lib/guest-storage";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,8 @@ function taskFailureDetails(error: Error): string {
 
 export function TasksPage() {
   usePageMeta("Tasks", "Track your wellness tasks and to-dos across all life dimensions.");
-  const { user } = useAuth();
+  const { user,hasKnownSession } = useAuth();
+  const [localTasks,setLocalTasks]=useState(()=>!user && hasKnownSession ? guestTasks():[]);
   const { toast } = useToast();
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
@@ -41,7 +43,7 @@ export function TasksPage() {
   }, [hasSelection, selectedTask]);
 
   const createTask = useMutation({
-    mutationFn: async (title: string) => apiRequest("POST", "/api/tasks", { title }),
+    mutationFn: async (title: string) => apiRequest("POST", "/api/tasks", { title, expectedOwner: user?.id }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["/api/tasks"] });
       setCreating(false);
@@ -69,14 +71,19 @@ export function TasksPage() {
 
   return (
     <div className="bg-background">
-      <PageHeader title="Tasks" rightContent={user && !creating ? (
+      <PageHeader title="Tasks" rightContent={hasKnownSession && !creating ? (
         <Button type="button" size="sm" onClick={() => setCreating(true)}>Add task</Button>
       ) : undefined} />
       <div className="max-w-4xl mx-auto px-4 py-4 space-y-6">
         {creating && (
           <form className="space-y-2 rounded-lg border bg-card p-4" onSubmit={event => {
             event.preventDefault();
-            if (title.trim() && !createTask.isPending) createTask.mutate(title.trim());
+            if(!title.trim() || createTask.isPending || !hasKnownSession) return;
+            if(user) createTask.mutate(title.trim());
+            else try {
+              addGuestTask(title.trim(),"tasks");
+              setLocalTasks(guestTasks()); setTitle("");setCreating(false);
+            } catch {toast({title:"Couldn’t save this task on your device",variant:"destructive"});}
           }}>
             <label htmlFor="task-title" className="text-sm font-medium">Task name</label>
             <Input id="task-title" value={title} onChange={event => setTitle(event.target.value)} maxLength={200} autoFocus required />
@@ -93,7 +100,16 @@ export function TasksPage() {
         )}
 
         {!user ? (
-          <p className="text-sm text-muted-foreground">Sign in to open tasks saved to your account. <Link href="/login" className="underline">Sign in</Link></p>
+          <section className="dw-local" aria-label="Guest tasks">
+            <p>Guest tasks stay on this device. Sign out here to return to them.</p>
+            {localTasks.map(task=><label key={task.id}>
+              <input type="checkbox" checked={task.isCompleted} onChange={()=>{
+                try { setLocalTasks(toggleGuestTask(task.id)); }
+                catch {toast({title:"Couldn’t save your changes",variant:"destructive"});}
+              }}/>{task.title}
+            </label>)}
+            <Link href="/login">Sign in to see account tasks</Link>
+          </section>
         ) : isPending && fetchStatus === "paused" ? (
           <p role="status" className="rounded-lg border p-4 text-sm">Your saved tasks will load when you reconnect.</p>
         ) : isPending ? (

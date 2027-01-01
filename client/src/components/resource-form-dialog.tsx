@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { useState, useRef } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -6,11 +7,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Link2, FileUp, X } from "lucide-react";
-import { 
-  saveUserResource, 
-  UserResourceType, 
+import {
+  UserResourceType,
   UserResourceVariant,
-  UserResource 
+  UserResource,
+  resourceStorage
 } from "@/lib/guest-storage";
 
 interface ResourceFormDialogProps {
@@ -26,6 +27,7 @@ export function ResourceFormDialog({
   resourceType,
   onSaved 
 }: ResourceFormDialogProps) {
+  const { saveUserResource } = resourceStorage(useAuth().user?.id);
   const [variant, setVariant] = useState<UserResourceVariant>("link");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");

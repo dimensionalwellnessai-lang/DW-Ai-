@@ -1,19 +1,13 @@
-/**
- * Tools — suggested and pinned tools based on active paths, projects,
- * current friction points, and preferred support style.
- *
- * Spec 13: "Populates suggested and pinned tools based on active
- * paths/projects, current friction points, and preferred support style."
- *
- * Route: /tools
- */
 
-import { Link } from "wouter";
+import { useSearch } from "wouter";
+import { useAuth } from "@/hooks/use-auth";
+import { findDestinations } from "@/features/home/components/HomeSearch";
+import { JourneyLink,useJourneyNavigation,useJourneyScroll } from "@/lib/journey-navigation";
 import { PageHeader } from "@/components/page-header";
 import { usePageMeta } from "@/hooks/use-page-meta";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
+
+
+
 import {
   CheckSquare,
   Activity,
@@ -42,6 +36,15 @@ interface ToolDef {
 }
 
 const TOOLS: ToolDef[] = [
+  {id:"checkins",label:"Daily check-ins",description:"Check in, review suggestions and adjust your support.",href:"/home/tools?view=checkins",category:"daily",icon:Activity,iconColor:""},
+  {id:"schedule",label:"Calendar",description:"See today, move an activity or open a saved event.",href:"/calendar",category:"daily",icon:CheckSquare,iconColor:""},
+  {id:"tasks",label:"Tasks",description:"Add a task or pick up a step from a routine.",href:"/tasks",category:"daily",icon:CheckSquare,iconColor:""},
+  {id:"routines",label:"Routines",description:"Choose a template and make it your own.",href:"/routines",category:"daily",icon:Activity,iconColor:""},
+  {id:"growth",label:"Becoming Me",description:"Find something to learn and practice.",href:"/my-plan?view=learning",category:"reflection",icon:Sparkles,iconColor:""},
+  {id:"master",label:"Master Life Plan",description:"Review the direction you’ve chosen and your next steps.",href:"/my-life",category:"planning",icon:FileText,iconColor:""},
+  {id:"recovery",label:"Recovery",description:"Pick a rest or movement break.",href:"/recovery",category:"daily",icon:Activity,iconColor:""},
+  {id:"shopping",label:"Shopping lists",description:"Add groceries or work from a meal plan.",href:"/shopping-list",category:"daily",icon:Utensils,iconColor:""},
+
   // Daily practice
   {
     id: "habits",
@@ -136,86 +139,34 @@ const CATEGORY_LABELS: Record<ToolDef["category"], string> = {
   import: "Import & Connect",
 };
 
-// ─── Tool card ────────────────────────────────────────────────────────────────
-
-function ToolCard({ tool }: { tool: ToolDef }) {
-  const Icon = tool.icon;
-  return (
-    <Link href={tool.href}>
-      <Card
-        className="cursor-pointer transition-all duration-200 hover:shadow-md active:scale-[0.98]"
-        data-testid={`tools-section-${tool.id}`}
-      >
-        <CardContent className="flex items-center gap-4 p-4">
-          <div className="flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center bg-muted">
-            <Icon className={cn("h-5 w-5", tool.iconColor)} aria-hidden="true" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-foreground">{tool.label}</p>
-            <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
-              {tool.description}
-            </p>
-          </div>
-          <ChevronRight className="flex-shrink-0 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-        </CardContent>
-      </Card>
-    </Link>
-  );
-}
-
-// ─── Category group ───────────────────────────────────────────────────────────
-
-function CategoryGroup({
-  category,
-  tools,
-}: {
-  category: ToolDef["category"];
-  tools: ToolDef[];
-}) {
-  return (
-    <section>
-      <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2 px-1">
-        {CATEGORY_LABELS[category]}
-      </h2>
-      <div className="space-y-2.5">
-        {tools.map((tool) => (
-          <ToolCard key={tool.id} tool={tool} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-// ─── Page ─────────────────────────────────────────────────────────────────────
-
-export default function ToolsPage() {
-  usePageMeta(
-    "Tools",
-    "Habits, tracking, planning, journaling, and other tools to support your life system.",
-  );
-
-  const categories: ToolDef["category"][] = ["daily", "planning", "reflection", "import"];
-
-  return (
-    <div className="pb-28">
-      <PageHeader title="Tools" showBack={false} />
-
-      <div className="px-4 space-y-6">
-        {/* Intro line */}
-        <div className="flex items-center gap-2 pt-1">
-          <Sparkles className="h-4 w-4 text-primary flex-shrink-0" aria-hidden="true" />
-          <p className="text-sm text-muted-foreground">
-            The tools that support your paths, systems, and daily practice.
-          </p>
-        </div>
-
-        {/* Grouped tool cards */}
-        {categories.map((cat) => {
-          const tools = TOOLS.filter((t) => t.category === cat);
-          if (tools.length === 0) return null;
-          return <CategoryGroup key={cat} category={cat} tools={tools} />;
-        })}
-      </div>
+export default function ToolsPage(){
+  usePageMeta("Tools","Find a tool, check-in or setting.");
+  const {user}=useAuth();
+  const nav=useJourneyNavigation();
+  const query = new URLSearchParams(useSearch()).get("find") ?? "";
+  useJourneyScroll("directory:"+(user?.id??"guest")+nav.address);
+  const matches=findDestinations(query,!!user);
+  return <div>
+    <PageHeader title="Tools & check-ins"/>
+    <div className="dw-directory">
+      <input type="search" aria-label="Find a tool or setting" placeholder="Find a tool or setting" value={query} onChange={e=>{
+        const value=e.target.value;
+        nav.replace(nav.address.split("?")[0]+(value?"?"+new URLSearchParams({find:value}):""));
+      }}/>
+      {query.trim()? <section aria-label="Matching tools">
+        {!matches.length && <p role="status">No matches. Try a shorter phrase or clear the search.</p>}
+        {matches.map(item=><JourneyLink key={item.path} href={item.path}><span>{item.name}</span><ChevronRight size={18}/></JourneyLink>)}
+      </section> : <>
+      <nav className="dw-nearby"><JourneyLink href="/dimensions">All 8 dimensions</JourneyLink><JourneyLink href="/settings">Settings</JourneyLink></nav>
+      {Object.entries(CATEGORY_LABELS).map(([id,title])=><section key={id}><h2>{title}</h2>
+        {TOOLS.filter(t=>t.category===id).map(t=><JourneyLink key={t.id} data-testid={"tools-section-"+t.id} href={t.href}>
+          <t.icon size={20} aria-hidden="true"/><span>{t.label}<small>{t.description}</small></span><ChevronRight size={17}/>
+        </JourneyLink>)}
+      </section>)}
+      <details><summary className="cursor-pointer py-3">More tools and settings</summary><section>
+        {matches.filter(x=>!TOOLS.some(t=>t.href===x.path)&&!["/tools","/home/tools","/settings","/dimensions"].includes(x.path)).map(x=>
+          <JourneyLink key={x.path} href={x.path}>{x.name}</JourneyLink>)}
+      </section></details></>}
     </div>
-  );
+  </div>;
 }

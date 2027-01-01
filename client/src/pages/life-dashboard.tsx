@@ -1,3 +1,4 @@
+import { mealStorage } from "@/lib/guest-storage";
 import { useAuth } from "@/hooks/use-auth";
 import { useState, useMemo } from "react";
 import { usePageMeta } from "@/hooks/use-page-meta";
@@ -426,7 +427,7 @@ export default function LifeDashboardPage() {
   const ownerId = useAuth().user?.id;
   usePageMeta("Life Blueprint", "Your all-in-one view of wellness across all 8 life dimensions.");
   const [bodyProfile] = useState<BodyProfile | null>(getBodyProfile(ownerId));
-  const [mealPrefs] = useState<MealPrepPreferences | null>(getMealPrepPreferences());
+  const [mealPrefs] = useState<MealPrepPreferences | null>(mealStorage(ownerId).getMealPrepPreferences());
   const [financeProfile] = useState<FinanceProfile | null>(getFinanceProfile());
   const [spiritualProfile] = useState<SpiritualProfile | null>(getSpiritualProfile());
   const [dimensionsOpen, setDimensionsOpen] = useState(false);

@@ -1,3 +1,4 @@
+import { Brand } from "@/features/lake/Brand";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -83,6 +84,7 @@ export function LoginPage() {
   const [showRegisterPassword, setShowRegisterPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
+  const [registering,setRegistering] = useState(false);
   const guestMessageCount = getGuestMessageCount();
   const [availableGuestWork] = useState(guestChoices);
   const [selection, select] = useState<GuestGroup[]>([]);
@@ -224,68 +226,19 @@ export function LoginPage() {
 
   return (
     <div className="min-h-screen bg-background flex flex-col font-body">
-      <header className="p-4 sm:p-6 flex items-center justify-between">
-        <Link href="/">
-          <Button variant="ghost" data-testid="link-back-home">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to Chat
-          </Button>
-        </Link>
-        <ThemeToggle />
+      <header className="dw-entry-sky">
+        <nav>
+          <Link href="/" data-testid="link-back-home" className="inline-flex gap-1 items-center"><ArrowLeft size={18}/>Back</Link>
+          <Brand /><ThemeToggle />
+        </nav>
+        <h1>{registering ? "Create an account" : "Welcome back"}</h1>
       </header>
-
-      <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
-        <Card className="w-full max-w-md sm:max-w-lg">
-          <CardHeader className="text-center space-y-4">
-            <div className="flex flex-col items-center">
-              <div className="flex items-center gap-2 mb-1">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center">
-                  <Sparkles className="h-5 w-5 sm:h-6 sm:w-6 text-primary-foreground" />
-                </div>
-                <span className="font-display font-bold text-2xl sm:text-3xl tracking-tight">{BRAND.appName}</span>
-              </div>
-              <span className="text-xs text-muted-foreground tracking-wide uppercase">{BRAND.descriptor}</span>
-            </div>
-            <CardTitle className="text-2xl sm:text-3xl font-display">Welcome</CardTitle>
-            <CardDescription className="font-body text-sm sm:text-base">
-              {availableGuestWork.length ? "Signing in keeps guest work separate. Sign out in this tab to return to it." : guestMessageCount > 0
-                ? "Your guest messages stay on this device when you sign up."
-                : "Sign in to your account or create a new one"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {/* Demo Mode Banner for Reviewers - Enhanced for iPad visibility */}
-            <div className="p-4 sm:p-5 bg-primary/10 border-2 border-primary/30 rounded-xl space-y-3 shadow-sm">
-              <div className="flex items-center gap-2">
-                <TestTube className="h-5 w-5 sm:h-6 sm:w-6 text-primary" />
-                <h3 className="font-semibold text-sm sm:text-base">App Reviewers & Testers</h3>
-              </div>
-              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                Explore the full app with pre-populated wellness data - no account needed!
-              </p>
-              <div className="flex gap-2 sm:gap-3">
-                <Button 
-                  variant="outline" 
-                  size="default"
-                  onClick={handleDemoMode}
-                  className="flex-1 h-10 sm:h-11 text-sm sm:text-base font-semibold"
-                  data-testid="button-demo-mode"
-                >
-                  <TestTube className="h-4 w-4 sm:h-5 sm:w-5 mr-2" />
-                  Try Demo Mode
-                </Button>
-                <Button 
-                  variant="ghost" 
-                  size="default"
-                  onClick={() => setShowDemoInfo(true)}
-                  className="h-10 sm:h-11"
-                  data-testid="button-demo-info"
-                >
-                  Info
-                </Button>
-              </div>
-            </div>
-            <Tabs defaultValue="login" className="w-full">
+      <div className="dw-entry-form">
+        <p className="text-sm text-muted-foreground">
+          {registering ? "Choose what to keep with your account." : "Sign in to return to your plans and saved chats."}
+          {" "}Guest tasks, routines, journal and chats stay separate. Sign out here to return to them. You can review device events in Calendar.
+        </p>
+            <Tabs onValueChange={value => setRegistering(value === "register")} defaultValue="login" className="w-full">
               <TabsList className="grid w-full grid-cols-2 h-11 sm:h-12">
                 <TabsTrigger value="login" data-testid="tab-login" className="text-sm sm:text-base">Log In</TabsTrigger>
                 <TabsTrigger value="register" data-testid="tab-register" className="text-sm sm:text-base">Sign Up</TabsTrigger>
@@ -499,9 +452,40 @@ export function LoginPage() {
                 </Button>
               </div>
             )}
-          </CardContent>
-        </Card>
-      </main>
+        <Link className="dw-guest-link" href="/">Continue as guest</Link>
+        <details><summary className="cursor-pointer py-3">Explore with demo data</summary>
+            <div className="p-4 sm:p-5 bg-primary/10 border-2 border-primary/30 rounded-xl space-y-3 shadow-sm">
+              <div className="flex items-center gap-2">
+                <TestTube className="h-5 w-5 sm:h-6 sm:w-6 text-primary" />
+                <h3 className="font-semibold text-sm sm:text-base">App Reviewers & Testers</h3>
+              </div>
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                Explore the full app with pre-populated wellness data - no account needed!
+              </p>
+              <div className="flex gap-2 sm:gap-3">
+                <Button
+                  variant="outline"
+                  size="default"
+                  onClick={handleDemoMode}
+                  className="flex-1 h-10 sm:h-11 text-sm sm:text-base font-semibold"
+                  data-testid="button-demo-mode"
+                >
+                  <TestTube className="h-4 w-4 sm:h-5 sm:w-5 mr-2" />
+                  Try Demo Mode
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="default"
+                  onClick={() => setShowDemoInfo(true)}
+                  className="h-10 sm:h-11"
+                  data-testid="button-demo-info"
+                >
+                  Info
+                </Button>
+              </div>
+            </div>
+        </details>
+      </div>
       
       <Dialog open={showTerms} onOpenChange={setShowTerms}>
         <DialogContent className="max-w-lg max-h-[80vh]">

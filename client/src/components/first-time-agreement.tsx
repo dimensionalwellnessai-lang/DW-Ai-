@@ -1,3 +1,4 @@
+import { Brand } from "@/features/lake/Brand";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -91,18 +92,10 @@ export function FirstTimeAgreement({ onAccept }: FirstTimeAgreementProps) {
   };
 
   return (
-    <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4" style={{ paddingTop: 'max(env(safe-area-inset-top, 0px), 24px)' }}>
-      <div className="w-full max-w-md space-y-6">
-        <div className="text-center space-y-2">
-          <div className="w-16 h-16 mx-auto bg-primary/10 rounded-full flex items-center justify-center mb-4">
-            <Sparkles className="w-8 h-8 text-primary" />
-          </div>
-          <h1 className="text-2xl font-display font-semibold">Welcome to Dimensional Wellness</h1>
-          <p className="text-muted-foreground">
-            Before we begin, please review our terms
-          </p>
-        </div>
-
+    <div className="dw-terms">
+      <header className="dw-entry-sky"><nav><span/><Brand/><span/></nav><h1>Welcome to DW</h1></header>
+      <div className="dw-entry-form">
+        <p>Before we begin, please review the terms.</p>
         <div className="bg-card border rounded-lg">
           <ScrollArea className="h-64 p-4">
             <pre className="whitespace-pre-wrap text-sm text-muted-foreground font-sans">

@@ -446,7 +446,8 @@ export default function CalendarMonthPage() {
       <div ref={scroll} id="calendar-panel" role={state.showingEvent ? "region" : "tabpanel"} aria-label={state.showingEvent ? (ownedDetail ? "Event details" : "Activity details") : undefined} aria-labelledby={state.showingEvent ? undefined : "calendar-tab-" + state.view} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px] pb-5">
         <div className="mx-auto w-full max-w-2xl">
           {isSignedOut ? (
-            <CalendarMessage title="Sign in to see your calendar" description="Sign in to view your saved schedule or add an event.">
+            <CalendarMessage title="Sign in to see your calendar" description="Open your device calendar here or sign in for your account schedule.">
+              <Button asChild variant="outline" className="min-h-11"><JourneyLink href="/calendar/manage">View or add device events</JourneyLink></Button>
               <Button asChild className="min-h-11"><Link replace href={"/login?" + new URLSearchParams({ returnTo: calendarPath })}>Sign in to Calendar</Link></Button>
             </CalendarMessage>
           ) : !hasKnownSession && sessionUnavailable ? (

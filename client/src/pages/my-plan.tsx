@@ -1,3 +1,4 @@
+import { JourneyLink, useJourneyScroll } from "@/lib/journey-navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { GuidedWorkout } from "@/components/guided-workout";
 import { KnowledgeCenter } from "@/components/knowledge-center";
@@ -227,6 +228,7 @@ export default function MyPlanPage() {
   usePageMeta("My Plan", "Your unified weekly system.");
   const [, setLocation] = useLocation();
   const view=new URLSearchParams(useSearch()).get("view");
+  useJourneyScroll("plan:"+(ownerId??"guest")+":"+view,undefined,view==="learning");
   const focused=view==="movement"||view==="assignments"||view==="learning"||view==="agenda"||view==="routines"||view==="knowledge"||view==="health"||view==="support";
   const [bodyScanOpen, setBodyScanOpen] = useState(false);
   const [bodyScanDone, setBodyScanDone] = useState(hasCompletedBodyScan(ownerId));
@@ -258,10 +260,13 @@ export default function MyPlanPage() {
   const hasPlan = plan && plan.days && Array.isArray(plan.days);
   if(focused)return <div className="flex flex-col min-h-screen bg-background">
     <PageHeader title={view==="movement"?"Workouts":view==="assignments"?"DW assignments":view==="learning"?"Becoming Me":view==="agenda"?"Schedule":view==="knowledge"?"Knowledge":view==="health"?"System health":view==="support"?"Support preferences":"Routines & habits"}/>
-    <PlanHubNav/>
-    <div className="px-4 pt-4 pb-24 space-y-3">
-      <Link href="/command-center" className="text-xs underline text-primary">Back to your dashboard</Link>
-      {view==="movement"?<GuidedWorkout/>:view==="assignments"?<ExecutionCenter key="focused-assignments"/>:view==="learning"?<><Link className="underline" href="/my-plan?view=movement">Workout videos & timer</Link><TransformationEntry source="plan"/><PrivateLifeOs/><JourneyPanel/></>:view==="agenda"?<LifeAgenda/>:view==="knowledge"?<KnowledgeCenter/>:view==="health"?<SystemHealth/>:view==="support"?<SupportPreferences/>:<>
+    {view!=="learning" && <PlanHubNav/>}
+    <div className="px-4 pt-4 pb-24 space-y-3 max-w-2xl mx-auto w-full">
+      {view==="movement"?<GuidedWorkout/>:view==="assignments"?<ExecutionCenter key="focused-assignments"/>:view==="learning"?<><nav className="dw-nearby"><JourneyLink href="/my-life">Master Life Plan</JourneyLink><JourneyLink href="/journal">My journal</JourneyLink></nav>
+      {ownerId ? <><TransformationEntry source="plan"/><JourneyPanel/>
+        <details><summary className="cursor-pointer py-3">Use a private workbook</summary><PrivateLifeOs/></details></> :
+        <div className="dw-local"><p>Try a short reflection in your journal, or sign in to save a guided plan.</p><JourneyLink href="/login?returnTo=%2Fmy-plan%3Fview%3Dlearning">Sign in for saved learning</JourneyLink></div>}
+      <details><summary className="cursor-pointer py-3">More planning tools</summary><PlanHubNav/><JourneyLink className="underline" href="/my-plan?view=movement">Workout videos & timer</JourneyLink></details></>:view==="agenda"?<LifeAgenda/>:view==="knowledge"?<KnowledgeCenter/>:view==="health"?<SystemHealth/>:view==="support"?<SupportPreferences/>:<>
         <div className="flex flex-wrap gap-2">{isRouteEnabled("/routines")&&<Link className="rounded-md border p-2 text-sm" href="/routines">Saved routines</Link>}<Link className="rounded-md border p-2 text-sm" href="/habits">Manage habits</Link><Link className="rounded-md border p-2 text-sm" href="/my-plan?view=agenda">Routine schedule & instructions</Link></div>
         <OperatingCycleCard mode="routines"/>
       </>}

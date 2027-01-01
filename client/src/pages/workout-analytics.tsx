@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { JourneyLink } from "@/lib/journey-navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { PageHeader } from "@/components/page-header";
@@ -30,17 +32,27 @@ export default function WorkoutAnalyticsPage() {
   usePageMeta("Workout Analytics | DW Wellness AI");
   const [, setLocation] = useLocation();
 
-  const { data, isLoading } = useQuery<AnalyticsData>({
+  const { user } = useAuth();
+  const { data, isLoading,isError,refetch,fetchStatus } = useQuery<AnalyticsData>({
+    enabled:!!user,
     queryKey: ["/api/workout-sessions/analytics"],
     staleTime: 60000,
   });
 
-  const { data: goals = [] } = useQuery<any[]>({ queryKey: ["/api/goals"] });
+  const { data: goals = [] } = useQuery<any[]>({ queryKey: ["/api/goals"],enabled:!!user });
   const physicalGoals = (goals as any[]).filter((g: any) =>
     g.isActive !== false &&
     (g.wellnessDimension === "physical" || !g.wellnessDimension)
   );
 
+  if(!user || isError || fetchStatus==="paused") return <div>
+    <PageHeader title="Workout Analytics"/>
+    <section className="dw-local">
+      {!user ? <JourneyLink href="/login?returnTo=%2Fworkout%2Fanalytics">Sign in to open recorded workouts</JourneyLink> :
+        <><p role="status">Couldn’t load your sessions. Reconnect to try again.</p><Button onClick={()=>void refetch()}>Try again</Button></>}
+      <JourneyLink href="/wellness/history">Workout history</JourneyLink>
+    </section>
+  </div>;
   const weeklyChartData = (data?.weeklyActivity || []).map(w => ({
     week: formatWeek(w.week),
     sessions: Number(w.session_count),
@@ -52,6 +64,7 @@ export default function WorkoutAnalyticsPage() {
       <PageHeader title="Workout Analytics" subtitle="Your strength & consistency over time" />
 
       <div className="max-w-2xl mx-auto px-4 space-y-5 pt-2">
+        <nav className="dw-nearby"><JourneyLink href="/wellness/history">Workout history</JourneyLink><JourneyLink href="/recovery">Plan recovery</JourneyLink></nav>
         {/* Stats row */}
         <div className="grid grid-cols-3 gap-3">
           {[

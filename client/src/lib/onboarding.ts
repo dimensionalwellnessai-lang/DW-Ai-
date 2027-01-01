@@ -137,7 +137,7 @@ export function getAuthReturnPath(search: string): string | null {
 export function isOnboardingReturnPath(path: string): boolean {
   return isCalendarEntryPath(path) ||
     /^\/wellness\/(physical|food|workouts|practice|machine|history|diet|nutrition|kitchen|recipe|ingredient|compare|groceries)$/.test(path) ||
-    ["/my-life", "/weekly-review", "/feed", "/talk", "/life-system/document"].includes(path) ||
+    ["/my-plan","/journal","/tasks","/workout","/workout/analytics","/recovery","/meal-prep","/shopping-list","/routines","/settings","/tools","/home/tools","/my-life", "/weekly-review", "/feed", "/talk", "/life-system/document"].includes(path) ||
     /^\/plans\/[^/]+$/.test(path);
 }
 

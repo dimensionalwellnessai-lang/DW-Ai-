@@ -1,3 +1,7 @@
+import {
+  mealStorage,
+  resourceStorage
+} from "@/lib/guest-storage";
 import { useAuth } from "@/hooks/use-auth";
 import { TogetherButton } from "@/components/together";
 import { useState, useRef, useEffect } from "react";
@@ -10,7 +14,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { PageHeader } from "@/components/page-header";
-import { useTutorialStart } from "@/contexts/tutorial-context";
 import { useToast } from "@/hooks/use-toast";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { JourneyLink, useJourneyNavigation } from "@/lib/journey-navigation";
@@ -50,26 +53,13 @@ import {
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { 
-  getMealPrepPreferences, 
-  saveMealPrepPreferences,
+import {
   getBodyProfile,
   getSavedRoutinesByType,
   saveRoutine,
   getDimensionSignals,
-  getUserResourcesByType,
-  deleteUserResource,
-  getSavedRecipes,
-  saveRecipe,
   deleteRecipe,
   toggleRecipeFavorite,
-  getActiveGroceryList,
-  createGroceryList,
-  addItemToGroceryList,
-  toggleGroceryItemChecked,
-  toggleGroceryItemPantry,
-  removeGroceryItem,
-  addRecipeIngredientsToGroceryList,
   type MealPrepPreferences,
   type DietaryStyle,
   type SavedRoutine,
@@ -84,11 +74,10 @@ import { PlanningScopeDialog, usePlanningScope } from "@/components/planning-sco
 import { InAppSearch, type SearchResult } from "@/components/in-app-search";
 import { IngredientSubstitutesDialog } from "@/components/ingredient-substitutes-dialog";
 import { BannedIngredientsButton, BannedIngredientsManager } from "@/components/banned-ingredients-manager";
-import { 
-  rotateContent, 
+import {
+  rotateContent,
   getRotationIndex,
   getSoftOnboardingMood,
-  getAllExcludedIngredients,
   type PlanningHorizon
 } from "@/lib/guest-storage";
 import { getCurrentEnergyContext, type EnergyLevel } from "@/lib/energy-context";
@@ -1297,16 +1286,29 @@ export default function MealPrepPage() {
 function MealLibraryPage() {
   const { user } = useAuth();
   const ownerId = user?.id;
+  const {
+    getMealPrepPreferences,
+    saveMealPrepPreferences,
+    getAllExcludedIngredients,
+    getSavedRecipes,
+    saveRecipe,
+    getActiveGroceryList,
+    createGroceryList,
+    addItemToGroceryList,
+    toggleGroceryItemChecked,
+    toggleGroceryItemPantry,
+    removeGroceryItem,
+    addRecipeIngredientsToGroceryList
+  } = mealStorage(ownerId);
   const journey = useJourneyNavigation();
   usePageMeta("Nutrition", "Plan meals, track nutrition, and discover healthy recipes.");
   const [, setLocation] = useLocation();
   const searchParams = useSearch();
   const mealPageParams = new URLSearchParams(searchParams);
   const urlCategory = mealPageParams.get("category");
-  useTutorialStart("meal-prep", 1000);
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [prefs, setPrefs] = useState<MealPrepPreferences | null>(getMealPrepPreferences());
-  const [savedMeals, setSavedMeals] = useState<SavedRoutine[]>(getSavedRoutinesByType("meal_plan"));
+  const [savedMeals, setSavedMeals] = useState<SavedRoutine[]>(getSavedRoutinesByType("meal_plan", user?.id));
   const [ingredientSearch, setIngredientSearch] = useState("");
   const [selectedIngredient, setSelectedIngredient] = useState<IngredientAlternative | null>(null);
   const [filterType, setFilterType] = useState<"all" | "homemade" | "store">("all");
@@ -1317,7 +1319,7 @@ function MealLibraryPage() {
   const [videoCategory, setVideoCategory] = useState("All");
   const [expandedVideo, setExpandedVideo] = useState<string | null>(null);
   const [savedVideos, setSavedVideos] = useState<string[]>(() => {
-    const saved = localStorage.getItem("dw_saved_videos");
+    const saved = localStorage.getItem(ownerId?"dw_saved_videos:owner:"+encodeURIComponent(ownerId):"dw_saved_videos");
     return saved ? JSON.parse(saved) : [];
   });
   const [suggestMealsOpen, setSuggestMealsOpen] = useState(false);
@@ -1331,7 +1333,12 @@ function MealLibraryPage() {
   const [dietFilter, setDietFilter] = useState<DietFilter>("any");
   const [prepTimeFilter, setPrepTimeFilter] = useState<PrepTimeFilter>("any");
   const [focusFilter, setFocusFilter] = useState<FocusFilter>("any");
-  const [selectedNutritionCategory, setSelectedNutritionCategory] = useState<string | null>(urlCategory);
+  const selectedNutritionCategory=urlCategory;
+  const setSelectedNutritionCategory=(category:string|null)=>{
+    if(category) mealPageParams.set("category",category);
+    else mealPageParams.delete("category");
+    journey.replace("/meal-prep"+(mealPageParams.size?"?"+mealPageParams:""));
+  };
 
   // DB meal plans from life system import
   const ownedPlans = useOwnedMealPlans(ownerId);
@@ -1350,7 +1357,7 @@ function MealLibraryPage() {
   const [rotationIndex, setRotationIndex] = useState(() => getRotationIndex("meals"));
 
   const rotateMeals = () => {
-    const mood = getSoftOnboardingMood();
+    const mood = ownerId ? null : getSoftOnboardingMood();
     const rotation = rotateContent("meals", "", mood || undefined);
     setRotationIndex(rotation.currentIndex);
     toast({
@@ -1362,6 +1369,7 @@ function MealLibraryPage() {
   const [pendingMeal, setPendingMeal] = useState<{ name: string; mealType: string; prepTime: number } | null>(null);
   const [resourceDialogOpen, setResourceDialogOpen] = useState(false);
   const [documentImportOpen, setDocumentImportOpen] = useState(false);
+  const { getUserResourcesByType, deleteUserResource } = resourceStorage(ownerId);
   const [userResources, setUserResources] = useState<UserResource[]>(getUserResourcesByType("meal_plan"));
   const [aiIngredientSuggestion, setAiIngredientSuggestion] = useState<string | null>(null);
   const ingredientRequestId = useRef(0);
@@ -1541,7 +1549,7 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
       description: plan.description,
       data: { meals: plan.meals },
       tags: plan.tags,
-    });
+    }, user?.id);
     setSavedMeals([saved, ...savedMeals]);
     toast({
       title: "Saved.",
@@ -1638,7 +1646,7 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
       ? savedVideos.filter(id => id !== videoId)
       : [...savedVideos, videoId];
     setSavedVideos(newSaved);
-    localStorage.setItem("dw_saved_videos", JSON.stringify(newSaved));
+    localStorage.setItem(ownerId?"dw_saved_videos:owner:"+encodeURIComponent(ownerId):"dw_saved_videos", JSON.stringify(newSaved));
   };
 
   const handleQuickAddGroceryItem = () => {
@@ -1767,13 +1775,18 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
   return (
     <div className="flex flex-col h-full bg-background">
       <PageHeader title="Meal Plans" />
+      <nav className="dw-nearby" aria-label="Meal tools">
+        <JourneyLink href="/shopping-list?scope=device">Grocery builder list</JourneyLink>
+        {user && <JourneyLink href="/shopping-list">Account shopping lists</JourneyLink>}
+        <JourneyLink href="/wellness/kitchen">Check my kitchen</JourneyLink>
+      </nav>
       <TogetherButton kind="cook"/>
 
       {/* DW opening line */}
-      <p className="text-sm text-muted-foreground italic px-5 pt-3 pb-1" data-testid="text-dw-line-meal-prep">
+      <p className="text-sm text-muted-foreground mx-auto px-5 pt-3 pb-1" data-testid="text-dw-line-meal-prep">
         {dbMealPlans.length > 0
           ? `${dbMealPlans.length} meal plan${dbMealPlans.length !== 1 ? "s" : ""} ready — good nourishment starts here.`
-          : "Good nourishment starts with a little intention."}
+          : "Choose a recipe or add ingredients in Grocery Builder."}
       </p>
 
       {cookingMeal && ownerId && <CookingDialog ownerId={ownerId} selection={cookingMeal} onClose={() => setCookingMeal(null)} />}
@@ -1836,7 +1849,7 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
           )}
 
           {/* ── PROACTIVE SUGGESTIONS — contextual, rotating ── */}
-          <section data-testid="section-proactive-suggestions">
+          <details data-testid="section-proactive-suggestions"><summary className="py-3 cursor-pointer">More ideas from DW</summary>
             <div className="flex gap-3 overflow-x-auto pb-1 -mx-1 px-1" style={{ scrollbarWidth: "none" }}>
               {visibleSuggestions.map((s, i) => {
                 const SIcon = s!.icon;
@@ -1847,7 +1860,7 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
                       if (s?.draft) journey.open(homeChatIntentHref(ownerId, s.draft));
                       else if (s?.path) journey.open(s.path);
                     }}
-                    className="flex-shrink-0 w-[240px] text-left bg-card border border-border rounded-2xl p-4 space-y-2 active:scale-[0.97] transition-transform"
+                    className="flex-shrink-0 w-[min(240px,88%)] text-left bg-card border border-border rounded-2xl p-4 space-y-2 active:scale-[0.97] transition-transform"
                     data-testid={`proactive-suggestion-${i}`}
                   >
                     <div className={`w-8 h-8 rounded-xl ${s!.bg} flex items-center justify-center`}>
@@ -1862,7 +1875,7 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
                 );
               })}
             </div>
-          </section>
+          </details>
 
           {/* Planning Horizon & Energy Shift */}
           <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-primary/5 p-4 rounded-xl border border-primary/10">
@@ -2003,6 +2016,8 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
                           : "hover-elevate"
                       }`}
                       onClick={() => setSelectedNutritionCategory(isSelected ? null : cat.id)}
+                      tabIndex={0} role="button" aria-pressed={isSelected}
+                      onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();setSelectedNutritionCategory(isSelected?null:cat.id);}}}
                       data-testid={`card-nutrition-category-${cat.id}`}
                     >
                       <CardContent className="p-4 flex flex-col items-center text-center gap-2">
@@ -2107,9 +2122,9 @@ Provide 2-3 helpful alternatives in a calm, supportive tone. Format as a brief l
                         onChange={(e) => setQuickAddItem(e.target.value)}
                         onKeyDown={(e) => e.key === "Enter" && handleQuickAddGroceryItem()}
                         className="flex-1"
-                        data-testid="input-quick-add-grocery"
+                        aria-label="Add a grocery" data-testid="input-quick-add-grocery"
                       />
-                      <Button onClick={handleQuickAddGroceryItem} size="icon" data-testid="button-add-grocery-item">
+                      <Button onClick={handleQuickAddGroceryItem} size="icon" aria-label="Add to grocery list" data-testid="button-add-grocery-item">
                         <Plus className="h-4 w-4" />
                       </Button>
                     </div>

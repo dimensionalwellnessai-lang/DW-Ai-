@@ -1,5 +1,5 @@
 import { useJourneyProjection } from "@/hooks/use-life-projections";
-import { useLocation } from "wouter";
+import { useJourneyNavigation } from "@/lib/journey-navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -8,7 +8,7 @@ import { journeyChatUrl } from "@shared/transformation";
 // Not a new destination: all entry points open the existing DW conversation.
 export function TransformationEntry({ source }: { source: "today" | "blueprint" | "current" | "plan" }) {
   const { user } = useAuth();
-  const [, navigate] = useLocation();
+  const {open:navigate} = useJourneyNavigation();
   const { data, isSuccess, isError, refetch } = useJourneyProjection(user?.id);
   if (!user) return null;
   if (isError) return (

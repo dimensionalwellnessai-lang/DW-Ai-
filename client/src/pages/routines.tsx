@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { useJourneyNavigation } from "@/lib/journey-navigation";
 import { cue } from "@shared/together";
 import { TogetherButton } from "@/components/together";
 import { useState, useEffect, useRef } from "react";
@@ -28,7 +30,6 @@ import {
 } from "@/lib/guest-storage";
 import { SUGGESTED_ROUTINES } from "@/lib/routine-templates";
 import { useLocation, useSearch } from "wouter";
-import { useTutorialStart } from "@/contexts/tutorial-context";
 
 const TYPE_ICONS: Record<RoutineType, typeof Dumbbell> = {
   workout: Dumbbell,
@@ -49,42 +50,35 @@ const TYPE_LABELS: Record<RoutineType, string> = {
 
 export default function RoutinesPage() {
   usePageMeta("Routines", "Build and follow structured wellness routines that stick.");
-  useTutorialStart("routines", 1000);
   const [, setLocation] = useLocation();
   const { toast } = useToast();
+  const { user, hasKnownSession } = useAuth();
+  const ownerId = user?.id;
+  const journey = useJourneyNavigation();
   const searchString = useSearch();
   const searchParams = new URLSearchParams(searchString);
   const selectedRoutineParam = searchParams.get("selected");
   
-  const [workouts, setWorkouts] = useState<SavedRoutine[]>(getSavedRoutinesByType("workout"));
-  const [mealPlans, setMealPlans] = useState<SavedRoutine[]>(getSavedRoutinesByType("meal_plan"));
-  const [meditations, setMeditations] = useState<SavedRoutine[]>(getSavedRoutinesByType("meditation"));
-  const [budgetPlans, setBudgetPlans] = useState<SavedRoutine[]>(getSavedRoutinesByType("budget_plan"));
-  const [spiritualPractices, setSpiritualPractices] = useState<SavedRoutine[]>(getSavedRoutinesByType("spiritual_practice"));
+  const [workouts, setWorkouts] = useState<SavedRoutine[]>(getSavedRoutinesByType("workout", ownerId));
+  const [mealPlans, setMealPlans] = useState<SavedRoutine[]>(getSavedRoutinesByType("meal_plan", ownerId));
+  const [meditations, setMeditations] = useState<SavedRoutine[]>(getSavedRoutinesByType("meditation", ownerId));
+  const [budgetPlans, setBudgetPlans] = useState<SavedRoutine[]>(getSavedRoutinesByType("budget_plan", ownerId));
+  const [spiritualPractices, setSpiritualPractices] = useState<SavedRoutine[]>(getSavedRoutinesByType("spiritual_practice", ownerId));
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const highlightedRef = useRef<HTMLDivElement>(null);
-  const gtky = getGettingToKnowYou();
+  const gtky = ownerId ? null : getGettingToKnowYou();
 
   useEffect(() => {
-    if (selectedRoutineParam) {
-      const decodedId = selectedRoutineParam;
-      setHighlightedId(decodedId);
-      
-      setTimeout(() => {
-        highlightedRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 100);
-      
-      toast({
-        title: "Routine highlighted",
-        description: "Scrolled to your selected routine.",
-      });
-      
-      setTimeout(() => setHighlightedId(null), 5000);
-    }
+    if (!selectedRoutineParam) return;
+    const match = [...workouts,...mealPlans,...meditations,...budgetPlans,...spiritualPractices].some(r=>r.id===selectedRoutineParam);
+    if(!match) {toast({title:"This routine isn’t available in this profile."});return;}
+    setHighlightedId(selectedRoutineParam);
+    const frame = requestAnimationFrame(()=>highlightedRef.current?.scrollIntoView({block:"center"}));
+    return ()=>cancelAnimationFrame(frame);
   }, [selectedRoutineParam, toast]);
 
   const handleDelete = (type: RoutineType, id: string) => {
-    deleteRoutine(id);
+    deleteRoutine(id, ownerId);
     if (type === "workout") setWorkouts(workouts.filter(r => r.id !== id));
     if (type === "meal_plan") setMealPlans(mealPlans.filter(r => r.id !== id));
     if (type === "meditation") setMeditations(meditations.filter(r => r.id !== id));
@@ -93,7 +87,7 @@ export default function RoutinesPage() {
   };
 
   const handleUse = (routine: SavedRoutine) => {
-    updateRoutineLastUsed(routine.id);
+    updateRoutineLastUsed(routine.id, ownerId);
   };
 
   const renderRoutineList = (routines: SavedRoutine[], type: RoutineType, browseLink: string) => {
@@ -160,7 +154,7 @@ export default function RoutinesPage() {
                     size="icon" 
                     variant="ghost"
                     onClick={() => handleDelete(type, routine.id)}
-                    data-testid={`button-delete-${routine.id}`}
+                    aria-label={`Delete ${routine.title}`} data-testid={`button-delete-${routine.id}`}
                   >
                     <Trash2 className="w-4 h-4" />
                   </Button>
@@ -168,9 +162,9 @@ export default function RoutinesPage() {
                     size="icon"
                     onClick={() => {
                       handleUse(routine);
-                      setLocation(`/routines/${routine.id}`);
+                      journey.open(`/routines/${routine.id}`);
                     }}
-                    data-testid={`button-use-${routine.id}`}
+                    aria-label={`Open ${routine.title}`} data-testid={`button-use-${routine.id}`}
                   >
                     <Play className="w-4 h-4" />
                   </Button>
@@ -222,16 +216,16 @@ export default function RoutinesPage() {
         <div className="p-4 max-w-2xl mx-auto space-y-6 pb-8">
           <div className="space-y-3">
             <h2 className="text-sm font-medium text-muted-foreground">Suggested Daily Routines</h2>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-3">
               {SUGGESTED_ROUTINES.map((routine) => {
                 const Icon = routine.icon;
                 const steps = getPersonalizedSteps(routine.id);
                 return (
-                  <Card key={routine.id} className="hover-elevate cursor-pointer" onClick={() => setLocation(`/routines/templates/${routine.id}`)} data-testid={`card-suggested-${routine.id}`}>
+                  <Card key={routine.id} className="hover-elevate cursor-pointer" onClick={() => journey.open(`/routines/templates/${routine.id}`)} data-testid={`card-suggested-${routine.id}`}>
                     <CardContent className="p-4 space-y-2">
                       <div className="flex items-center gap-2">
                         <Icon className="w-5 h-5 text-primary" />
-                        <h3 className="font-medium text-sm">{routine.title}</h3>
+                        <h3 className="font-medium text-sm"><button type="button" className="min-h-11" onClick={event=>{event.stopPropagation();journey.open("/routines/templates/"+routine.id);}}>{routine.title}</button></h3>
                       </div>
                       <TogetherButton plan={{kind:"ready",title:routine.title,steps:steps.map(s=>cue(s))}}/>
                       <p className="text-xs text-muted-foreground">{routine.description}</p>
@@ -257,7 +251,7 @@ export default function RoutinesPage() {
             <h2 className="text-sm font-medium text-muted-foreground mb-3">Your Saved Routines</h2>
           </div>
 
-          <Tabs defaultValue="workouts" className="w-full">
+          <Tabs key={selectedRoutineParam ?? "all"} defaultValue={mealPlans.some(r=>r.id===selectedRoutineParam)?"meals":spiritualPractices.some(r=>r.id===selectedRoutineParam)?"spiritual":meditations.some(r=>r.id===selectedRoutineParam)?"meditations":budgetPlans.some(r=>r.id===selectedRoutineParam)?"budget":"workouts"} className="w-full">
           <TabsList className="w-full flex flex-wrap gap-1 h-auto p-1">
             <TabsTrigger value="workouts" className="flex items-center gap-1.5 flex-1 min-w-0" data-testid="tab-workouts">
               <Dumbbell className="w-4 h-4 shrink-0" />

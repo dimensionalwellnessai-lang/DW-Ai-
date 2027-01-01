@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,11 +12,9 @@ import {
   Ban, 
   Sparkles
 } from "lucide-react";
-import { 
-  getDomainExclusions, 
-  addDomainExclusion, 
-  removeDomainExclusion,
-  type AlternativesDomain
+import {
+  type AlternativesDomain,
+  resourceStorage
 } from "@/lib/guest-storage";
 import { getDomainConfig } from "@/config/alternatives-config";
 import { useToast } from "@/hooks/use-toast";
@@ -33,6 +32,7 @@ export function ExclusionsManager({
   domain,
   onUpdate
 }: ExclusionsManagerProps) {
+  const { getDomainExclusions, addDomainExclusion, removeDomainExclusion } = resourceStorage(useAuth().user?.id);
   const [searchQuery, setSearchQuery] = useState("");
   const [exclusions, setExclusions] = useState<string[]>([]);
   const { toast } = useToast();
@@ -190,6 +190,7 @@ export function ExclusionsButton({
   variant = "outline",
   size = "sm"
 }: ExclusionsButtonProps) {
+  const { getDomainExclusions } = resourceStorage(useAuth().user?.id);
   const [open, setOpen] = useState(false);
   const [count, setCount] = useState(getDomainExclusions(domain).length);
 
