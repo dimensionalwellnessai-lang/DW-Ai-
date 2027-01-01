@@ -485,6 +485,8 @@ try {
   });
   await expect(test("text-voice-status")).toHaveText("Your turn");
   await expect(test("text-voice-dw-transcript")).toContainText("When would you like to go?");
+  // This includes the welcome, a user turn and two complete replies. It crosses
+  // the normal auto-title threshold. Voice history must stay in this chat.
   await snapshot("voice-loop");
   await page.evaluate(() => window.peerChannel.close());
   await expect(test("text-voice-error")).toBeVisible({ timeout: 12500 });
@@ -498,6 +500,8 @@ try {
   console.log(
     "PASS Chromium WebRTC SDP exchange with simulated data channel, stubbed token and transcript events, mic denial, connection failure and retry, mute, duplicate event and disconnect cleanup"
   );
+  assert.equal(sends.filter((path) => path === "/api/chat/smart").length, 0,
+    "Do not submit the voice transcript for a chat reply or an automatic title");
   stage = "dictation";
   await test("input-talk-message").fill("Keep this");
   await button("Start voice input").click();

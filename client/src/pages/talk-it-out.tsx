@@ -480,8 +480,13 @@ export function TalkItOutPage() {
     }
   }, [messages, captureInsight]);
 
-  // AI title generation: after 4+ messages, ask the AI to name the conversation topic
-  const titleGenAttempted = useRef(Boolean(initialSession));
+  // Voice captions belong to this conversation. Use its on-device preview
+  // instead of silently sending transcripts to a second model for a title.
+  const skipAutoTitle = useRef(Boolean(initialSession));
+  const appendVoiceTranscript = (role: "user" | "assistant", content: string) => {
+    skipAutoTitle.current = true;
+    setMessages((prev) => [...prev, { role, content }]);
+  };
   const titleMutation = useMutation({
     mutationFn: async ({ messages }: { messages: ChatMessage[]; sessionId: string }) => {
       const history = messages.filter((m) => m.role !== "insight").slice(0, 8);
@@ -580,9 +585,9 @@ export function TalkItOutPage() {
     else setHistory(prev=>[session,...prev.filter(s=>s.id!==session.id)]);
     // Attempt AI title generation once per session after 4 real messages
     const realCount = messages.filter((m) => m.role !== "insight").length;
-    if (localOnly === false && !titleGenAttempted.current && realCount >= 4 &&
+    if (localOnly === false && !skipAutoTitle.current && realCount >= 4 &&
         !messages.some(message => message.applicationSupport)) {
-      titleGenAttempted.current = true;
+      skipAutoTitle.current = true;
       titleMutation.mutate({ messages, sessionId: sessionIdRef.current });
     }
   }, [messages, ownerId, systemOverrideOverride, usePreferences, localOnly]);
@@ -593,7 +598,7 @@ export function TalkItOutPage() {
     chooseDraft("");
     setLastFailedMessage(null);
     sessionIdRef.current = generateSessionId();
-    titleGenAttempted.current = false;
+    skipAutoTitle.current = false;
     setHistoryOpen(false);
     setSystemOverrideOverride(null);
     setUsePreferences(true);
@@ -611,7 +616,7 @@ export function TalkItOutPage() {
     setSystemOverrideOverride(session.systemContext ?? null);
     setUsePreferences(session.useLearningPreferences !== false);
     sessionIdRef.current = session.id;
-    titleGenAttempted.current = true; // don't re-generate title for restored sessions
+    skipAutoTitle.current = true; // don't re-generate title for restored sessions
     setHistoryOpen(false);
     setTimeout(() => {
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -1803,13 +1808,8 @@ export function TalkItOutPage() {
             ].filter(Boolean);
             return parts.join("\n");
           })()}
-          onSend={(text) => {
-            // Realtime owns the reply — just append the user's spoken turn to the visible log.
-            setMessages((prev) => [...prev, { role: "user", content: text }]);
-          }}
-          onAssistantTranscript={(text) => {
-            setMessages((prev) => [...prev, { role: "assistant", content: text }]);
-          }}
+          onSend={(text) => appendVoiceTranscript("user", text)}
+          onAssistantTranscript={(text) => appendVoiceTranscript("assistant", text)}
           onClose={() => {
             setVoiceConvOpen(false);
             if(entry.has("voice")){
