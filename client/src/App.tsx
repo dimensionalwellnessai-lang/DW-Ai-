@@ -282,7 +282,7 @@ function FirstRunGuard({ children }: { children: React.ReactNode }) {
   }
   
   // The invite page handles sign-in and must be reachable before onboarding.
-  if (/^\/accountability\/accept-invite\/[^/]+$/.test(location)) {
+  if (location === "/account/delete" || /^\/accountability\/accept-invite\/[^/]+$/.test(location)) {
     return <>{children}</>;
   }
 
@@ -619,8 +619,9 @@ function getConnectionState() {
 function DeviceEntry() {
   const [location, navigate] = useLocation();
   const [deviceVisit, setDeviceVisit] = useState(false);
-  if (location !== "/privacy-terms" &&
-      (!deviceVisit || ["/login", "/reset-password", "/support/report"].includes(location))) {
+  const needsAccount = ["/login", "/reset-password", "/support/report","/account/delete"].includes(location) ||
+    location.startsWith("/accountability/accept-invite/");
+  if (location !== "/privacy-terms" && (!deviceVisit || needsAccount)) {
     return (
       <main className="app-shell dw-immersive dw-planning dw-entry dw-device-start"
                data-daypart={homeDaypart(new Date())} aria-labelledby="dw-device-title">
@@ -635,7 +636,7 @@ function DeviceEntry() {
           <button type="button" data-testid="open-device-guest" className="dw-primary"
                   onClick={() => {
                     setDeviceVisit(true);
-                    if (["/", "/login", "/reset-password", "/support/report"].includes(location)) {
+                    if (location === "/" || needsAccount) {
                       navigate("/command-center", { replace: true });
                     }
                   }}>{deviceVisit ? "Return to DW" : "Continue as guest"}</button>

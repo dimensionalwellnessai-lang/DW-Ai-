@@ -1216,7 +1216,7 @@ export function AIWorkspace() {
         queryClient.invalidateQueries({ queryKey: ["/api/schedule-blocks"] });
         queryClient.invalidateQueries({ queryKey: ["/api/goals"] });
         queryClient.invalidateQueries({ queryKey: ["/api/habits"] });
-        queryClient.invalidateQueries({ queryKey: ["/api/mood-logs"] });
+        queryClient.invalidateQueries({ queryKey: ["/api/mood"] });
         queryClient.invalidateQueries({ queryKey: ["/api/calendar"] });
         queryClient.invalidateQueries({ queryKey: ["/api/journal"] });
         queryClient.invalidateQueries({ queryKey: ["/api/reminders"] });

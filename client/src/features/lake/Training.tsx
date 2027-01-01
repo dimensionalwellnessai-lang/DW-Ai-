@@ -499,7 +499,7 @@ function Practice({
         )}
         {draft.logs.map((log, i) => (
           <small key={i}>
-            {moves[log.move][0]} · {log.reps} reps{" "}
+            {moves[log.move][0]} · {log.reps} {log.reps === 1 ? "rep" : "reps"}{" "}
             {log.weight ? "· " + log.weight + " " + log.unit : ""}
           </small>
         ))}

@@ -1,6 +1,7 @@
 import { calendarMetadata, calendarOccurrenceMetadataKey, omitCalendarOccurrenceOverrides } from "@shared/calendar-occurrence";
 import {
   users,
+  accountabilityPartners,
   usageMeters,
   type UsageMeter,
   type UsageMeterKind,
@@ -1203,6 +1204,14 @@ export class DatabaseStorage implements IStorage {
       }
 
 
+      // Revoke invitations and links involving this account while leaving
+      // the other person's account and private records alone.
+      await tx.delete(accountabilityPartners).where(or(
+        eq(accountabilityPartners.requesterId,id),
+        eq(accountabilityPartners.recipientId,id),
+        and(eq(accountabilityPartners.status,"pending"),
+          sql`lower(${accountabilityPartners.invitedEmail}) = (select lower(email) from users where id = ${id})`)
+      ));
       // Finally, delete the user
       await tx.delete(users).where(eq(users.id, id));
     });

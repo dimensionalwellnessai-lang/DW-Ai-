@@ -1,6 +1,7 @@
 // Static inventory, not a reachability or feature-completion test. No queries,
 // secrets, user records or network access. Run from the repo root.
 import ts from "typescript";
+import { routeReview } from "./dwai-route-review.mjs";
 import fs from "node:fs";
 import path from "node:path";
 const read=f=>fs.readFileSync(f,"utf8");
@@ -71,6 +72,7 @@ const out=[
 "","## Literal feature-flag defaults (not effective runtime values)",table(["Flag","Literal","Source"],flags),
 "","See [comprehensive product audit](DWAI-comprehensive-product-audit.md) for the independent product comparison, evidence and release decisions."
 ].join("\n");
+fs.writeFileSync("docs/product/DWAI-route-review.md", routeReview(router, reg, table));
 fs.writeFileSync("docs/product/DWAI-surface-inventory.md",out+"\n");
 fs.writeFileSync("client/src/routes/router-contract.json", JSON.stringify(
  router.map(({ path, sur }) => ({ path, surface: sur })), null, 2

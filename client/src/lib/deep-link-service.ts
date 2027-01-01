@@ -90,7 +90,7 @@ class DeepLinkService {
 
   private handleDeepLink(url: string) {
     try {
-      if (import.meta.env.DEV) console.log("[DeepLink] Received:", url);
+      // Links may contain private drafts or tokens. Never log the input.
       const urlObj = new URL(url);
       if (urlObj.protocol !== "dwai:") return;
 
@@ -115,7 +115,7 @@ class DeepLinkService {
 
       // Default: navigate via mapped route
       const route = ACTION_ROUTES[action];
-      if (route && this.navigateFn) {
+      if (Object.prototype.hasOwnProperty.call(ACTION_ROUTES, action) && route && this.navigateFn) {
         const sp = new URLSearchParams(params);
         // Append action + source so useAssistantLaunch can read them
         sp.set("action", action);
@@ -126,8 +126,8 @@ class DeepLinkService {
 
       // Absolute fallback
       if (this.navigateFn) this.navigateFn("/command-center");
-    } catch (err) {
-      console.error("[DeepLink] Parse error:", err);
+    } catch {
+      console.warn("DW-LINK-INVALID");
     }
   }
 

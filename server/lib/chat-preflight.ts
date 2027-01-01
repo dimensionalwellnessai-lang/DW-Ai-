@@ -1,3 +1,4 @@
+import { passiveSupport } from "@shared/support-modes";
 import {parseSupportReminder,handleSupportReminder} from "./support-reminder";
 import { resolveSupportContext,limitedSupportReply } from "./support-chat";
 import {dayAdjustmentReply} from "./day-adjustment-chat";
@@ -29,10 +30,10 @@ export async function prepareChatSupport(
   const local=await handleSupportReminder(message,userId)??await handleExecutionMessage(message,userId)??await handleTransitionMessage(message,userId)??await handleJourneyMessage(message,userId)??await handleCustomPlanMessage(message,userId);
   if(local)return {support,meta,local};
   if(process.env.DWAI_CHAT_LOCAL_ONLY==="1"){
-    const discussion = context === "talk-it-out" && application &&
+    const discussion = !passiveSupport(support.decision) && context === "talk-it-out" && application &&
       budgetApplicationReply(message, application.preferences, application.history);
     return {support,meta,local:discussion || {
-      response:limitedSupportReply(support)??"Local conversation is limited. Review your saved Life OS or choose a support mode; no model or action was run.",
+      response:limitedSupportReply(support)??"Local conversation is limited. I couldn’t work that out here. You can review your saved plan or choose a support mode. I haven’t taken any action.",
       actionsTaken:[],
     }};
   }

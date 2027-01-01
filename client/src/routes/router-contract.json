@@ -165,7 +165,19 @@
   },
   {
     "path": "/command-center",
-    "surface": "{HomeCommandCenter}"
+    "surface": "{LakeHome}"
+  },
+  {
+    "path": "/dimensions",
+    "surface": "{LifeSpace}"
+  },
+  {
+    "path": "/wellness/:area",
+    "surface": "{LifeSpace}"
+  },
+  {
+    "path": "/home/tools",
+    "surface": "Inline/guarded"
   },
   {
     "path": "/life-system-import",

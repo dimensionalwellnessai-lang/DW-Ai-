@@ -31,7 +31,7 @@ export interface VoicePreferences {
 }
 
 export const DEFAULT_VOICE_PREFS: VoicePreferences = {
-  autoStartOnAssistantLaunch: true,
+  autoStartOnAssistantLaunch: false,
   speakResponsesAloud: true,
   defaultEntryAction: "voice",
 };
@@ -65,9 +65,16 @@ function consumeContext(): AssistantLaunchContext | null {
     sessionStorage.removeItem(LAUNCH_CONTEXT_KEY);
     const ctx = JSON.parse(raw) as AssistantLaunchContext;
     if (Date.now() - ctx.timestamp > LAUNCH_CONTEXT_TTL_MS) return null;
-    return ctx;
+    return { ...ctx, autoStartVoice: false };
   } catch {
     return null;
+  }
+}
+
+function launchSource(raw: string | null): AssistantSource {
+  switch (raw) {
+    case "widget": case "siri": case "shortcut": case "android_assistant": case "internal": return raw;
+    default: return "url";
   }
 }
 
@@ -75,7 +82,7 @@ function parseSearchToContext(search: string): AssistantLaunchContext | null {
   if (!search) return null;
   const params = new URLSearchParams(search);
   const action = params.get("action") as AssistantAction;
-  const source = (params.get("source") as AssistantSource) ?? "url";
+  const source = launchSource(params.get("source"));
   if (!action) return null;
   const prefs = getVoicePreferences();
   const parameters: Record<string, string> = {};
@@ -86,9 +93,8 @@ function parseSearchToContext(search: string): AssistantLaunchContext | null {
     source,
     action,
     parameters,
-    autoStartVoice:
-      params.get("autoVoice") === "1" ||
-      (source !== "url" && prefs.autoStartOnAssistantLaunch),
+    // A link is navigation, even if it names Siri or a widget.
+    autoStartVoice: false,
     shouldSpeakResponse: prefs.speakResponsesAloud,
     timestamp: Date.now(),
   };
@@ -124,7 +130,7 @@ export function useAssistantLaunch(): AssistantLaunchContext | null {
                 const url = new URL(result.url);
                 const params = url.searchParams;
                 const action = (params.get("type") || url.hostname || url.pathname.replace(/^\//, "")) as AssistantAction;
-                const source = (params.get("source") as AssistantSource) ?? "widget";
+                const source = launchSource(params.get("source"));
                 const prefs = getVoicePreferences();
                 const parameters: Record<string, string> = {};
                 params.forEach((v, k) => {
@@ -134,7 +140,7 @@ export function useAssistantLaunch(): AssistantLaunchContext | null {
                   source,
                   action,
                   parameters,
-                  autoStartVoice: prefs.autoStartOnAssistantLaunch,
+                  autoStartVoice: false,
                   shouldSpeakResponse: prefs.speakResponsesAloud,
                   timestamp: Date.now(),
                 });

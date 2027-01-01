@@ -99,7 +99,10 @@ app.use((req, res, next) => {
   res.on("finish", () => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
-      const logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
+      // Use the registered template. The actual path can contain an invite
+      // token or private record identifier, including on rejected requests.
+      const template = typeof req.route?.path === "string" ? req.route.path : "/api";
+      const logLine = `${req.method} ${template} ${res.statusCode} in ${duration}ms`;
       log(logLine);
     }
   });

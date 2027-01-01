@@ -199,7 +199,7 @@ export function registerAccountabilityRoutes(app: Express): void {
           invite.requesterEmail,
           invite.inviteToken,
         ).catch((err) => {
-          console.error("Failed to send partner invite email:", err);
+          console.error("DW-INVITE-MAIL");
           return false;
         });
       }
@@ -215,7 +215,7 @@ export function registerAccountabilityRoutes(app: Express): void {
       ) {
         return res.status(400).json({ error: message });
       }
-      console.error("Partner invite error:", error);
+      console.error("DW-INVITE-SEND");
       res.status(500).json({ error: "Failed to send invite." });
     }
   });
@@ -227,9 +227,12 @@ export function registerAccountabilityRoutes(app: Express): void {
       const userId = req.session.userId!;
       const active = await accountability.getActivePartnership(userId);
       const pending = await accountability.getPendingOutgoingInvites(userId);
-      res.json({ active, pending });
+      if (!active) return res.json({ active: null, pending });
+      // Only a sender's pending links are still needed for the Copy action.
+      const { inviteToken: _used, ...partner } = active.partner;
+      res.json({ active: { ...active, partner }, pending });
     } catch (error) {
-      console.error("Get partner error:", error);
+      console.error("DW-INVITE-STATUS");
       res.status(500).json({ error: "Failed to load partner info." });
     }
   });
@@ -255,7 +258,7 @@ export function registerAccountabilityRoutes(app: Express): void {
         invitedAt: invite.invitedAt,
       });
     } catch (error) {
-      console.error("Get invite by token error:", error);
+      console.error("DW-INVITE-READ");
       res.status(500).json({ error: "Failed to look up invite." });
     }
   });
@@ -272,9 +275,10 @@ export function registerAccountabilityRoutes(app: Express): void {
       if (!result) {
         return res.status(400).json({ error: "Invite is invalid, expired, or already used." });
       }
-      res.json({ success: true, partner: result });
+      const { inviteToken: _used, ...partner } = result;
+      res.json({ success: true, partner });
     } catch (error) {
-      console.error("Accept partner invite error:", error);
+      console.error("DW-INVITE-ACCEPT");
       res.status(500).json({ error: "Failed to accept invite." });
     }
   });
@@ -293,7 +297,7 @@ export function registerAccountabilityRoutes(app: Express): void {
       }
       res.json({ success: true });
     } catch (error) {
-      console.error("Decline partner invite error:", error);
+      console.error("DW-INVITE-DECLINE");
       res.status(500).json({ error: "Failed to decline invite." });
     }
   });
@@ -308,7 +312,7 @@ export function registerAccountabilityRoutes(app: Express): void {
       }
       res.json({ success: true });
     } catch (error) {
-      console.error("Unlink partner error:", error);
+      console.error("DW-INVITE-UNLINK");
       res.status(500).json({ error: "Failed to unlink partner." });
     }
   });
@@ -324,7 +328,7 @@ export function registerAccountabilityRoutes(app: Express): void {
       }
       res.json({ success: true });
     } catch (error) {
-      console.error("Cancel invite error:", error);
+      console.error("DW-INVITE-CANCEL");
       res.status(500).json({ error: "Failed to cancel invite." });
     }
   });

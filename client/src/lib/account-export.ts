@@ -5,7 +5,7 @@ import { isLearningChoices, learningPreferenceSyncPath, type LearningPreferenceS
 export const ACCOUNT_EXPORT_SECTIONS = {
   goals: "/api/goals",
   habits: "/api/habits",
-  "mood-logs": "/api/mood-logs",
+  "mood-logs": "/api/mood",
   dailyCheckins: "/api/daily-checkins",
   conversations: "/api/conversations",
   routines: "/api/routines",

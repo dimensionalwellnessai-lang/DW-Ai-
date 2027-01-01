@@ -41,6 +41,16 @@ export function CameraView({
   const [error,fail]=useState("");
   const front=camera.facing==="user";
   const active=ready&&!!camera.facing;
+  // Reveal the coaching cue with the preview once per camera start or flip.
+  // Never move the screen in response to the user's movement or a rep update.
+  useEffect(() => {
+    if (!active || !move) return;
+    const frame = requestAnimationFrame(() => {
+      ref.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, camera.facing, move]);
+
   function start(open:boolean){
     setReady(false);
     if(open)camera.openCamera(capture?"environment":"user");
@@ -52,7 +62,10 @@ export function CameraView({
         <>
           <video
             className="rounded-xl w-full max-h-72 bg-black/30"
-            style={{ transform: front ? "scaleX(-1)" : "" }}
+            style={{
+              transform: front ? "scaleX(-1)" : "",
+              ...(move ? { maxHeight: "min(18rem, 32dvh)", objectFit: "contain" as const } : {}),
+            }}
             muted
             playsInline
             autoPlay

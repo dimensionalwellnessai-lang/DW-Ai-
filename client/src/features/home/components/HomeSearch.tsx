@@ -60,6 +60,10 @@ export const settingIndex = [
 ].map(([id,name,terms])=>({name,terms:"settings "+terms, path:"/settings?section="+id,id}));
 
 const destinations = [
+  {name:"Export or delete account",path:"/account/delete",terms:"settings download my data remove account privacy"},
+  ...["Agenda","Day","Week","Month","Events"].map(view=>({
+    name:"Calendar · "+view,path:"/calendar?view="+view.toLowerCase(),terms:"schedule calendar "+view
+  })),
   ...settingIndex,
   {name:"Finish setup",path:"/voice-onboarding?resume=1",terms:"resume onboarding continue introduction"},
   {name:"Daily check-ins",path:"/home/tools?view=checkins",terms:"tools mood energy"},

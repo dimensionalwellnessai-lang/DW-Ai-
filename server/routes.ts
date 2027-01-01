@@ -1283,7 +1283,7 @@ export async function registerRoutes(
         await sendAccountDeletionEmail(userEmail);
       } catch (emailError) {
         // Log error but don't fail the deletion
-        console.error('Failed to send account deletion email:', emailError);
+        console.error("DW-ACCOUNT-DELETE-MAIL");
       }
       
       // Destroy session
@@ -1291,7 +1291,7 @@ export async function registerRoutes(
         res.json({ success: true, message: "Account deleted successfully" });
       });
     } catch (error) {
-      console.error('Error deleting account:', error);
+      console.error("DW-ACCOUNT-DELETE");
       res.status(500).json({ error: "Failed to delete account" });
     }
   });
@@ -3310,12 +3310,14 @@ Keep it to 1–2 sentences. Sound like a person, not a notification. Don't start
 
   app.post("/api/mood", requireAuth, async (req, res) => {
     const userId = req.session.userId!;
+    if (staleOwner(req.body, userId) || (req.body?.userId !== undefined && req.body.userId !== userId)) {
+      return res.status(409).json({ error: "Account changed. Reopen your mood check-in." });
+    }
+    const input = insertMoodLogSchema.safeParse({ ...req.body, userId });
+    if (!input.success) return res.status(400).json({ error: "Check your mood and energy levels." });
     let log;
     try {
-      log = await storage.createMoodLog({
-        userId,
-        ...req.body,
-      });
+      log = await storage.createMoodLog(input.data);
     } catch (error) {
       return res.status(500).json({ error: "Failed to log mood" });
     }

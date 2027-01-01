@@ -1,28 +1,14 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useBillingAvailability } from "@/hooks/use-billing-availability";
 import { Button } from "@/components/ui/button";
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { simulateRestore } from "@/lib/billing";
-import { apiRequest, parseApiError } from "@/lib/queryClient";
+import { apiRequest } from "@/lib/queryClient";
 import { usePageMeta } from "@/hooks/use-page-meta";
 
-interface BillingStatus {
-  tier: "free" | "plus";
-  periodEnd: string | null;
-  billingConfigured: boolean;
-}
-
-/**
- * DW Pro paywall — shown once after onboarding (soft paywall) and also when
- * free-tier limits are reached. Design: calm, minimal, consistent with app.
- *
- * Purchase simulation: on web/Replit, tapping "Start Free Trial" immediately
- * sets dw_is_plus=true and calls the backend billing stub. Compatible with
- * future RevenueCat/StoreKit integration (replace simulateUpgrade with the real
- * purchase flow).
- */
+// A pending or failed status check keeps checkout closed.
 export default function PaywallPage() {
   usePageMeta("Upgrade", "Unlock premium features to accelerate your wellness journey.");
   const [, setLocation] = useLocation();
@@ -32,32 +18,11 @@ export default function PaywallPage() {
   const [openingPortal, setOpeningPortal] = useState(false);
   const { toast } = useToast();
 
-  const { data: status } = useQuery<BillingStatus>({
-    queryKey: ["/api/billing/status"],
-    staleTime: 30 * 1000,
-  });
-  const billingConfigured = status?.billingConfigured !== false;
+  const { status, notice, retry, billingConfigured } = useBillingAvailability();
   const isPlus = status?.tier === "plus";
 
-  // Determine upgrade context and post-payment destination from query params
-  const searchParams = new URLSearchParams(
-    typeof window !== "undefined" ? window.location.search : ""
-  );
-  const ctx = searchParams.get("ctx") as
-    | "message_limit"
-    | "session_limit"
-    | "paywall"
-    | "restore"
-    | null;
-  // `from` lets callers specify an explicit return path after payment
-  const fromParam = searchParams.get("from");
-
-  const upgradeContext = ctx === "message_limit" || ctx === "session_limit"
-    ? ctx
-    : "paywall";
-
   const startCheckout = async (plan: "monthly" | "annual") => {
-    if (!billingConfigured) {
+    if (checkingOut || !navigator.onLine || !billingConfigured || status?.tier !== "free") {
       toast({
         title: "Billing not available",
         description: "Subscriptions aren't configured on this server yet. Please contact support.",
@@ -77,7 +42,7 @@ export default function PaywallPage() {
     } catch (err) {
       toast({
         title: "Checkout failed",
-        description: parseApiError(err),
+        description: "Check your account and connection before trying again. (DW-PLAN-OPEN)",
         variant: "destructive",
       });
       setCheckingOut(null);
@@ -88,6 +53,7 @@ export default function PaywallPage() {
   const handleMonthly = () => startCheckout("monthly");
 
   const handleManageSubscription = async () => {
+    if (!navigator.onLine || !billingConfigured || !isPlus) return;
     setOpeningPortal(true);
     try {
       const res = await apiRequest("POST", "/api/billing/portal");
@@ -100,7 +66,7 @@ export default function PaywallPage() {
     } catch (err) {
       toast({
         title: "Couldn't open billing portal",
-        description: parseApiError(err),
+        description: "Check your account and connection before trying again. (DW-PLAN-OPEN)",
         variant: "destructive",
       });
       setOpeningPortal(false);
@@ -141,7 +107,7 @@ export default function PaywallPage() {
 
   return (
     <div
-      className="min-h-screen bg-background flex flex-col items-center justify-center px-6 py-12"
+      className="h-full overflow-y-auto bg-background flex flex-col items-center px-6 py-12"
       style={{ paddingTop: "max(env(safe-area-inset-top, 0px), 24px)" }}
       data-testid="paywall-page"
     >
@@ -151,33 +117,19 @@ export default function PaywallPage() {
           <p className="text-xs uppercase tracking-widest text-muted-foreground font-medium">
             DW Pro
           </p>
-          <h1 className="text-2xl font-display font-semibold text-foreground">
+          <h1 className="text-2xl font-serif font-semibold text-foreground">
             Keep your momentum<br />with Pro.
           </h1>
           <p className="text-sm text-muted-foreground leading-relaxed">
             Free gives you personalized recommendations, insights, and scheduling.
-            Upgrade for deeper guidance, no ads, and unlimited access.
+            Review Pro options and availability below.
           </p>
         </div>
 
-        {/* Benefits */}
-        <ul className="space-y-3">
-          {[
-            { emoji: "🎯", text: "Advanced personalized insights" },
-            { emoji: "📅", text: "Adaptive scheduling tools" },
-            { emoji: "∞", text: "Unlimited daily usage" },
-            { emoji: "📂", text: "Full history + export" },
-            { emoji: "🚫", text: "Ad-free experience" },
-            { emoji: "⚡", text: "Early access to new features" },
-          ].map((item) => (
-            <li key={item.text} className="flex items-center gap-3 text-sm">
-              <span className="w-6 text-center text-base shrink-0" aria-hidden="true">
-                {item.emoji}
-              </span>
-              <span className="text-foreground">{item.text}</span>
-            </li>
-          ))}
-        </ul>
+        {notice && <div role="status" className="space-y-2 text-center">
+          <p data-testid="text-billing-unavailable">{notice}</p>
+          {retry && <Button variant="outline" onClick={retry}>Retry</Button>}
+        </div>}
 
         {/* Pro members see a manage-subscription panel instead of pricing */}
         {isPlus ? (
@@ -186,7 +138,7 @@ export default function PaywallPage() {
               <p className="text-sm font-medium text-foreground">You're on DW Pro</p>
               {status?.periodEnd && (
                 <p className="text-xs text-muted-foreground">
-                  Renews {new Date(status.periodEnd).toLocaleDateString()}
+                  Current period ends {new Date(status.periodEnd).toLocaleDateString()}
                 </p>
               )}
             </div>
@@ -216,7 +168,7 @@ export default function PaywallPage() {
               {checkingOut === "annual" ? (
                 <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />Redirecting…</span>
               ) : (
-                "Start 7-day free trial"
+                billingConfigured ? "Review yearly trial" : "Checkout unavailable"
               )}
             </Button>
             <div className="text-center space-y-0.5">
@@ -227,14 +179,9 @@ export default function PaywallPage() {
                 7 days free, then $89.99/year&nbsp;•&nbsp;Cancel before trial ends to avoid charges
               </p>
               <p className="text-xs text-muted-foreground">
-                Secure checkout via Stripe
+                When available, checkout opens with Stripe
               </p>
             </div>
-            {!billingConfigured && (
-              <p className="text-center text-xs text-destructive" data-testid="text-billing-unavailable">
-                Subscriptions aren't available on this server yet.
-              </p>
-            )}
           </div>
         )}
 
@@ -292,7 +239,7 @@ export default function PaywallPage() {
           disabled={restoring}
           data-testid="button-continue-free"
         >
-          Continue with free
+          {isPlus ? "Return home" : "Continue with free"}
         </Button>
 
         {/* Footer links */}
@@ -300,7 +247,7 @@ export default function PaywallPage() {
           <button
             onClick={handleRestore}
             className="hover:text-foreground transition-colors disabled:opacity-50"
-            disabled={restoring}
+            disabled={restoring || !status}
             data-testid="button-restore"
           >
             {restoring ? (

@@ -148,11 +148,11 @@ export default function SubscriptionPage() {
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                    <span className="text-sm">Unlimited daily usage</span>
+                    <span className="text-sm">Usage subject to plan limits</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                    <span className="text-sm">Full history + export</span>
+                    <span className="text-sm">Conversation history and supported exports</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="w-5 h-5 text-primary shrink-0 mt-0.5" />
@@ -168,7 +168,7 @@ export default function SubscriptionPage() {
                   className="w-full mt-6"
                   data-testid="button-plan-premium"
                 >
-                  Start Pro
+                  Review monthly plan
                 </Button>
               </CardContent>
             </Card>
@@ -189,27 +189,14 @@ export default function SubscriptionPage() {
                 </div>
               </CardHeader>
               <CardContent className="flex-1 flex flex-col">
-                <ul className="space-y-3 flex-1">
-                  <li className="flex items-start gap-2">
-                    <Check className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                    <span className="text-sm">Everything in Pro</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <Check className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                    <span className="text-sm">Forever access</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <Check className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                    <span className="text-sm">All future features</span>
-                  </li>
-                </ul>
+                <p className="text-sm text-muted-foreground">This option is unavailable. You can continue for free.</p>
                 <Button
-                  onClick={() => handleSelectPlan("lifetime")}
+                  disabled
                   variant="outline"
                   className="w-full mt-6"
                   data-testid="button-plan-lifetime"
                 >
-                  Get Lifetime
+                  Lifetime unavailable
                 </Button>
               </CardContent>
             </Card>

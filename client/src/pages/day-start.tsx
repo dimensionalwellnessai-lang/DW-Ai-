@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useSearch } from "wouter";
 import { ChevronRight, Mic } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useAssistantLaunch, getVoicePreferences } from "@/hooks/use-assistant-launch";
+import { useAssistantLaunch } from "@/hooks/use-assistant-launch";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { logAssistantAction } from "@/lib/assistant-analytics";
 import { useEffect } from "react";
@@ -30,7 +30,6 @@ export default function DayStartPage() {
   const journey = useJourneyNavigation();
   const adjusting = new URLSearchParams(useSearch()).get("adjust") === "1";
   const context = useAssistantLaunch();
-  const prefs = getVoicePreferences();
   const { user } = useAuth();
   const support = useSupportExperience(user?.id);
   const quiet = !!user && support.verified && support.quiet;
@@ -53,7 +52,6 @@ export default function DayStartPage() {
 
   function goToVoice() {
     const params = new URLSearchParams({ action: "voice", source: context?.source ?? "internal", from: "day-start" });
-    if (prefs.autoStartOnAssistantLaunch) params.set("autoVoice", "1");
     journey.open("/voice?" + params);
   }
 
