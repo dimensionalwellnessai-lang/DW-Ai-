@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL, taskOptions } from "./lib/openai-models";
 /**
  * DW Resilient AI Engine
  *
@@ -140,7 +141,7 @@ async function withRetry<T>(
 
 async function callOpenAI(
   messages: { role: "system" | "user" | "assistant"; content: string }[],
-  model = "gpt-4o",
+  model: string = DW_TEXT_MODEL,
   maxTokens = 1500,
 ): Promise<string> {
   const client = buildOpenAIClient();
@@ -149,8 +150,7 @@ async function callOpenAI(
   const completion = await client.chat.completions.create({
     model,
     messages,
-    max_tokens: maxTokens,
-    temperature: 0.7,
+    ...taskOptions(model, maxTokens, 0.7),
   });
 
   const text = completion.choices[0]?.message?.content?.trim();
@@ -180,7 +180,7 @@ async function callPerplexity(
 
 export async function streamOpenAI(
   messages: { role: "system" | "user" | "assistant"; content: string }[],
-  model = "gpt-4o",
+  model: string = DW_TEXT_MODEL,
   maxTokens = 2000,
   onChunk?: (chunk: string) => void,
 ): Promise<string> {
@@ -190,8 +190,7 @@ export async function streamOpenAI(
   const stream = await client.chat.completions.create({
     model,
     messages,
-    max_tokens: maxTokens,
-    temperature: 0.7,
+    ...taskOptions(model, maxTokens, 0.7),
     stream: true,
   });
 
@@ -260,7 +259,7 @@ export async function aiCall(
   messages: { role: "system" | "user" | "assistant"; content: string }[],
   options: AICallOptions = {},
 ): Promise<string> {
-  const { model = "gpt-4o", maxTokens = 1500, useCache = false, skipProviders = [] } = options;
+  const { model = DW_TEXT_MODEL, maxTokens = 1500, useCache = false, skipProviders = [] } = options;
 
   const key = useCache ? cacheKey(messages) : null;
   if (key) {
@@ -311,7 +310,7 @@ export async function aiStream(
   onChunk: (chunk: string) => void,
   options: AICallOptions = {},
 ): Promise<string> {
-  const { model = "gpt-4o", maxTokens = 2000, skipProviders = [] } = options;
+  const { model = DW_TEXT_MODEL, maxTokens = 2000, skipProviders = [] } = options;
 
   // ── Provider 1: OpenAI ────────────────────────────────────────────────────
   if (!skipProviders.includes("openai") && !isCircuitOpen("openai")) {
@@ -365,14 +364,14 @@ export interface ChatCompleteOptions {
  *   1. explicit options.model
  *   2. DW_AI_MODEL_<TASK_UPPER>   e.g. DW_AI_MODEL_CHIPS
  *   3. DW_AI_MODEL_LIGHTWEIGHT
- *   4. "gpt-4o-mini"
+ *   4. The reviewed DW text model
  */
 function resolveTaskModel(options: ChatCompleteOptions): string {
   if (options.model) return options.model;
   const taskEnvVar = `DW_AI_MODEL_${options.task.toUpperCase()}`;
   if (process.env[taskEnvVar]) return process.env[taskEnvVar] as string;
   if (process.env.DW_AI_MODEL_LIGHTWEIGHT) return process.env.DW_AI_MODEL_LIGHTWEIGHT;
-  return "gpt-4o-mini";
+  return DW_TEXT_MODEL;
 }
 
 /**
@@ -417,8 +416,7 @@ export async function chatComplete(
       const createParams: import("openai/resources/chat/completions").ChatCompletionCreateParamsNonStreaming = {
         model,
         messages,
-        max_tokens: maxTokens,
-        temperature,
+        ...taskOptions(model, maxTokens, temperature),
         ...(options.jsonMode ? { response_format: { type: "json_object" as const } } : {}),
       };
 

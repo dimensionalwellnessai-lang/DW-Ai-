@@ -390,7 +390,7 @@ export function DWVoiceConversation(props: DWVoiceConversationProps) {
               {!active && (
                 <>
                   <p>
-                    Starting a call sends microphone audio to the voice service. Transcripts appear
+                    DW’s voice is AI-generated. Starting a call sends microphone audio to the voice service. Transcripts appear
                     in this chat.
                   </p>
                   <label>

@@ -1,3 +1,4 @@
+import { DW_TRANSCRIBE_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 import { z } from "zod";
 
@@ -120,11 +121,12 @@ export function registerRealtimeRoutes(app: Express): void {
           session: {
             type: "realtime",
             model: DW_REALTIME_MODEL,
+            reasoning: { effort: "low" },
             instructions,
             output_modalities: ["audio"],
             audio: {
               input: {
-                transcription: { model: "gpt-4o-mini-transcribe" },
+                transcription: { model: DW_TRANSCRIBE_MODEL },
                 turn_detection: {
                   type: "server_vad",
                   threshold: 0.5,
@@ -152,7 +154,7 @@ export function registerRealtimeRoutes(app: Express): void {
         .object({
           value: z.string().min(1),
           expires_at: z.number(),
-          session: z.object({ id: z.string().optional() }).optional(),
+          session: z.object({ id: z.string().optional(), model: z.literal(DW_REALTIME_MODEL).optional() }).optional(),
         })
         .safeParse(await upstream.json());
       const secret = sessionData.success && sessionData.data.value;

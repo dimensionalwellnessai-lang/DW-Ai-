@@ -1,9 +1,10 @@
+import { DW_TEXT_MODEL } from "./openai-models";
 /**
  * DW Adaptive Role Picker.
  *
  * Picks the best DW mode for the user's current message + life snapshot.
  * Two-stage: a cheap deterministic rules pass for obvious cases, and an
- * LLM fallback (gpt-4o-mini, JSON mode) for the ambiguous middle.
+ * LLM fallback (the configured text model, JSON mode) for the ambiguous middle.
  *
  * Designed to never block the response — callers run this in parallel with
  * their actual chat completion and either pre-apply the picked addendum or
@@ -111,7 +112,7 @@ async function llmPass(message: string, snap?: UserContextSnapshot | null): Prom
     const ctx = summariseSnapshot(snap);
     const completion = await Promise.race([
       openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         temperature: 0,
         max_tokens: 120,
         response_format: { type: "json_object" },

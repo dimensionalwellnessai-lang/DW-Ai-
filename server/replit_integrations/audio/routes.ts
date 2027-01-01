@@ -1,3 +1,4 @@
+import { DW_AUDIO_CHAT_MODEL } from "../../lib/openai-models";
 import express, { type Express, type Request, type Response } from "express";
 import { requireAuth } from "../../routes/_shared";
 import { chatStorage } from "../chat/storage";
@@ -60,7 +61,7 @@ export function registerAudioRoutes(app: Express): void {
 
   // Send voice message and get streaming audio response
   // Auto-detects audio format and converts WebM/MP4/OGG to WAV
-  // Uses gpt-4o-mini-transcribe for STT, gpt-audio for voice response
+  // Uses gpt-transcribe for STT, gpt-audio for voice response
   app.post("/api/conversations/:id/messages", requireAuth, audioBodyParser, async (req: Request, res: Response) => {
     try {
       const conversationId = req.params.id;
@@ -97,7 +98,7 @@ export function registerAudioRoutes(app: Express): void {
 
       // 6. Stream audio response from gpt-audio
       const stream = await openai.chat.completions.create({
-        model: "gpt-audio",
+        model: DW_AUDIO_CHAT_MODEL,
         modalities: ["text", "audio"],
         audio: { voice, format: "pcm16" },
         messages: chatHistory,

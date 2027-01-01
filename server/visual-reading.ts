@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "./lib/openai-models";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { getAiConfigStatus, openai } from "./openai";
@@ -29,7 +30,7 @@ export async function visualReading(req: Request, res: Response) {
   };
   try {
     const result = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: DW_TEXT_MODEL,
       store: false,
       max_tokens: 420,
       messages: [

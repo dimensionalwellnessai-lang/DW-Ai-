@@ -9,7 +9,7 @@ vi.mock("../storage", () => ({
   storage: {},
 }));
 
-const transcribeCreateMock = vi.fn(async () => ({ text: "whisper transcript" }));
+const transcribeCreateMock = vi.fn(async () => ({ text: "fixture transcript" }));
 vi.mock("../openai", () => ({
   openai: {
     audio: {
@@ -65,7 +65,7 @@ afterEach(() => {
 });
 
 describe("POST /api/transcribe", () => {
-  it("uses Whisper when DEEPGRAM_API_KEY is unset", async () => {
+  it("uses OpenAI transcription when DEEPGRAM_API_KEY is unset", async () => {
     delete process.env.DEEPGRAM_API_KEY;
 
     const fetchSpy = vi.spyOn(global, "fetch").mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
@@ -78,8 +78,9 @@ describe("POST /api/transcribe", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ text: "whisper transcript" });
+    expect(await res.json()).toEqual({ text: "fixture transcript" });
     expect(transcribeCreateMock).toHaveBeenCalledTimes(1);
+    expect(transcribeCreateMock).toHaveBeenCalledWith({ model: "gpt-transcribe", file: { mocked: true }, response_format: "json" });
     expect(fetchSpy).not.toHaveBeenCalledWith(expect.stringContaining("api.deepgram.com"), expect.anything());
   });
 
@@ -110,7 +111,7 @@ describe("POST /api/transcribe", () => {
     expect(toFileMock).not.toHaveBeenCalled();
   });
 
-  it("falls back to Whisper when Deepgram returns a non-2xx response", async () => {
+  it("falls back to OpenAI transcription when Deepgram returns a non-2xx response", async () => {
     process.env.DEEPGRAM_API_KEY = "test-deepgram-key";
 
     vi.spyOn(global, "fetch").mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
@@ -127,12 +128,13 @@ describe("POST /api/transcribe", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ text: "whisper transcript" });
+    expect(await res.json()).toEqual({ text: "fixture transcript" });
     expect(transcribeCreateMock).toHaveBeenCalledTimes(1);
+    expect(transcribeCreateMock).toHaveBeenCalledWith({ model: "gpt-transcribe", file: { mocked: true }, response_format: "json" });
     expect(toFileMock).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back to Whisper when Deepgram returns an empty transcript", async () => {
+  it("falls back to OpenAI transcription when Deepgram returns an empty transcript", async () => {
     process.env.DEEPGRAM_API_KEY = "test-deepgram-key";
 
     vi.spyOn(global, "fetch").mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
@@ -153,12 +155,13 @@ describe("POST /api/transcribe", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ text: "whisper transcript" });
+    expect(await res.json()).toEqual({ text: "fixture transcript" });
     expect(transcribeCreateMock).toHaveBeenCalledTimes(1);
+    expect(transcribeCreateMock).toHaveBeenCalledWith({ model: "gpt-transcribe", file: { mocked: true }, response_format: "json" });
     expect(toFileMock).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back to Whisper when Deepgram request fails", async () => {
+  it("falls back to OpenAI transcription when Deepgram request fails", async () => {
     process.env.DEEPGRAM_API_KEY = "test-deepgram-key";
 
     vi.spyOn(global, "fetch").mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
@@ -175,8 +178,9 @@ describe("POST /api/transcribe", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ text: "whisper transcript" });
+    expect(await res.json()).toEqual({ text: "fixture transcript" });
     expect(transcribeCreateMock).toHaveBeenCalledTimes(1);
+    expect(transcribeCreateMock).toHaveBeenCalledWith({ model: "gpt-transcribe", file: { mocked: true }, response_format: "json" });
     expect(toFileMock).toHaveBeenCalledTimes(1);
   });
 });

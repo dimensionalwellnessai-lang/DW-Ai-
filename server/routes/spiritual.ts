@@ -15,7 +15,7 @@ import {
   meditationThemeEnum,
   type MeditationTheme,
 } from "@shared/schema";
-import { openai } from "../openai";
+import { readScript } from "../lib/read-aloud";
 import { computeTodaySnapshot, computeCalendarEvents, currentTransits, moonPhaseInfo, withCache } from "../ephemeris";
 import { birthCharts } from "@shared/schema";
 import { omitUnknownChartAngles } from "@shared/cosmic-chart-limits";
@@ -26,8 +26,9 @@ import { omitUnknownChartAngles } from "@shared/cosmic-chart-limits";
 // can't grow it without limit.
 const MEDITATION_AUDIO_CACHE = new Map<string, Buffer>();
 const MEDITATION_AUDIO_CACHE_MAX = 100;
+const pendingReadings = new Map<string, Promise<Buffer | null>>();
 
-// On-disk persistence for generated MP3s so OpenAI TTS is paid at most
+// On-disk persistence for generated recordings so OpenAI TTS is paid at most
 // once per slug across the lifetime of the deployment, not once per
 // process restart. Files live in a writable cache directory and are
 // hydrated into memory on boot. Override with MEDITATION_AUDIO_DIR.
@@ -35,9 +36,9 @@ const MEDITATION_AUDIO_DIR = path.resolve(
   process.env.MEDITATION_AUDIO_DIR || ".cache/meditation-audio"
 );
 
-function audioFilePath(slug: string): string {
+function audioFilePath(slug: string, ext = "wav"): string {
   // Slug is already validated as [a-z0-9-]+; safe to use as filename.
-  return path.join(MEDITATION_AUDIO_DIR, `${slug}.mp3`);
+  return path.join(MEDITATION_AUDIO_DIR, `${slug}.${ext}`);
 }
 
 async function ensureAudioDir(): Promise<void> {
@@ -45,19 +46,20 @@ async function ensureAudioDir(): Promise<void> {
 }
 
 async function readAudioFromDisk(slug: string): Promise<Buffer | null> {
-  try {
-    return await fs.readFile(audioFilePath(slug));
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return null;
-    throw err;
+  for (const ext of ["wav", "mp3"]) {
+    try {
+      return await fs.readFile(audioFilePath(slug, ext));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    }
   }
+  return null;
 }
 
 async function writeAudioToDisk(slug: string, buffer: Buffer): Promise<void> {
   await ensureAudioDir();
   // Atomic write: write to a temp file then rename so a crash mid-write
-  // never leaves a partial MP3 that would later be served as "cached".
+  // never leaves a partial recording that would later be served as "cached".
   const final = audioFilePath(slug);
   const tmp = `${final}.${process.pid}.tmp`;
   await fs.writeFile(tmp, buffer);
@@ -65,14 +67,19 @@ async function writeAudioToDisk(slug: string, buffer: Buffer): Promise<void> {
 }
 
 function rememberInMemory(slug: string, buffer: Buffer): void {
-  if (MEDITATION_AUDIO_CACHE.size >= MEDITATION_AUDIO_CACHE_MAX) {
+  // PCM is larger than legacy compressed files. Bound both count and bytes.
+  let bytes = buffer.length;
+  for (const item of MEDITATION_AUDIO_CACHE.values()) bytes += item.length;
+  while (MEDITATION_AUDIO_CACHE.size && (MEDITATION_AUDIO_CACHE.size >= MEDITATION_AUDIO_CACHE_MAX || bytes > 48 * 1024 * 1024)) {
     const firstKey = MEDITATION_AUDIO_CACHE.keys().next().value;
-    if (firstKey !== undefined) MEDITATION_AUDIO_CACHE.delete(firstKey);
+    if (firstKey === undefined) break;
+    bytes -= MEDITATION_AUDIO_CACHE.get(firstKey)!.length;
+    MEDITATION_AUDIO_CACHE.delete(firstKey);
   }
   MEDITATION_AUDIO_CACHE.set(slug, buffer);
 }
 
-// Generate (or fetch from cache) the TTS MP3 for a single library slug.
+// Generate (or fetch from cache) the TTS recording for a single library slug.
 // Lookup order: in-memory → on-disk → generate via OpenAI TTS. Centralised
 // so both the request handler and the pre-warm worker share the same code
 // path and persistence behaviour.
@@ -80,6 +87,14 @@ async function loadOrGenerateMeditationAudio(slug: string): Promise<Buffer | nul
   const cached = MEDITATION_AUDIO_CACHE.get(slug);
   if (cached) return cached;
 
+  const pending = pendingReadings.get(slug);
+  if (pending) return pending;
+  const job = fetchReading(slug).finally(() => pendingReadings.delete(slug));
+  pendingReadings.set(slug, job);
+  return job;
+}
+
+async function fetchReading(slug: string): Promise<Buffer | null> {
   const fromDisk = await readAudioFromDisk(slug);
   if (fromDisk) {
     rememberInMemory(slug, fromDisk);
@@ -93,16 +108,7 @@ async function loadOrGenerateMeditationAudio(slug: string): Promise<Buffer | nul
     .limit(1);
   if (!row) return null;
 
-  const text = row.scriptText.trim().slice(0, 4000);
-  const response = await openai.audio.speech.create({
-    model: "tts-1",
-    voice: "alloy",
-    input: text,
-    // Slightly slower than default — matches the calm cadence of a
-    // guided meditation rather than a normal prose reading.
-    speed: 0.85,
-  });
-  const buffer = Buffer.from(await response.arrayBuffer());
+  const buffer = await readScript(row.scriptText.trim(), { meditation: true, voice: "alloy" });
 
   // Persist to disk first so a crash before in-memory insert still
   // benefits the next process. Disk-write failure is non-fatal — we
@@ -116,7 +122,7 @@ async function loadOrGenerateMeditationAudio(slug: string): Promise<Buffer | nul
   return buffer;
 }
 
-// Background pre-warm: ensures every library slug has an MP3 available
+// Background pre-warm: ensures every library slug has a recording available
 // for sub-second playback. Hydrates the in-memory cache from disk first
 // (cheap, no OpenAI), then generates any still-missing slugs with bounded
 // concurrency and a small inter-call delay so a cold deploy can't spike
@@ -138,7 +144,7 @@ export function preWarmMeditationAudio(
       const slugs = rows.map((r) => r.slug).filter((s): s is string => !!s);
 
       // Phase 1: hydrate in-memory cache from disk for any slugs that
-      // already have a persisted MP3. This is what makes the very first
+      // already have a persisted recording. This is what makes the very first
       // user request after a restart serve in <1s.
       let hydrated = 0;
       for (const slug of slugs) {
@@ -150,7 +156,7 @@ export function preWarmMeditationAudio(
         }
       }
 
-      // Phase 2: generate MP3s for any slug still missing. Bounded
+      // Phase 2: generate recordings for any slug still missing. Bounded
       // concurrency + per-slot delay keeps OpenAI usage smooth.
       const toGenerate = slugs.filter((s) => !MEDITATION_AUDIO_CACHE.has(s));
       if (toGenerate.length === 0) {
@@ -337,7 +343,7 @@ export function registerSpiritualRoutes(app: Express): void {
   });
 
   // ─── Guided meditation audio (TTS, cached per slug) ─────────────────────────
-  // Generates an MP3 from the script via OpenAI TTS the first time a slug is
+  // Generates a recording from the script via OpenAI TTS the first time a slug is
   // requested, then serves the cached buffer for subsequent requests. The
   // browser also caches via the long Cache-Control header. Public so the
   // <audio> element can stream it without auth headers.
@@ -352,7 +358,7 @@ export function registerSpiritualRoutes(app: Express): void {
       if (!buffer) return res.status(404).json({ error: "Not found" });
 
       res.set({
-        "Content-Type": "audio/mpeg",
+        "Content-Type": buffer.toString("ascii", 0, 4) === "RIFF" ? "audio/wav" : "audio/mpeg",
         "Content-Length": buffer.length.toString(),
         // Library content is stable per slug, so allow long browser caching.
         "Cache-Control": "public, max-age=86400, immutable",

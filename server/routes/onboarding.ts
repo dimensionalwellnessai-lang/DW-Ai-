@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import { insertOnboardingProfileSchema } from "@shared/schema";
 import type { Express } from "express";
 
@@ -440,7 +441,7 @@ export function registerOnboardingRoutes(app: Express): void {
 
       try {
         const completion = process.env.DWAI_CHAT_LOCAL_ONLY === "1" ? null : await openai.chat.completions.create({
-          model: "gpt-4o-mini",
+          model: DW_TEXT_MODEL,
           messages: [
             {
               role: "system",

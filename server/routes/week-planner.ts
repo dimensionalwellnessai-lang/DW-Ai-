@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 
 import { storage } from "../storage";
@@ -106,7 +107,7 @@ TONE: Warm, grounded, non-prescriptive. Never preachy. Match the user's energy l
       ];
 
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages,
         temperature: 0.7,
         max_tokens: 1200,

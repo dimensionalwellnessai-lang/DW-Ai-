@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 /**
  * Plans Workspace routes — projects, milestones, artifacts, and a plan-scoped
  * DW chat. Builds on the existing `projects`, `projectChats`,
@@ -188,7 +189,7 @@ async function generatePlanSummary(
     .join("\n");
   try {
     const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [
         { role: "system", content: "You are DW, summarizing the current state of one of the user's plans in a single calm sentence." },
         { role: "user", content: prompt },
@@ -818,7 +819,7 @@ export function registerPlansRoutes(app: Express): void {
       const proposals: { title: string }[] = [];
       try {
         const completion = await openai.chat.completions.create({
-          model: "gpt-4o-mini",
+          model: DW_TEXT_MODEL,
           messages: [
             { role: "system", content: "You are DW, a calm planning partner. Reply with JSON only." },
             { role: "user", content: prompt },

@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../../lib/openai-models";
 import type { Express, Request, Response } from "express";
 import { aiStream, getAIEngineStatus } from "../../ai-engine";
 import { applyScaffold } from "../../personality/scaffold";
@@ -87,7 +88,7 @@ export function registerChatRoutes(app: Express): void {
         (chunk) => {
           res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
         },
-        { model: "gpt-4o-mini", maxTokens: 2000 },
+        { model: DW_TEXT_MODEL, maxTokens: 2000 },
       );
 
       // Save assistant message

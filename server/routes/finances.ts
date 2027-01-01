@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 import { z } from "zod";
 import { storage } from "../storage";
@@ -561,7 +562,7 @@ export function registerFinancesRoutes(app: Express) {
 
       const history = parsed.data.history || [];
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
           ...history.map(m => ({ role: m.role as "user" | "assistant", content: m.content })),

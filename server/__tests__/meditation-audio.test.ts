@@ -5,7 +5,7 @@
  * Pins the four branches of the route:
  *   1. 400 for an invalid slug (anything outside [a-z0-9-]).
  *   2. 404 when no library row matches the slug.
- *   3. 200 + audio/mpeg + cache-control on a cache miss (calls TTS once).
+ *   3. 200 + audio/wav + cache-control on a cache miss (calls TTS once).
  *   4. 200 on a cache hit (TTS is NOT called a second time for the same slug).
  *
  * The endpoint streams real binary, so we assert on Content-Type and
@@ -15,7 +15,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "net";
@@ -43,20 +43,8 @@ vi.mock("../db", () => {
   };
 });
 
-const ttsCreate = vi.fn(async () => ({
-  // Return a tiny fake "mp3" buffer.
-  arrayBuffer: async () => new Uint8Array([0x49, 0x44, 0x33, 0x04]).buffer,
-}));
-
-vi.mock("../openai", () => ({
-  openai: {
-    audio: {
-      speech: {
-        create: ttsCreate,
-      },
-    },
-  },
-}));
+const ttsCreate = vi.fn(async () => Buffer.from("RIFFfixture"));
+vi.mock("../lib/read-aloud", () => ({ readScript: ttsCreate }));
 
 // The spiritual route module also pulls in the AI engine and ephemeris
 // helpers for unrelated routes. Stub them so module load doesn't fan out
@@ -103,6 +91,21 @@ beforeEach(() => {
 });
 
 describe("GET /api/meditations/audio/:slug", () => {
+  it("keeps existing MP3 recordings playable without regeneration", async () => {
+    await writeFile(join(cacheDir, "legacy.mp3"), Buffer.from("ID3fixture"));
+    const res = await fetch(baseUrl + "/api/meditations/audio/legacy");
+    expect(res.headers.get("content-type")).toContain("audio/mpeg");
+    expect(await res.text()).toBe("ID3fixture");
+    expect(ttsCreate).not.toHaveBeenCalled();
+  });
+
+  it("coalesces simultaneous requests for the same reading", async () => {
+    fakeState.rows = [{ slug: "quiet", scriptText: "Rest." }];
+    const responses = await Promise.all([1,2,3].map(() => fetch(baseUrl + "/api/meditations/audio/quiet")));
+    expect(responses.map(r => r.status)).toEqual([200,200,200]);
+    expect(ttsCreate).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects an invalid slug with 400 without touching the DB or TTS", async () => {
     const res = await fetch(`${baseUrl}/api/meditations/audio/not%20a%20slug`);
     expect(res.status).toBe(400);
@@ -118,20 +121,20 @@ describe("GET /api/meditations/audio/:slug", () => {
     expect(ttsCreate).not.toHaveBeenCalled();
   });
 
-  it("generates audio on first hit and serves it as audio/mpeg with a long cache header", async () => {
+  it("generates audio on first hit and serves it as audio/wav with a long cache header", async () => {
     fakeState.rows = [
       { slug: "calm-breath", scriptText: "Breathe slowly and notice the air." },
     ];
     const res = await fetch(`${baseUrl}/api/meditations/audio/calm-breath`);
 
     expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toMatch(/^audio\/mpeg/);
+    expect(res.headers.get("content-type")).toMatch(/^audio\/wav/);
     // Long-lived browser cache so the <audio> element doesn't re-fetch.
     expect(res.headers.get("cache-control")).toContain("max-age=86400");
     expect(res.headers.get("cache-control")).toContain("immutable");
     expect(ttsCreate).toHaveBeenCalledTimes(1);
 
-    // Body has bytes (the fake "ID3 " header from the mock).
+    // Body has bytes (the simulated WAV header from the mock).
     const buf = new Uint8Array(await res.arrayBuffer());
     expect(buf.length).toBeGreaterThan(0);
   });
@@ -150,7 +153,7 @@ describe("GET /api/meditations/audio/:slug", () => {
     fakeState.rows = [];
     const second = await fetch(`${baseUrl}/api/meditations/audio/warmth`);
     expect(second.status).toBe(200);
-    expect(second.headers.get("content-type")).toMatch(/^audio\/mpeg/);
+    expect(second.headers.get("content-type")).toMatch(/^audio\/wav/);
     expect(ttsCreate).toHaveBeenCalledTimes(1); // unchanged
   });
 });

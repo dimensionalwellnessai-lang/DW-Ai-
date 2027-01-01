@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 
 import { z } from "zod";
@@ -75,7 +76,7 @@ Return ONLY a valid JSON object:
 { "steps": ["step 1", "step 2", ...], "whySuggested": "One sentence explaining the routine's focus" }`;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [{ role: "user", content: prompt }],
         response_format: { type: "json_object" },
         max_completion_tokens: 400,
@@ -215,7 +216,7 @@ Return ONLY:
 {"articles":[{"id":"ai-article-1","title":"...","synopsis":"...","whySuggested":"...","url":"https://...","category":"article","readTimeMinutes":5}]}`;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [{ role: "user", content: prompt }],
         response_format: { type: "json_object" },
         max_completion_tokens: 900,

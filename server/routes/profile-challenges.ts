@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 import { and } from "drizzle-orm";
 import { z } from "zod";
@@ -171,7 +172,7 @@ export function registerProfileChallengesRoutes(app: Express): void {
       userContent.push({ type: "text", text: contextText });
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: photoDataUrl ? userContent : contextText },

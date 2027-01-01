@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 import { and, or } from "drizzle-orm";
 import { z } from "zod";
@@ -49,7 +50,7 @@ Return ONLY valid JSON in this exact shape:
 }`;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: `Create my personalized 7-day plan based on:\n${context || "General wellness and balance"}` },

@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 import { and, desc, eq, gte, inArray, isNull, sql as dsql } from "drizzle-orm";
 import { z } from "zod";
@@ -557,7 +558,7 @@ export function registerGroupChallengeRoutes(app: Express): void {
       const themes = recentRoles.map((r) => r.targetRole).filter(Boolean);
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         response_format: { type: "json_object" },
         max_tokens: 600,
         messages: [

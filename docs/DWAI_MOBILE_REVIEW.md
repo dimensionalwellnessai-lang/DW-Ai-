@@ -1,8 +1,32 @@
 # DWAI mobile review · Draft #327
 
-## Local candidate following ed95c712
+## Supported model migration after 4dc26c45
 
-**Keep the phone trial on hold.** The results in this section apply to the current browser changes. Earlier sections describe older builds. The latest iOS simulator evidence is from ed95c712. No live AI, voice, image analysis, bank connection, payment, outgoing invitation or physical device was used for this pass.
+**The phone trial is still on hold.** This revision changes provider contracts. Earlier simulator, camera and browser evidence below belongs to earlier revisions.
+
+| Path | Current behavior | Remaining live check |
+| --- | --- | --- |
+| Ask DW and supporting tools | The default OpenAI model is `gpt-6-luna`. Chat Completions requests use `reasoning_effort=none` for tools and `max_completion_tokens` for configured limits. Existing explicit provider choices remain in effect. | Check real answer quality, cost, streaming, consent and tool calls on a separately approved app run. Inspect any deployment-specific model overrides for retirements before connecting. |
+| Conversation | `gpt-realtime-2.1-mini` with low reasoning and the existing Shimmer voice. Committed turns use `gpt-transcribe`, preserving server VAD. Recorded files use auto-detection and JSON. The separate audio chat integration uses `gpt-audio-1.5`. | Confirm voice activity detection, transcription, timing, interruption, cancellation and WebRTC media routing. |
+| Read aloud | One bounded WebSocket reading using Realtime, with no microphone or saved conversation. New recordings use mono 24 kHz WAV. Existing meditation MP3s remain readable. The app controls playback speed. Unsupported legacy voice selections map to similar supported voices. | A gateway must support WSS. An incomplete response or changed transcript stops playback of that generated reading. The browser can offer built-in speech. A matching transcript alone cannot prove pronunciation or accuracy. |
+
+### Verification for this revision
+
+The full local run passed TypeScript, the production web and server build, 1,286 Vitest checks in 138 files and 21 Node checks. The optional private Life OS fixture stayed disabled. A fresh disposable PostgreSQL 17 database, synthetic identities and the compiled loopback HTTP walkthrough passed with external sockets blocked. The local test launcher set the host to 127.0.0.1 and injected the outbound guard. There was no new browser, simulator, device, pose model, live AI or live voice acceptance run for this revision.
+
+The focused checks include the real OpenAI SDK against a local HTTP fixture for normal and streaming chat, tools, JSON requests, image message structure and provider overrides. Voice tests use controlled events for session minting, changed model rejection, playback, transcription, reading validation, timeouts, cancellation, replay prevention and legacy recording compatibility. No speech quality or visual understanding claim follows from these fixtures.
+
+### Live cost and privacy boundary
+
+The single private test client is separate from the app. It uses `gpt-realtime-2.1-mini` for one text-only response and one generated-audio response over independent WebSockets. It never invokes normal DWAI fallbacks, automatic greetings, input transcription or microphone access. Its local tests cover protocol and reservation behavior. They cannot establish a paid result, invoice amount or device performance. Never reuse an earlier cost estimate, repeat the attempt or provide the test credential to the application.
+
+Luna’s full-context long cache-write scenario can exceed the entire private test limit, so Luna traffic is excluded from that test. The app is not a budget-limited test client. Keep provider connections disabled for local acceptance. Any future connected app trial requires separate scope and cost controls.
+
+[Deprecations](https://developers.openai.com/api/docs/deprecations) · [Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) · [Realtime mini](https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini) · [Reading aloud](https://developers.openai.com/api/docs/guides/text-to-speech) · [Transcription](https://developers.openai.com/api/docs/guides/speech-to-text)
+
+## Previous local candidate following ed95c712
+
+**Keep the phone trial on hold.** The results in this section apply to the earlier browser changes. Earlier sections describe older builds. The latest iOS simulator evidence is from ed95c712. No live AI, voice, image analysis, bank connection, payment, outgoing invitation or physical device was used for this pass.
 
 | Area | Evidence | Remaining boundary |
 | --- | --- | --- |
@@ -24,7 +48,7 @@ Use a fresh, disposable loopback PostgreSQL database and local server, with synt
 
 ### Next decisions
 
-1. **Live text and voice.** Request separate authorization for one aggregate USD 0.25 maximum with fictional text and generated test audio only. Use the provider scope below. Verify current pricing and a hard limit before transmitting anything. If the cap cannot be enforced, leave live tests off. No real camera or personal context is included.
+1. **Live text and voice.** The supported model and cost boundaries at the top supersede the earlier proposal.
 2. **Hosting and devices.** Keep guest mode as the default. Use one isolated, reviewed same-origin HTTPS test host for a connected candidate only after approval. Verify direct HTML and JSON, certificates, account boundaries and recovery before a separate device approval. No hosting change, signing, installation or release is authorized by a provider test.
 
 ## Earlier simulator acceptance · continuation of 07019b2f
@@ -99,14 +123,6 @@ With that verified file set as `DWAI_POSE_MODEL_PATH` and Chromium as `DWAI_CHRO
 
 The estimated extension sometimes remained just below 155 degrees. A stable three-frame hold at 150–155 degrees can establish a starting position, while retaining the required angular excursion. Lost joints and side changes reset partial cycles. On the missed sequence the angle stayed around 148 degrees. The coach now explains when it is waiting for a usable starting position and offers manual entry. An unconfirmed zero is hidden. Do not extrapolate percentages to real people. Next compare independent annotated clips, partial occlusion, two people, clothing, different mobility ranges, real lenses and orientations. Check both false positives and misses before relying on counts.
 
-## Minimum live test requiring separate authorization
-
-Use a dedicated test project, synthetic account and no release credentials. Confirm provider terms, model access, active endpoint prices, allowed test audio, app quota and a maximum spend before enabling any calls. Keep connections, tools, real accounts, production data, image uploads, extra retries and provider fallbacks disabled. No key values belong in logs or chat. These are proposed tests with **zero live calls so far**.
-
-- **Text.** Use the existing `POST /api/chat/smart` path with direct OpenAI and `DW_AI_MODEL_CHAT=gpt-4o-mini` only. Inspect the routed model and request count before the test. Try a moved appointment, a corrected fictional allergy during a recipe swap, a request to listen without advice, and a request for space. Check correction, attribution, the absence of unauthorized changes, and isolation in a second user session. Local deterministic replies cannot count as generated replies.
-- **Voice.** An authorized account uses `POST /api/realtime/session` to obtain an ephemeral session from `/v1/realtime/client_secrets`. The browser negotiates WebRTC at `/v1/realtime/calls` with `gpt-realtime`, voice `shimmer`, and `gpt-4o-mini-transcribe`. Use a short approved fictional recording or consenting tester. Ask for a different lesson pace, interrupt mid-answer, mute, then end. Verify transcription, one turn per utterance, time to first audio, no private context by default and no active tracks after stopping. Device microphone and speaker behavior remain separate.
-- **Cost envelope.** Published USD rates per million tokens for [text](https://developers.openai.com/api/docs/models/gpt-4o-mini), [realtime](https://developers.openai.com/api/docs/models/gpt-realtime) and [transcription](https://developers.openai.com/api/docs/models/gpt-4o-mini-transcribe). Under aggregate limits of 40k/4k text input/output at $0.15/$0.60, cost is $0.0084. Realtime 12k/1k text at $4/$16 and 1k/1.5k audio at $32/$64 costs $0.192. Transcription 1k audio, 1k text input and 500 text output at $3/$1.25/$5 costs $0.00675. Combined estimate is $0.20715 before taxes or markup. This assumes no other calls, paid tools or retries. Context and transcription are billed, so wall time alone cannot cap costs. Proposed maximum $0.25 for this smoke test only. Do not run unless limits can be enforced, or obtain a revised ceiling. No charges have been authorized.
-- **Separate gates.** Approve a connected test architecture and trusted backend, then dedicated provider use with the budget and consent above. Device installation, hardware permission tests and any camera uploads require separate approval. A live smoke test alone cannot certify all nine modes, quality, safety or release readiness.
 
 ---
 

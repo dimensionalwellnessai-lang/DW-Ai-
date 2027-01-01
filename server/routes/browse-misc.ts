@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 
 import { storage } from "../storage";
@@ -66,7 +67,7 @@ Return ONLY this JSON, no other text:
       }
       if (!shows.length) {
         const completion = await openai.chat.completions.create({
-          model: "gpt-4o-mini",
+          model: DW_TEXT_MODEL,
           messages: [{ role: "user", content: prompt }],
           temperature: 0.7, max_tokens: 1000,
         });
@@ -209,7 +210,7 @@ Return ONLY this JSON:
       }
       if (!resources.length) {
         const completion = await openai.chat.completions.create({
-          model: "gpt-4o-mini", messages: [{ role: "user", content: prompt }],
+          model: DW_TEXT_MODEL, messages: [{ role: "user", content: prompt }],
           temperature: 0.7, max_tokens: 900,
         });
         const raw = completion.choices[0]?.message?.content?.trim() ?? "{}";

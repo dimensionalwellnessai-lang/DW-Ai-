@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL, chatOptions, forOpenAI } from "./lib/openai-models";
 import OpenAI from "openai";
 import type { ChatCompletion, ChatCompletionChunk, ChatCompletionCreateParamsBase, ChatCompletionCreateParamsNonStreaming, ChatCompletionCreateParamsStreaming } from "openai/resources/chat/completions";
 import type { Stream } from "openai/streaming";
@@ -20,7 +21,8 @@ const _openai = new OpenAI(
         maxRetries: 0, // We handle retries ourselves
       }
     : {
-        apiKey: process.env.OPENAI_API_KEY,
+        // Importing local-only tools must not require a provider credential.
+        apiKey: process.env.OPENAI_API_KEY || (async () => { throw Error("OpenAI is not configured"); }),
         timeout: 30 * 1000,
         maxRetries: 0,
       }
@@ -49,7 +51,7 @@ interface MainChatClientConfigStatus {
   missing: string[];
 }
 
-const OPENAI_MAIN_CHAT_FALLBACK_MODEL = "gpt-4o-mini";
+const OPENAI_MAIN_CHAT_FALLBACK_MODEL = DW_TEXT_MODEL;
 const ANTHROPIC_MAIN_CHAT_DEFAULT_MODEL = "claude-sonnet-4-5";
 
 function _inferProviderFromModel(model: string | undefined): MainChatProvider | null {
@@ -469,7 +471,7 @@ async function resilientCreate(params: ChatCompletionCreateParamsBase, options?:
     // ── OpenAI attempt ──────────────────────────────────────────────────────
     if (!_isCircuitOpen("openai")) {
       try {
-        const result = await _withRetry(() => _originalCreate(params as Parameters<typeof _originalCreate>[0], options as Parameters<typeof _originalCreate>[1]), 3, 400);
+        const result = await _withRetry(() => _originalCreate(forOpenAI(params) as Parameters<typeof _originalCreate>[0], options as Parameters<typeof _originalCreate>[1]), 3, 400);
         _recordSuccess("openai");
         return result;
       } catch (err: any) {
@@ -2461,7 +2463,7 @@ DO use: "tend the Zone", "light it up", "your Current is running high/low", "Zon
             tools,
             tool_choice: "auto",
             max_completion_tokens: 1200,
-            temperature: 0.7,
+            ...chatOptions(model, 0.7),
           }),
         3,
         400,
@@ -2476,7 +2478,7 @@ DO use: "tend the Zone", "light it up", "your Current is running high/low", "Zon
             tools,
             tool_choice: "auto",
             max_completion_tokens: 1200,
-            temperature: 0.7,
+            ...chatOptions(model, 0.7),
           }),
         3,
         400,
@@ -2604,9 +2606,8 @@ Generate a comprehensive life system with:
 Respond with valid JSON only.`;
 
   try {
-    // the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 1000,
@@ -2768,7 +2769,7 @@ Respond with just the reflection text, no quotes or formatting.`;
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       max_completion_tokens: 150,
     });
@@ -2844,7 +2845,7 @@ Respond with valid JSON containing:
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 1500,
@@ -2924,7 +2925,7 @@ Respond with valid JSON array:
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 800,
@@ -3497,7 +3498,7 @@ RESPONSE FORMATTING:
             tool_choice: "auto",
             stream: true,
             max_completion_tokens: 1200,
-            temperature: 0.7,
+            ...chatOptions(model, 0.7),
           }),
         3,
         400,
@@ -3531,7 +3532,7 @@ RESPONSE FORMATTING:
             tool_choice: "auto",
             stream: true,
             max_completion_tokens: 1200,
-            temperature: 0.7,
+            ...chatOptions(model, 0.7),
           }),
         3,
         400,
@@ -3659,7 +3660,7 @@ Respond with valid JSON only.`;
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 1000,
@@ -3812,7 +3813,7 @@ RESPOND WITH VALID JSON ONLY in this exact format:
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 4000,
@@ -3957,7 +3958,7 @@ VOICE: Calm, observational, never pushy. Use phrases like "I noticed..." or "It 
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 600,
@@ -4103,7 +4104,7 @@ Respond with valid JSON:
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 1500,
@@ -4175,7 +4176,7 @@ Respond with valid JSON:
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 800,
@@ -4323,7 +4324,7 @@ Respond with valid JSON:
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 1000,
@@ -4439,7 +4440,7 @@ Respond with valid JSON only:
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 2000,
@@ -4543,7 +4544,7 @@ Rules:
 - followupPrompt should feel warm and personally relevant.`;
 
     const analyticsResponse = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: analyticsPrompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 800,
@@ -4587,7 +4588,7 @@ Return ONLY valid JSON:
 }`;
 
     const journalResponse = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: DW_TEXT_MODEL,
       messages: [{ role: "user", content: journalPrompt }],
       response_format: { type: "json_object" },
       max_completion_tokens: 600,
@@ -4700,7 +4701,7 @@ Return JSON with this exact structure:
 Generate all 7 days with 2-4 actions each.`;
 
     const completion = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: DW_TEXT_MODEL,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userContent },

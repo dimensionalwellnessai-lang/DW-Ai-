@@ -1,3 +1,5 @@
+import { serveReadAloud } from "./lib/read-aloud";
+import { DW_TEXT_MODEL, DW_TRANSCRIBE_MODEL } from "./lib/openai-models";
 import { DISCOVER_STATIC_LIBRARY } from "./discover-static";
 import { registerArchive } from "./routes/account-archive";
 import { recordDimensionStep, recordMeal, recordPractice, staleOwner } from "./routes/record-once";
@@ -2765,7 +2767,7 @@ Return ONLY this JSON:
       if (!top) return res.json({ message: null });
 
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [
           {
             role: "system",
@@ -4069,7 +4071,7 @@ Return ONLY a valid JSON object:
 { "steps": ["step 1", "step 2", ...], "whySuggested": "One sentence explaining the routine's focus" }`;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [{ role: "user", content: prompt }],
         response_format: { type: "json_object" },
         max_completion_tokens: 400,
@@ -4209,7 +4211,7 @@ Return ONLY:
 {"articles":[{"id":"ai-article-1","title":"...","synopsis":"...","whySuggested":"...","url":"https://...","category":"article","readTimeMinutes":5}]}`;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [{ role: "user", content: prompt }],
         response_format: { type: "json_object" },
         max_completion_tokens: 900,
@@ -4955,7 +4957,7 @@ Return only valid JSON, no markdown, no extra text.`;
       }
 
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [{ role: "user", content: prompt }],
         temperature: 0.8,
         max_tokens: 600,
@@ -5174,7 +5176,7 @@ Return only valid JSON, no markdown, no extra text.`;
       userContent.push({ type: "text", text: contextText });
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: photoDataUrl ? userContent : contextText },
@@ -5231,7 +5233,7 @@ Return ONLY valid JSON in this exact shape:
 }`;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: `Create my personalized 7-day plan based on:\n${context || "General wellness and balance"}` },
@@ -6095,7 +6097,7 @@ Return only valid JSON, no other text.`;
       const analysisPrompt = generateDocumentAnalysisPrompt(doc.rawText);
       
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: "You are a document analysis AI that extracts structured data. Always respond with valid JSON only." },
           { role: "user", content: analysisPrompt }
@@ -7358,7 +7360,7 @@ Rules:
 - For meals, capture the meal type (breakfast/lunch/dinner) from context`;
 
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: `Extract actionable items from this message:\n\n${content}` }
@@ -10919,7 +10921,7 @@ TONE: Warm, grounded, non-prescriptive. Never preachy. Match the user's energy l
       ];
 
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages,
         temperature: 0.7,
         max_tokens: 1200,
@@ -11118,7 +11120,7 @@ Return ONLY this JSON, no other text:
       }
       if (!shows.length) {
         const completion = await openai.chat.completions.create({
-          model: "gpt-4o-mini",
+          model: DW_TEXT_MODEL,
           messages: [{ role: "user", content: prompt }],
           temperature: 0.7, max_tokens: 1000,
         });
@@ -11261,7 +11263,7 @@ Return ONLY this JSON:
       }
       if (!resources.length) {
         const completion = await openai.chat.completions.create({
-          model: "gpt-4o-mini", messages: [{ role: "user", content: prompt }],
+          model: DW_TEXT_MODEL, messages: [{ role: "user", content: prompt }],
           temperature: 0.7, max_tokens: 900,
         });
         const raw = completion.choices[0]?.message?.content?.trim() ?? "{}";
@@ -12318,39 +12320,7 @@ Return ONLY this JSON:
     message: { error: "Too many TTS requests. Please slow down." },
   });
 
-  app.post("/api/tts", ttsLimiter, async (req, res) => {
-    try {
-      const { text, voice = "alloy", speed = 1.0 } = req.body as {
-        text?: string;
-        voice?: string;
-        speed?: number;
-      };
-
-      if (!text || typeof text !== "string" || text.trim().length === 0) {
-        return res.status(400).json({ error: "text is required" });
-      }
-
-      const trimmedText = text.trim().slice(0, 1000); // cap at 1000 chars
-
-      const response = await openai.audio.speech.create({
-        model: "tts-1",
-        voice: voice as "alloy" | "echo" | "fable" | "onyx" | "nova" | "shimmer",
-        input: trimmedText,
-        speed: Math.max(0.25, Math.min(4.0, speed)),
-      });
-
-      const buffer = Buffer.from(await response.arrayBuffer());
-      res.set({
-        "Content-Type": "audio/mpeg",
-        "Content-Length": buffer.length.toString(),
-        "Cache-Control": "public, max-age=300",
-      });
-      res.send(buffer);
-    } catch (err: any) {
-      console.error("[TTS] Error:", err?.message ?? err);
-      res.status(500).json({ error: "TTS generation failed" });
-    }
-  });
+  app.post("/api/tts", ttsLimiter, serveReadAloud);
 
   // ── Speech-to-text transcription ─────────────────────────────────────────
   app.post("/api/transcribe", publicAiLimiter, async (req, res) => {
@@ -12365,9 +12335,9 @@ Return ONLY this JSON:
           type: file.mimetype || "audio/webm",
         });
         const transcription = await openai.audio.transcriptions.create({
-          model: "gpt-4o-mini-transcribe",
+          model: DW_TRANSCRIBE_MODEL,
           file: audioFile,
-          language: "en",
+          response_format: "json",
         });
         res.json({ text: transcription.text });
       } catch (e: any) {

@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -327,7 +328,7 @@ export function registerRoleMapRoutes(app: Express): void {
         let ready = false;
         try {
           const completion = await openai.chat.completions.create({
-            model: "gpt-4o-mini",
+            model: DW_TEXT_MODEL,
             messages: [
               { role: "system", content: INTERVIEWER_SYSTEM_PROMPT },
               ...messages.map((m) => ({
@@ -440,7 +441,7 @@ export function registerRoleMapRoutes(app: Express): void {
         let parsed: unknown = null;
         try {
           const completion = await openai.chat.completions.create({
-            model: "gpt-4o",
+            model: DW_TEXT_MODEL,
             messages: [
               { role: "system", content: SYNTHESIS_SYSTEM_PROMPT },
               { role: "user", content: `Interview transcript:\n${transcript}` },

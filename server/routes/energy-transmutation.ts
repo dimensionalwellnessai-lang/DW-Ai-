@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -49,7 +50,7 @@ Respond with ONLY valid JSON in exactly this shape:
 }`;
 
       const aiResponse = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: DW_TEXT_MODEL,
         messages: [{ role: "user", content: prompt }],
         max_tokens: 600,
         response_format: { type: "json_object" },

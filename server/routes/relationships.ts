@@ -1,3 +1,4 @@
+import { DW_TEXT_MODEL } from "../lib/openai-models";
 import type { Express } from "express";
 import { eq, and, desc, sql, gte, inArray, or } from "drizzle-orm";
 import { z } from "zod";
@@ -1140,7 +1141,7 @@ export function registerRelationshipsRoutes(app: Express): void {
             .map((d) => `- ${d.message}`)
             .join("\n");
           const completion = await openai.chat.completions.create({
-            model: "gpt-4o-mini",
+            model: DW_TEXT_MODEL,
             messages: [
               {
                 role: "system",

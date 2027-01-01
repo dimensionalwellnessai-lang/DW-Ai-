@@ -84,10 +84,11 @@ it.each([true, false])(
     const { session } = JSON.parse(request.body);
     expect(session).toMatchObject({
       type: "realtime",
-      model: "gpt-realtime",
+      model: "gpt-realtime-2.1-mini",
+      reasoning: { effort: "low" },
       output_modalities: ["audio"],
       audio: {
-        input: { turn_detection: { interrupt_response: true } },
+        input: { transcription: { model: "gpt-transcribe" }, turn_detection: { interrupt_response: true } },
         output: { voice: expect.any(String) },
       },
     });
@@ -96,7 +97,7 @@ it.each([true, false])(
       expect(session.instructions.includes(s)).toBe(includeContext);
   }
 );
-it.each([{ value: "expired", expires_at: 1 }, { client_secret: { value: "legacy" } }, {}])(
+it.each([{ value: "bad-model", expires_at: 4000000000, session: { model: "different" } }, { value: "expired", expires_at: 1 }, { client_secret: { value: "legacy" } }, {}])(
   "refuses invalid or expired token",
   async (payload) => {
     upstream.mockResolvedValueOnce(Response.json(payload));

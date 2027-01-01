@@ -1,6 +1,6 @@
 /**
  * OpenAI TTS client — calls the server-side /api/tts endpoint
- * which uses the real OpenAI TTS API (Alloy voice by default).
+ * which returns a generated WAV reading (Alloy voice by default).
  * Falls back to browser speech synthesis if the server is unavailable.
  */
 
@@ -16,6 +16,7 @@ let playing = false;
 export async function speakOpenAI(text: string, opts: TTSOptions = {}): Promise<void> {
   stop();
   if (!text.trim() || document.hidden) return;
+  const speed = Number.isFinite(opts.speed) ? Math.max(0.25, Math.min(4, opts.speed!)) : 1;
   const controller = new AbortController();
   active = controller;
   const { signal } = controller;
@@ -32,7 +33,7 @@ export async function speakOpenAI(text: string, opts: TTSOptions = {}): Promise<
     const res = await fetch("/api/tts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, voice: opts.voice ?? "alloy", speed: opts.speed ?? 1 }),
+      body: JSON.stringify({ text, voice: opts.voice ?? "alloy" }),
       signal,
     });
     if (!res.ok) throw Error("Audio unavailable");
@@ -41,6 +42,7 @@ export async function speakOpenAI(text: string, opts: TTSOptions = {}): Promise<
     clearTimeout(timeout);
     url = URL.createObjectURL(blob);
     const audio = new Audio(url);
+    audio.playbackRate = speed;
     try {
       await new Promise<void>((resolve, reject) => {
         audio.onended = () => resolve();
@@ -71,6 +73,7 @@ export async function speakOpenAI(text: string, opts: TTSOptions = {}): Promise<
     clearTimeout(timeout);
     await new Promise<void>((resolve) => {
       const u = new SpeechSynthesisUtterance(text);
+      u.rate = speed;
       u.onend = u.onerror = () => resolve();
       signal.addEventListener(
         "abort",
