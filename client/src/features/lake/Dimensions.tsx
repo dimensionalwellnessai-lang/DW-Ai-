@@ -1,3 +1,4 @@
+import { isBundledIOS } from "@/lib/bundled-ios";
 import { DimensionPlan } from "@/features/lake/DimensionPlan";
 import { WorkoutFocus, workoutDetails, workoutDate } from "@/features/lake/WorkoutRecords";
 import { useState } from "react";
@@ -223,7 +224,7 @@ function Physical() {
       {(!user || sessions.isError || health.isError || !steps.length || !sleep.length) && (
         <small>
           {!user
-            ? <JourneyLink className="underline" href="/login?returnTo=%2Fwellness%2Fphysical">Sign in to see your recorded progress.</JourneyLink>
+            ? isBundledIOS() ? "Synced progress isn’t available in device mode." : <JourneyLink className="underline" href="/login?returnTo=%2Fwellness%2Fphysical">Sign in to see your recorded progress.</JourneyLink>
             : sessions.isError || health.isError
               ? <>Some records couldn’t load. <button className="min-h-11 underline" onClick={() => {
                 if (sessions.isError) void sessions.refetch();

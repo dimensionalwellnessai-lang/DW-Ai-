@@ -1,3 +1,4 @@
+import { isBundledIOS } from "@/lib/bundled-ios";
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
@@ -163,7 +164,7 @@ export default function Food({ area }: { area: string }) {
   const [itemText, enter] = useState("");
   const [newName, name] = useState(""),
     [edit, swap] = useState(-1);
-  const login = (
+  const login = isBundledIOS() ? <small>Meal logging needs a connected account.</small> : (
     <JourneyLink className="dw-chip" href={"/login?returnTo=" + encodeURIComponent(path(area))}>
       Sign in to log
     </JourneyLink>
@@ -1081,13 +1082,13 @@ export default function Food({ area }: { area: string }) {
         <small>Kitchen profiles, inventory, cart and drafts stay on this device.</small>
       ) : (
         <small>
-          Guest kitchen changes last until you close this tab.{" "}
-          <JourneyLink
+          Guest kitchen changes are temporary.{" "}
+          {!isBundledIOS() && <JourneyLink
             className="underline"
             href={"/login?returnTo=" + encodeURIComponent(path(area))}
           >
             Sign in or create an account
-          </JourneyLink>
+          </JourneyLink>}
         </small>
       )}
     </Scene>

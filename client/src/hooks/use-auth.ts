@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { isBundledIOS } from "@/lib/bundled-ios";
 import { STALE_TIME } from "@/lib/queryClient";
 import { reconcileAccountCache } from "@/lib/auth-cache";
 
@@ -44,6 +45,11 @@ export function useAuth() {
     refetchOnReconnect: "always",
     networkMode: "always",
     queryFn: async ({ signal }): Promise<AuthData | null> => {
+      if (isBundledIOS()) {
+        signal.throwIfAborted();
+        await reconcileAccountCache(queryClient, null);
+        return null;
+      }
       const response = await fetch("/api/auth/me", { credentials: "include", signal });
 
       if (response.status === 401) {

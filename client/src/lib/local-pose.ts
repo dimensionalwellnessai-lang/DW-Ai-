@@ -16,8 +16,14 @@ const jointGroups = {
 };
 
 export function trackedBend(move: CoachedMove, points?: readonly Joint[]): number | null {
+  return visibleBend(move, points)?.angle ?? null;
+}
+
+// Keep following one limb while it remains visible, even if the other
+// side gains confidence. A change of limb starts a new movement.
+export function visibleBend(move: CoachedMove, points?: readonly Joint[], preferred?: number) {
   const sides = jointGroups[move].map(group => group.map(index => points?.[index]));
-  const candidates = sides.flatMap(([a, pivot, c]) => {
+  const candidates = sides.flatMap(([a, pivot, c], side) => {
     if (!a || !pivot || !c) return [];
     const visible = Math.min(a.visibility ?? 0, pivot.visibility ?? 0, c.visibility ?? 0);
     if (!Number.isFinite(visible) || visible < 0.65) return [];
@@ -27,9 +33,9 @@ export function trackedBend(move: CoachedMove, points?: readonly Joint[]): numbe
     if (!Number.isFinite(length) || length < 1e-6) return [];
     const cosine = u.reduce((dot, value, i) => dot + value * v[i], 0) / length;
     const angle = Math.acos(Math.max(-1, Math.min(1, cosine))) * 180 / Math.PI;
-    return [{ angle, visible }];
+    return [{ angle, visible, side }];
   });
-  return candidates.sort((a, b) => b.visible - a.visible)[0]?.angle ?? null;
+  return candidates.find(c => c.side === preferred) ?? candidates.sort((a, b) => b.visible - a.visible)[0] ?? null;
 }
 
 export type RepEstimate = {

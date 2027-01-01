@@ -1,12 +1,29 @@
 # DWAI mobile review · Draft #327
 
-This checkpoint follows fbe9221a. The compiled browser checks use synthetic profiles, a new PostgreSQL database for each run and loopback networking. There was no deployment or installation. **Keep phone review on hold** pending independent visual review and authorized live and device checks.
+This checkpoint follows f66083b2. **Phone trial remains on hold.** The browser checks use fictional accounts, disposable PostgreSQL and loopback networking. A temporary iOS simulator ran an unsigned debug build with network restrictions and test instrumentation. No physical device, live provider, production data, public deployment or paid call was involved.
+
+## Native findings and corrections
+
+- The stock bundle served HTML with status 200 for an account request at `capacitor://localhost/api/auth/me`. That origin contains static files with no account server. The new fetch guard responds with JSON, status 503 and no-store caching. Only the bundled origin gets the local guest entry. The hosted web app still verifies identity. The local guest chooses whether to continue each launch.
+- Matched the iOS project to the existing Capacitor dependencies and restored the App and Local Notifications plugins. The WebKit delegate restricts capture permission prompts to a visible, active local top frame. Backgrounding and audio interruptions stop capture and notify the web controls. WebKit manages the audio session.
+- Xcode 26.3, iOS 26.2 SDK, generic Simulator Debug build, x86_64, signing disabled. A disposable simulated iPhone 16 on iOS 18.3.1 ran the revised native shell. A sandboxed test copy confirmed the 503, guest entry, lake Home and eye, Discover, dimensions, Physical, Workouts and the supported mini squat demo with angle, speed and timer controls. Both plugins were present. WebKit OfflineAudioContext rendered a synthetic 400 Hz signal at 48 kHz and a silent tail. The capture and speech interfaces existed. This checked neither microphone input nor speech quality. The simulator was removed. The original simulator PNGs did not survive transfer.
+- Later device-mode labels, download consent and limb tracking changes received web build and automated checks. Repeat the native build with those assets before device review.
+- MediaPipe Tasks Vision 0.10.32 and its WASM runtime were available. The pose_landmarker_lite.task model was absent on both machines. No model was downloaded. A reviewed local file can be supplied via `DWAI_POSE_MODEL_PATH` at build time for `/assets/dwai-pose-0.10.32/pose.task`. The web camera offers a separate download choice when needed. The bundled guest stays local. Generated joints exercise angle and rep logic only. Real frame inference remains open.
+
+## Additional checks on this pass
+
+| Check | Observed result |
+| --- | --- |
+| Camera and voice | Generated frames mirrored only on the front preview. Changing to a landscape viewport retained the rear stream. Page exit and an injected interruption event released tracks. Preview and retry made no Google model request or photo post. Opposite arms could not complete a single rep. The named voice dialog focused Close, then Tab reached optional context and Start. Context was off and no microphone opened on entry. This is browser accessibility evidence only. |
+| Finance | A new goal had zero saved before a linked deposit. After reload Goals and Overview both showed $960 toward $6,500. Food spending was $48 of $325. Deleting the entries cleared the recorded amounts. The earlier two images were captured at different steps. |
+| Privacy | Two test owners independently exercised community opt-in and removal with role sharing off. Stale-owner reads of conversations and two private export sections were refused. Local document upload and analysis returned 503 before parsing or analysis. Full export completeness and provider ingestion still need separate checks. |
+| Notifications | A simulated plugin and clock covered 21:59, 22:00, 07:59 and 08:00 over two dates. Private details stayed out of alerts, quiet hours suppressed two out of four and rescheduling canceled previous entries. OS delivery remains open. |
 
 ## What passed locally
 
 | Area | Evidence and limits |
 | --- | --- |
-| Build and regression | TypeScript, production build and 1,236 tests across 133 files passed. One optional private-data check was skipped. The client build warns about large chunks. Provider unit tests use doubles. |
+| Build and regression | TypeScript, production build and 1,241 tests across 134 files passed. One optional private-data check was skipped. The client build warns about large chunks. Provider unit tests use doubles. |
 | Conversations and AI | `verify-dwai-http.mjs` checked all nine private support choices, quiet and resume, a guided contextual question that retains the step, and recovery with a stale revision. Unit tests check chat routing, voice authorization, consent and the provider request format. These checks cannot assess generated answers. |
 | Speech and dictation | `verify-dwai-media.mjs` checked real refusals from the local-only server, typing fallback, mic denial, retry, mute, duplicate transcript handling, disconnect and cleanup. Chromium exchanged local SDP offers and answers. Channel events, transcript text, recognition and tokens were simulated. MediaRecorder used synthetic audio. Dictation kept the draft, sent no chat and canceled on exit. |
 | Camera and movement | The media journey used generated video frames for front/rear switching, single-lens fallback, retry, disconnect and page exit. The model was unavailable and the preview said so. No photo upload. An addressed discomfort command stopped the timer, mic commands and camera, with no extra set. Component tests use synthetic joint positions to check rep estimates, interrupted tracking, a second person, frozen video, restart and release. The local estimator supports curls and mini squats only. |
@@ -23,6 +40,13 @@ The checks ran across successive local builds of this change set. The previous c
 Use the repository dependencies and an empty disposable PostgreSQL database on loopback. The checks require database user `dwai_test`, a database named `dwai_…`, `DATABASE_URL`, and `DWAI_DISPOSABLE_DB=YES`. Apply the current schema with `npm run db:push` and the unique indexes from migration 0039 in that empty database. Build with `node --import tsx script/build.ts`. Run the compiled server on `DWAI_BIND_HOST=127.0.0.1` with a temporary session secret, `DWAI_CHAT_LOCAL_ONLY=1`, no provider credentials, audio prewarming off, and external traffic blocked. Set `DWAI_HTTP_ORIGIN` to the loopback server URL. Use a fresh database per journey. The day script also requires the disposable test clock, as in `scripts/verify-dwai-day.sh`.
 
 Run each named check with Node from `scripts/`. Use the entry and workspace selectors described below. The Vitest suite uses mocked provider contracts with the chat router enabled and provider addresses pointed at an unused loopback port. Keep all private fixture options unset.
+
+## Required live acceptance order
+
+1. Approve an isolated HTTPS test backend and a native integration with verified session cookies, CSRF, logout and reconnect. Prove a real JSON response and owner separation first. Keep the local bundle isolated until then.
+2. With separate provider authorization, test credentials and a spending limit, run fictional scripted conversations. Check each support mode, continuity after interruption, correction, consent and safe responses. Compare the text and spoken answer. Confirm stop and quiet prevent further output.
+3. After separate device approval, use a test phone and consenting tester. Check permissions denied, revoked and granted, speaker and headset routing, interruption, background, lock, retry and capture indicators. Check screen reader navigation and dynamic text.
+4. With the reviewed model, compare counted reps to a manual reference. Include both lenses, rotation, curls, supported mini squats, occlusion, a second person and discomfort. Check that uncertain input pauses counting, and only a confirmed set reaches history. Only test image reading with separately approved sample uploads. Record failures before deciding whether to invite a phone trial.
 
 ## What still prevents a phone trial
 
@@ -79,16 +103,16 @@ Finance and spiritual preferences on this device use separate keys per account. 
 
 ## Checkpoint evidence
 
-TypeScript, production build, the two-account HTTP walkthrough and the nine compiled Chromium journeys above passed in this review. The regression suite passed 1,210 tests across 129 files. One optional private fixture test was skipped. Test runs used fictional accounts and disposable databases. Provider-dependent unit tests used mocks. The compiled client used a local server with provider calls disabled. The build still warns about large client chunks.
+TypeScript, production build, the two-account HTTP walkthrough and the nine compiled Chromium journeys above passed in this review. See the current results above for regression totals. Test runs used fictional accounts and disposable databases. Provider-dependent unit tests used mocks. The compiled client used a local server with provider calls disabled. The build still warns about large client chunks.
 
 For the entry checks, set `DWAI_REVIEW_PATH` to `guest`, `layout` or `tools` and run `node scripts/verify-dwai-entry.mjs`. For the workspace checks set it to `activity`, `deeper` or `wellness` and run `node scripts/verify-dwai-workspaces.mjs`. Run the scenarios separately with the local guards above. The layout and action paths were exercised over successive builds. The activity and calendar journeys were rerun after the final time-display change.
 
 `verify-dwai-browser.mjs` runs the lake, continuity and activity scripts for the current shell. `node --import tsx scripts/verify-dwai-owner-ui.mjs` checks the local compiled assets with a simulated offline account, reconnect, both rail views and return from eight dimensions. The original five-tab scenarios are preserved behind `DWAI_LEGACY_NAV_FIXTURE=1` for the matching old bundle. Historical private input and pose fixtures are not silently used by the new browser path.
 
-## Remaining gates
+## Earlier checkpoint gaps at that time
 
 1. **Native and accessibility review.** Physical devices, VoiceOver, other assistive technologies, keyboard and inset behavior, larger type, notifications after days away and background interruption recovery need device testing. Browser checks cover selected focus, sizing and contrast cases.
 2. **Connected features.** Password delivery, long-form voice onboarding, natural audio, camera coaching, external search, connected finance, calendar and wearable providers need authorized service tests. No real camera frames, private workbook, banking data or production services were used. Curated suggestions and manual labels cannot certify allergen safety.
 3. **Long-term behavior.** Continue through a full development cycle, plan revisions, repeated workouts over longer periods, recipe generation and media imports. The tests cover an actual practice transition and task plus a drafted long-term conversation. They cannot establish multi-month progress or learning quality.
 4. **Route coverage.** Follow deeper community and project workflows, financial transactions and reconnect cases, chart setup, feed personalization, check-ins, older dialogs, archived import and service-worker cases. The project retry and unavailable provider states are examples. The layout survey does not cover every legacy route or every failure mode.
-5. **Independent review.** Check the compiled captures and remaining journeys before inviting a phone trial. No deployment, install or release is included.
+5. **Independent review.** Check the compiled captures and remaining journeys before inviting a phone trial. No physical installation or release is included.

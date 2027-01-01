@@ -195,7 +195,7 @@ try {
   await page.reload();
   await text("First home").waitFor();
   assert.equal((await rows("goals"))[0].targetAmount, 6500);
-  await snapshot("savings");
+  await snapshot("savings-before-income");
   await tab("budgets");
   await test("input-budget-limit").fill("280");
   await test("button-save-budget").click();
@@ -212,7 +212,7 @@ try {
     (await rows("budgets")).map((b) => b.monthlyLimit),
     [325]
   );
-  await snapshot("budget");
+  await snapshot("budget-before-expense");
   await checkSize('[data-testid^="row-budget-"],[data-testid^="button-delete-budget-"]');
   console.log("PASS create and update savings goal and budget, tab restoration after reload");
   await tab("transactions");
@@ -257,10 +257,24 @@ try {
   assert.equal(sum.monthIncome, 960);
   assert.equal(sum.monthSpend, 48);
   assert.equal(sum.budgets[0].spent, 48);
+  assert.equal(sum.goals.find(g=>g.id===goal.id).currentAmount,960);
+  assert.equal((await rows("goals")).find(g=>g.id===goal.id).currentAmount,960);
+  assert.equal((await rows("budgets")).find(b=>b.id===budget.id).spent,48);
+  await tab("goals");
+  await expect(test("text-goal-progress-"+goal.id)).toContainText("960");
+  await page.reload();
+  await expect(test("text-goal-progress-"+goal.id)).toContainText("960");
+  await test("text-goal-progress-"+goal.id).scrollIntoViewIfNeeded();
+  await snapshot("savings");
+  await tab("budgets");
+  await expect(test("text-budget-spent-"+budget.id)).toHaveText(/48.*325/s);
+  await snapshot("budget");
   assert.equal((await rows("transactions")).find((t) => t.amount > 0).goalId, goal.id);
   await tab("overview");
   await expect(test("stat-spend")).toContainText("$48");
+  await expect(test("text-overview-goal-progress-"+goal.id)).toContainText("960");
   await snapshot("month");
+  console.log("PASS overview and goals both show 960 after reload, food spend 48 of 325");
   await test("money-draft").click();
   await expect(test("input-talk-message")).toHaveValue(/First home.+325/s);
   assert.ok(!page.url().includes("First"));
@@ -285,6 +299,9 @@ try {
     await test("row-txn-" + t.id).waitFor({ state: "hidden" });
   }
   await tab("goals");
+  await expect(test("text-goal-progress-"+goal.id)).toContainText("$0");
+  assert.equal((await rows("goals"))[0].currentAmount,0);
+  assert.equal((await rows("budgets"))[0].spent,0);
   await test("button-delete-goal-" + goal.id).click();
   await test("button-delete-goal-" + goal.id).waitFor({ state: "hidden" });
   await tab("budgets");

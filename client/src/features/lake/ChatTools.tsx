@@ -1,3 +1,4 @@
+import { isBundledIOS } from "@/lib/bundled-ios";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -81,7 +82,9 @@ function BudgetView({ reference }: { reference: string }) {
     [months, change] = useState(saved?.months ?? 12);
   return (
     <div className="dw-stack pt-3">
-      {!user ? (
+      {!user && isBundledIOS() ? (
+        <small>Saved budgets aren’t available in device mode.</small>
+      ) : !user ? (
         <JourneyLink href="/login">Sign in to see your saved budgets</JourneyLink>
       ) : data.isError ? (
         <p role="alert">Couldn’t check saved budgets.</p>

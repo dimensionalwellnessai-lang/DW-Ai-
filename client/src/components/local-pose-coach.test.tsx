@@ -32,11 +32,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function frames(kind: "straight" | "bent" | "pair" | "missing") {
+function frames(kind: "straight" | "bent" | "pair" | "missing", right = false) {
   const points = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 0 }));
   points[11] = { x: 0, y: -1, z: 0, visibility: 1 };
   points[13].visibility = 1;
   points[15] = kind === "straight" ? { x: 0, y: 1, z: 0, visibility: 1 } : { x: 1, y: 0, z: 0, visibility: 1 };
+  if (right) {
+    for (const i of [11,13,15]) [points[i],points[i+1]] = [points[i+1],points[i]];
+  }
   const worldLandmarks = kind === "pair" ? [points, points] : kind === "missing" ? [] : [points];
   detector.detectForVideo.mockReturnValue({ worldLandmarks });
   for (let i = 0; i < 2; i++) {
@@ -81,4 +84,26 @@ it("releases a failing detector and keeps a manual fallback", () => {
   expect(detector.close).toHaveBeenCalledOnce();
   cleanup();
   expect(detector.close).toHaveBeenCalledOnce();
+});
+
+it("never assembles one rep from opposite arms", () => {
+  frames("straight"); frames("bent"); frames("straight", true);
+  expect(screen.getByText("0")).toBeVisible();
+  frames("bent", true); frames("straight", true);
+  expect(screen.getByText("1")).toBeVisible();
+});
+
+it("keeps a missing model local until the user requests a download", async () => {
+  cleanup();
+  model.mockClear();
+  model.mockResolvedValueOnce(new Response("missing", {status:404}));
+  render(<LocalPoseCoach video={{current:video}} move="curl" />);
+  const download = await screen.findByRole("button",{name:/Download motion model/});
+  expect(model).toHaveBeenCalledTimes(1);
+  model.mockResolvedValueOnce(new Response("<html>",{headers:{"Content-Type":"text/html"}}));
+  act(() => download.click());
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("stay in frame"));
+  expect(model).toHaveBeenCalledTimes(3);
+  expect(model).toHaveBeenLastCalledWith(expect.stringContaining("https://storage.googleapis.com/"),
+    expect.objectContaining({credentials:"omit",referrerPolicy:"no-referrer"}));
 });

@@ -623,6 +623,15 @@ export async function registerRoutes(
   // Relationships / Social Environment routes (people, interactions, aliveness)
   registerRelationshipsRoutes(app);
   registerAccountabilityRoutes(app);
+  // Reject before quota checks, upload parsing, OCR or document analysis.
+  app.use(["/api/import/upload", "/api/import/analyze"], (req, res, next) => {
+    if (process.env.DWAI_CHAT_LOCAL_ONLY === "1" && req.method === "POST") {
+      return res.status(503).json({
+        error: "Document reading is unavailable in local mode. Enter the details manually.",
+      });
+    }
+    next();
+  });
   // Keep local builds offline, including audio requests made outside chat.
   app.use(["/api/realtime", "/api/tts", "/api/transcribe"], (req,res,next)=>{
     if (process.env.DWAI_CHAT_LOCAL_ONLY === "1" && req.method === "POST") {

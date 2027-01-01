@@ -70,4 +70,25 @@ describe("native reminder device consent", () => {
     vi.mocked(LocalNotifications.checkPermissions).mockResolvedValue({ display: "granted" });
     expect(await rescheduleNativeReminders(items(), prefs)).toEqual({ scheduled: 1, skipped: 0 });
   });
+
+  it("checks consecutive dates and both quiet-hour boundaries, keeping private transition details out of alerts",async()=>{
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2027,0,1,12));
+      vi.mocked(LocalNotifications.checkPermissions).mockResolvedValue({display:"granted"});
+      const times=[new Date(2027,0,1,21,59),new Date(2027,0,1,22),new Date(2027,0,2,7,59),new Date(2027,0,2,8)];
+      const input=times.map((date,i)=>({
+        id:"event:private"+i,privateTransition:true,name:"Sensitive detail",start:date,end:null,
+      }));
+      const settings={...prefs,preTaskMinutes:0,quietHoursEnabled:true};
+      const result=await rescheduleNativeReminders(input,settings);
+      expect(result).toEqual({scheduled:2,skipped:2});
+      const entries=vi.mocked(LocalNotifications.schedule).mock.calls[0][0].notifications;
+      expect(entries.map(n=>n.schedule?.at)).toEqual([times[0],times[3]]);
+      expect(JSON.stringify(entries)).not.toMatch(/Sensitive detail|event:private/);
+      await rescheduleNativeReminders(input,settings);
+      expect(LocalNotifications.cancel).toHaveBeenCalledWith({notifications:entries.map(n=>({id:n.id}))});
+      expect(LocalNotifications.requestPermissions).not.toHaveBeenCalled();
+    } finally {vi.useRealTimers();}
+  });
 });

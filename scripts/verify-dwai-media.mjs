@@ -256,18 +256,33 @@ try {
   const released = () =>
     expect.poll(async () => (await tracks()).filter((t) => t === "live").length).toBe(0);
   stage = "camera";
+  const modelRequests = [];
+  page.on("request", r => {
+    if (new URL(r.url()).hostname === "storage.googleapis.com") modelRequests.push(r.url());
+  });
   await go("/wellness/workouts?short=1");
   await button("Start with DW").click();
   await button("Camera coaching").click();
   await expect(page.locator("video").first()).toBeVisible();
   await page.getByText(/Front camera · Preview/).waitFor();
   await page.getByText(/Camera coaching is unavailable/).waitFor();
+  await expect(button("Download motion model from Google")).toBeVisible();
   await button("Retry coaching").click();
   await page.getByText(/Camera coaching is unavailable/).waitFor();
   await page.locator("video").first().scrollIntoViewIfNeeded();
+  const mirrored = () => page.locator("video").first().evaluate(
+    v => getComputedStyle(v).transform.startsWith("matrix(-1")
+  );
+  assert.equal(await mirrored(), true);
   await snapshot("mirror");
   await button("Flip").click();
   await page.getByText(/Rear camera · Preview/).waitFor();
+  assert.equal(await mirrored(), false);
+  const portrait = page.viewportSize();
+  await page.setViewportSize({width:844,height:390});
+  await expect(page.locator("video").first()).toBeVisible();
+  assert.equal(await mirrored(), false);
+  await page.setViewportSize(portrait);
   assert.deepEqual(await tracks(), ["ended", "live"]);
   await page.evaluate(() => (window.onlyOne = true));
   await button("Flip").click();
@@ -280,6 +295,11 @@ try {
   await page.getByText(/Front camera · Preview/).waitFor();
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   await released();
+  await button("Camera coaching").click();
+  await page.getByText(/Front camera · Preview/).waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("dwai:interrupt-media")));
+  await released();
+  assert.deepEqual(modelRequests, []);
   assert.ok(!sends.includes("/api/visual-reading"));
   console.log(
     "PASS real generated camera frames, model unavailable, retry, flip, one lens fallback, disconnect and page exit, no image post"
@@ -355,6 +375,15 @@ try {
     if(width===320 || width===768) await snapshot("voice-ready-"+width);
   }
   await page.setViewportSize({width:390,height:844});
+  await expect(page.getByRole("dialog",{name:"Talk with DW"})).toBeVisible();
+  await expect(button("Close voice")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("checkbox",{name:/Include my profile/})).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(button("Start voice")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("checkbox",{name:/Include my profile/})).not.toBeChecked();
+  assert.deepEqual(await tracks(), []);
   await snapshot("voice-ready");
   await page.evaluate(() => (window.denied = true));
   await button("Start voice").click();

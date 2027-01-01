@@ -44,6 +44,8 @@ import "@/features/lake/continuity.css";
 import "@/features/lake/entry.css";
 import { isPlanningPage } from "@/features/lake/planning";
 import { Ask } from "@/features/lake/Scene";
+import { isBundledIOS } from "@/lib/bundled-ios";
+import { Brand } from "@/features/lake/Brand";
 import { homeDaypart, useHomeClock } from "@/features/home/home-daypart";
 const LakeHome = lazy(() => import("@/features/lake/Home"));
 const LifeSpace = lazy(() => import("@/features/lake/LifeSpace"));
@@ -604,6 +606,39 @@ function getConnectionState() {
   return onlineManager.isOnline();
 }
 
+// Consent to guest storage lasts only for this launch. Mount the main shell
+// after the choice so account prompts, reminders and tabs cannot sit behind it.
+function DeviceEntry() {
+  const [location, navigate] = useLocation();
+  const [deviceVisit, setDeviceVisit] = useState(false);
+  if (location !== "/privacy-terms" &&
+      (!deviceVisit || ["/login", "/reset-password", "/support/report"].includes(location))) {
+    return (
+      <main className="app-shell dw-immersive dw-planning dw-entry dw-device-start"
+               data-daypart={homeDaypart(new Date())} aria-labelledby="dw-device-title">
+        <header className="dw-entry-sky">
+          <Brand />
+          <h1 id="dw-device-title">{deviceVisit ? "Account tools are unavailable" : "On this device"}</h1>
+        </header>
+        <div className="dw-entry-form">
+          <p>You can plan your day, keep a journal and follow a workout here.</p>
+          <p>This copy has no connection to DW’s account service. Sign-in, syncing, live AI and voice calls are unavailable.</p>
+          <p>Guest entries stay on this device. Anyone using this copy of DW can open them.</p>
+          <button type="button" data-testid="open-device-guest" className="dw-primary"
+                  onClick={() => {
+                    setDeviceVisit(true);
+                    if (["/", "/login", "/reset-password", "/support/report"].includes(location)) {
+                      navigate("/command-center", { replace: true });
+                    }
+                  }}>{deviceVisit ? "Return to DW" : "Continue as guest"}</button>
+        </div>
+      </main>
+    );
+  }
+
+  return <AppContent />;
+}
+
 function AppContent() {
   const [location, setLocation] = useLocation();
   const calendarShell = isCalendarEntryPath(location);
@@ -783,7 +818,7 @@ function App() {
               {needsTerms && (
                 <div className="app-shell dw-immersive dw-planning dw-entry" data-daypart={homeDaypart(new Date())}><FirstTimeAgreement onAccept={() => setTermsAccepted(true)} /></div>
               )}
-              {showApp && <AppContent />}
+              {showApp && (isBundledIOS() ? <DeviceEntry /> : <AppContent />)}
             </TutorialProvider>
           </InteractiveTourProvider>
         </TooltipProvider>

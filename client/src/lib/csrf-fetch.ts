@@ -11,6 +11,8 @@
  * A network failure can occur after processing, so it never replays a mutation.
  */
 
+import { bundledAPI } from "./bundled-ios";
+
 let csrfToken: string | null = null;
 let tokenPromise: Promise<string> | null = null;
 
@@ -71,6 +73,14 @@ function isTokenEndpoint(input: RequestInfo | URL): boolean {
 
 export function installCsrfFetch(): void {
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    // WKWebView can otherwise return index.html with HTTP 200 for a missing
+    // API, including writes that never leave this device.
+    if (bundledAPI(input)) {
+      const message = "This build has no account service. Only device tools are available.";
+      return new Response(JSON.stringify({ message }), {
+        status: 503, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+      });
+    }
     if (!isMutatingApiRequest(input, init) || isTokenEndpoint(input)) {
       return nativeFetch(input, init);
     }

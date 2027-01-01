@@ -131,7 +131,8 @@ export function ReadAloud({ text, label = "Listen" }: { text: string; label?: st
     const hide=()=>{if(document.hidden)stop()};
     document.addEventListener("visibilitychange",hide);
     window.addEventListener("pagehide",stop);
-    return ()=>{stop();document.removeEventListener("visibilitychange",hide);window.removeEventListener("pagehide",stop)};
+    window.addEventListener("dwai:interrupt-media",stop);
+    return ()=>{stop();document.removeEventListener("visibilitychange",hide);window.removeEventListener("pagehide",stop);window.removeEventListener("dwai:interrupt-media",stop)};
   },[text]);
   function read() {
     if (playing) {

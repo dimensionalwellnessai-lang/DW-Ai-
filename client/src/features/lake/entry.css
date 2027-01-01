@@ -177,3 +177,12 @@
 .dw-discover-feature [aria-label="Not for me"]{width:auto;gap:6px;padding-inline:.6rem;margin-inline-start:auto}
 .dw-discover-feature [aria-label="Not for me"]::after{content:"Not for me"}
 .dw-discover-feature :focus-visible,.dw-money :focus-visible,.dw-collection :focus-visible{outline:2px solid currentColor;outline-offset:2px}
+
+.dw-device-start.app-shell {
+  display:block; min-height:100dvh; overflow:auto; color:var(--foam);
+  padding-top:var(--header-top);
+}
+.dw-device-start .dw-entry-sky {padding-top:14px;text-align:center}
+.dw-device-start .dw-eye {margin:0 auto}
+.dw-device-start .dw-entry-form {padding:24px max(24px,env(safe-area-inset-left)) max(36px,env(safe-area-inset-bottom));line-height:1.45}
+.dw-device-start .dw-primary {justify-content:center;text-align:center;min-height:48px;border-radius:32px;background:var(--mint);color:var(--ink);font-size:1rem;font-weight:600}

@@ -1,3 +1,4 @@
+import { isBundledIOS } from "@/lib/bundled-ios";
 import { useWorkoutCamera,cameraLabels } from "@/hooks/use-workout-camera";
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -182,7 +183,9 @@ export function Scan({
                       : "Only this frame goes to the AI service when you send it. Keep faces and personal details out of view."}
           </small>
           <div className="dw-actions">
-            {!user ? (
+            {!user && isBundledIOS() ? (
+              <small>Image reading needs a connected service. Discard the photo to enter details manually.</small>
+            ) : !user ? (
               <JourneyLink
                 className="dw-chip"
                 href={"/login?returnTo=" + encodeURIComponent(window.location.pathname)}

@@ -24,6 +24,7 @@ export async function speakOpenAI(text: string, opts: TTSOptions = {}): Promise<
     if (document.hidden) finish();
   };
   window.addEventListener("pagehide", finish);
+  window.addEventListener("dwai:interrupt-media", finish);
   document.addEventListener("visibilitychange", hide);
   let url: string | undefined;
   let timeout = setTimeout(finish, 15000);
@@ -90,6 +91,7 @@ export async function speakOpenAI(text: string, opts: TTSOptions = {}): Promise<
     clearTimeout(timeout);
     if (url) URL.revokeObjectURL(url);
     window.removeEventListener("pagehide", finish);
+    window.removeEventListener("dwai:interrupt-media", finish);
     document.removeEventListener("visibilitychange", hide);
     if (active === controller) {
       active = undefined;

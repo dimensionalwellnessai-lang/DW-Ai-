@@ -173,9 +173,11 @@ export function VoiceModeButton({
     }
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("pagehide", dismiss);
+    window.addEventListener("dwai:interrupt-media", dismiss);
     return () => {
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", dismiss);
+      window.removeEventListener("dwai:interrupt-media", dismiss);
       cancelCapture();
     };
   }, []);

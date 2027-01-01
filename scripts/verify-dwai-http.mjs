@@ -312,6 +312,26 @@ if (process.env.DWAI_PRIVATE_FIXTURE) {
   assert.equal(await newcomer.request("/api/life-os/export"), null);
   console.log("PASS: owner-approved 90-lesson import, current lesson, schedule endpoint and private account separation");
 }
+const profilePath="/api/community/profile";
+await client().request(profilePath,"GET",undefined,401);
+assert.equal((await owner.request(profilePath)).profile, null);
+const optIn = await owner.request(profilePath, "PUT", {displayName:"Sample walker"});
+assert.equal(optIn.profile.userId,ownerAccount.id);
+assert.equal(optIn.profile.shareRoleMapLevel,false);
+assert.equal((await newcomer.request(profilePath)).profile,null);
+await newcomer.request(profilePath,"DELETE",undefined,409,ownerAccount.id);
+assert.equal((await owner.request(profilePath)).profile.displayName,"Sample walker");
+await owner.request(profilePath,"DELETE");
+assert.equal((await owner.request(profilePath)).profile,null);
+for (const section of ["/api/life-os/together/export", "/api/life-os/export", "/api/conversations"]) {
+  await newcomer.request(section,"GET",undefined,409,ownerAccount.id);
+  await owner.request(section,"GET",undefined,200,ownerAccount.id);
+}
+for (const endpoint of ["/api/import/upload","/api/import/analyze/"+randomUUID()]) {
+  const refusal = await owner.request(endpoint,"POST",{},503);
+  assert.match(refusal.error,/unavailable in local mode/);
+}
+console.log("PASS private profile opt-in, separate accounts, opt-out, export owner and local document guards");
 const chartPath="/api/astrology/chart";
 const birth={birthDate:"1992-03-08",birthTime:"07:30",expectedOwner:ownerAccount.id};
 await newcomer.request(chartPath,"POST",birth,409);

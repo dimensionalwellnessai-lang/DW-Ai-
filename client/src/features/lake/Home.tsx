@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { ChevronRight, Play, X, ArrowUpRight } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { isBundledIOS } from "@/lib/bundled-ios";
 import { useSupportExperience } from "@/hooks/use-support-experience";
 import {
   useExecutionSummary,
@@ -426,7 +427,8 @@ export default function Home() {
               Explore all 8 dimensions <ChevronRight size={20} />
             </JourneyLink>
             {!owner && hasKnownSession && (
-              <JourneyLink href="/login">Sign in to save your progress</JourneyLink>
+              isBundledIOS() ? <small>Guest · On this device only</small> :
+                <JourneyLink href="/login">Sign in to save your progress</JourneyLink>
             )}
           </div>
         </div>

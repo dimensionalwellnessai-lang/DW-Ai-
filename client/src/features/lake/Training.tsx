@@ -1,3 +1,4 @@
+import { isBundledIOS } from "@/lib/bundled-ios";
 import {useActivityCommands} from "@/components/together-media";
 import {isMovementStop,movementStopAdvice} from "@shared/movement-stop";
 import { WorkoutFocus, workoutDetails, workoutDate, loggedTime } from "@/features/lake/WorkoutRecords";
@@ -419,7 +420,7 @@ function Practice({
           {cue&&<p role="status">{cue}</p>}
           <small>
             {m === "mini" || m === "curl"
-              ? "Optional on-device rep estimates. The pose model downloads when you start. Check counts before logging."
+              ? "Optional on-device rep estimates. Video stays here. Check counts before logging."
               : "Camera mirror only. DW can’t assess this machine’s setup or your form."}
           </small>
           <CameraView key={m} move={m === "mini" || m === "curl" ? m : undefined} />
@@ -563,6 +564,8 @@ function Practice({
           >
             {finish.isPending ? "Saving…" : "Finish & save"}
           </button>
+        ) : isBundledIOS() ? (
+          <small>Practice only. This session won’t sync to workout history.</small>
         ) : (
           <JourneyLink href="/login?returnTo=%2Fwellness%2Fworkouts">Sign in for workout history</JourneyLink>
         )}

@@ -1,3 +1,4 @@
+import { isBundledIOS } from "@/lib/bundled-ios";
 import { useState, useRef, useEffect } from "react";
 import { Mic, MicOff, X } from "lucide-react";
 import { DW_MODES, type DWMode } from "@shared/dw-persona";
@@ -217,6 +218,7 @@ export function DWVoiceConversation(props: DWVoiceConversationProps) {
     const interrupt = () => fail("Voice paused. Tap Retry voice when you’re ready.");
     window.addEventListener("offline", interrupt, { signal: abort.signal });
     window.addEventListener("pagehide", interrupt, { signal: abort.signal });
+    window.addEventListener("dwai:interrupt-media", interrupt, { signal: abort.signal });
     document.addEventListener(
       "visibilitychange",
       () => {
@@ -370,7 +372,9 @@ export function DWVoiceConversation(props: DWVoiceConversationProps) {
           </p>
           {!live ? (
             <p data-testid="voice-unavailable">
-              {!props.ownerId
+              {isBundledIOS()
+                ? "Live voice needs a connected service. Close this window to return to device tools."
+                : !props.ownerId
                 ? "Sign in for live voice. You can keep typing as a guest."
                 : props.live === undefined
                   ? "Live voice hasn’t been confirmed. You can continue typing."

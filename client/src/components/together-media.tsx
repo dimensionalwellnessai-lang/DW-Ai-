@@ -47,9 +47,11 @@ export function LocalControls({
     };
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("pagehide", stop);
+    window.addEventListener("dwai:interrupt-media", stop);
     return () => {
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", stop);
+      window.removeEventListener("dwai:interrupt-media", stop);
     };
   }, []);
   useEffect(() => {
@@ -162,8 +164,7 @@ export function LocalControls({
             {coaching ? "Turn off camera coach" : "Use camera coach for this move"}
           </Button>
           <p className="text-xs text-muted-foreground">
-            Camera coaching estimates reps on your device. The first use may download a public model
-            from Google.
+            Camera coaching estimates reps on your device. Check counts before logging.
           </p>
           {coaching && (
             <Suspense fallback={<p role="status">Loading the on-device coach…</p>}>
@@ -188,9 +189,11 @@ export function useActivityCommands(onCommand: (value: string) => void) {
       if (document.hidden) off();
     };
     window.addEventListener("pagehide", off);
+    window.addEventListener("dwai:interrupt-media", off);
     document.addEventListener("visibilitychange", change);
     return () => {
       window.removeEventListener("pagehide", off);
+      window.removeEventListener("dwai:interrupt-media", off);
       document.removeEventListener("visibilitychange", change);
     };
   }, []);

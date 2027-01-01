@@ -56,9 +56,11 @@ export function useWorkoutCamera(video: RefObject<HTMLVideoElement>) {
     const hide = () => { if (document.hidden) closeCamera(); };
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("pagehide", closeCamera);
+    window.addEventListener("dwai:interrupt-media", closeCamera);
     return () => {
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", closeCamera);
+      window.removeEventListener("dwai:interrupt-media", closeCamera);
     };
   }, [closeCamera]);
 
