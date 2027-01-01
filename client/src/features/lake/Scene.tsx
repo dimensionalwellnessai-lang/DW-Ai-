@@ -102,8 +102,8 @@ export function Scene({
     <div className="dw-scene" data-daypart={homeDaypart(useHomeClock())}>
       <div className="dw-scroll" ref={ref}>
         <div className="dw-wrap">
+          <Toolbar fallback={fallback} />
           <div className="dw-hero">
-            <Toolbar fallback={fallback} />
             <h1>{title}</h1>
             {caption && <p>{caption}</p>}
           </div>

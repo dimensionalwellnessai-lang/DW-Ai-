@@ -87,14 +87,81 @@ assert.equal((await newcomer.request("/api/cosmic/consent")).useAstrologyInGuida
 assert.equal((await owner.request("/api/cosmic/consent")).useAstrologyInGuidance, false);
 console.log("PASS: mounted role, admin, dimension and Cosmic handlers returned their expected owner-scoped contracts");
 // Verify the same API writes as the phone journey, with a real account boundary.
-const loggedMeal = await owner.request("/api/meal-logs", "POST", {
-  title: "Oat bowl", items: [{ name: "banana" }],
-});
-assert.ok((await owner.request("/api/meal-logs")).some(m => m.id === loggedMeal.id && m.items[0].name === "banana"));
-assert.ok(!(await newcomer.request("/api/meal-logs")).some(m => m.id === loggedMeal.id));
-const practice = await owner.request("/api/workout-sessions", "POST", {
-  title: "Seated chest press", sessionType: "strength",
-}, 201);
+// All users below were registered in the disposable DB above.
+const chats="/api/conversations";
+const transcript=[{role:"user",content:"Workshop on Thursday"}];
+const first={id:"talk_owner_01",title:"Workshop",messages:transcript};
+const second={id:"talk_owner_02",title:"Workshop",messages:[{role:"user",content:"Workshop on Friday"}]};
+const save=(client,list,expected=200)=>client.request(chats+"/sync","POST",{expectedOwner:ownerAccount.id,conversations:list},expected);
+assert.equal((await save(owner,[first,second])).imported,2);
+assert.equal((await save(owner,[first,second])).imported,0);
+await save(newcomer,[first],409);
+const c=(await owner.request(chats)).find(c=>c.guestId==="dw:"+first.id);
+assert.ok(c);
+const extended={...first,messages:transcript.concat({role:"assistant",content:"Thursday confirmed"})};
+assert.equal((await save(owner,[extended])).imported,1);
+await save(owner,[first],409);
+assert.equal((await owner.request(chats)).filter(c=>c.title==="Workshop").length,2);
+assert.deepEqual((await owner.request(chats+"/"+c.id)).messages,extended.messages);
+for(const op of ["GET","PATCH","DELETE"]) await newcomer.request(chats+"/"+c.id,op,op==="PATCH"?{title:"Other"}:undefined,404);
+assert.equal((await newcomer.request(chats)).length,0);
+const other=await newcomer.request(chats,"POST",{title:"Private",messages:transcript});
+const root="/api/sync/sessions",itemRoot="/api/sync/items";
+const sessionA=await owner.request(root,"POST",{conversationId:c.id});
+const sessionB=await newcomer.request(root,"POST",{conversationId:other.id});
+const pathA=root+"/"+sessionA.id, pathB=root+"/"+sessionB.id;
+const record={sessionId:sessionA.id,itemType:"event",title:"Fictional practice group",startTime:"2027-01-15T15:00:00.000Z",recurrenceGroupKey:"group-a"};
+const [one,two]=await owner.request(itemRoot,"POST",[record,{...record,recurrenceGroupKey:"group-b"}]);
+const originalA=await owner.request(pathA), originalB=await newcomer.request(pathB);
+assert.equal((await newcomer.request(root)).length,1);
+assert.equal((await newcomer.request(root+"/active")).session.id,sessionB.id);
+const group=(key,op)=>itemRoot+"/group/"+sessionA.id+"/"+key+"/"+op;
+await newcomer.request(root,"POST",{conversationId:c.id},404);
+await newcomer.request(pathB,"PATCH",{conversationId:c.id},404);
+await newcomer.request(pathA,"GET",undefined,404);
+await newcomer.request(pathA,"PATCH",{totalItems:88},404);
+await newcomer.request(itemRoot,"POST",record,404);
+await newcomer.request(itemRoot,"POST",[{...record,sessionId:sessionB.id},record],404);
+await newcomer.request(itemRoot+"/"+one.id,"PATCH",{status:"accepted",userDecision:"accepted"},404);
+await newcomer.request(group("group-a","accept"),"POST",{},404);
+await newcomer.request(group("group-a","reject"),"POST",{},404);
+await owner.request(itemRoot+"/"+one.id,"PATCH",{sessionId:sessionB.id},400);
+assert.deepEqual(await owner.request(pathA),originalA);
+assert.deepEqual(await newcomer.request(pathB),originalB);
+assert.equal((await newcomer.request(root)).length,1);
+assert.equal((await newcomer.request("/api/calendar")).length,0);
+assert.equal((await owner.request("/api/calendar")).length,0);
+assert.equal((await owner.request(pathA,"PATCH",{totalItems:2})).totalItems,2);
+assert.equal((await owner.request(itemRoot+"/"+two.id,"PATCH",{description:"Owner updated"})).description,"Owner updated");
+for(const [key,op] of [["group-a","accept"],["group-b","reject"]]){
+  const route=group(key,op);
+  await Promise.all([owner.request(route,"POST",{}),owner.request(route,"POST",{})]);
+  const before=await owner.request(pathA);
+  await owner.request(route,"POST",{});
+  assert.deepEqual(await owner.request(pathA),before);
+}
+await owner.request(group("group-a","reject"),"POST",{},409);
+assert.equal((await owner.request("/api/calendar")).filter(e=>e.title===record.title).length,1);
+assert.equal((await newcomer.request("/api/calendar")).length,0);
+assert.equal((await owner.request(pathA)).items.find(i=>i.id===two.id).status,"rejected");
+console.log("PASS: separate same-title chats, safe extension, protected conversation links, sync details, updates, mixed batches, repeat and concurrent group decisions");
+
+const mealPayload={expectedOwner:ownerAccount.id,requestId:randomUUID(),title:"Oat bowl",items:[{name:"banana"}]};
+const practicePayload={expectedOwner:ownerAccount.id,requestId:randomUUID(),title:"Seated chest press",sessionType:"strength"};
+for(const [path,body,status] of [["/api/meal-logs",mealPayload,200],["/api/workout-sessions",practicePayload,201]]){
+  const send=()=>owner.request(path,"POST",body,status);
+  const [a,b]=await Promise.all([send(),send()]);
+  assert.equal(a.id,b.id);
+  assert.equal((await send()).id,a.id);
+  await owner.request(path,"POST",{...body,title:"Changed payload"},409);
+  await newcomer.request(path,"POST",body,409);
+  assert.equal((await owner.request(path)).length,1);
+  assert.equal((await newcomer.request(path)).length,0);
+}
+console.log("PASS: one meal and session per request across simultaneous and stale-owner retries");
+const loggedMeal=await owner.request("/api/meal-logs","POST",mealPayload);
+assert.ok((await owner.request("/api/meal-logs")).some(m=>m.id===loggedMeal.id && m.items[0].name==="banana"));
+const practice=await owner.request("/api/workout-sessions","POST",practicePayload,201);
 const workoutPath = "/api/workout-sessions/" + practice.id;
 const recordedSet = {
   title: practice.title, stepType: "strength", completed: true,

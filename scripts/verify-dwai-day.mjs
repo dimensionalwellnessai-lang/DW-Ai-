@@ -74,6 +74,16 @@ async function api(path, method = "GET", body) {
   return out.data;
 }
 async function nav(name, path) {
+  if(await page.getByTestId("home-lake-scene").count()){
+    if(name==="calendar") await page.getByRole("link",{name:/^Today/}).first().tap();
+    else {
+      await buttons("Open menu").tap();
+      await page.getByText("Main screens",{exact:true}).first().tap();
+      await page.getByText("My Life",{exact:true}).first().tap();
+    }
+    await page.waitForURL(url => url.pathname === path);
+    return;
+  }
   await page.getByTestId("nav-" + name).tap();
   await page.waitForURL(url => url.pathname === path);
   assert.equal(await page.getByTestId("nav-" + name).getAttribute("aria-current"), "page");
@@ -88,12 +98,12 @@ async function event(title) {
 }
 
 async function showHomeCard(id) {
-  const card = page.getByTestId("home-rail-card-" + id);
+  const card = page.locator('article[data-kind="'+id+'"]');
   await card.waitFor({ state: "attached" });
-  const next = buttons("Next card: For you, from DW");
+  const next = buttons("Next card: For you");
   if (await next.count() === 0) return;
-  await page.getByRole("group", { name: "For you, from DW cards" }).press("Home");
-  for (let attempt = 0; attempt < 6; attempt++) {
+  await page.getByRole("group", { name: "For you cards" }).press("Home");
+  for (let attempt = 0; attempt < 12; attempt++) {
     if (await card.evaluate(element => element.closest('[aria-roledescription="slide"]')?.getAttribute("aria-hidden") === "false")) return;
     if (await next.getAttribute("aria-disabled") === "true") break;
     await next.tap();
@@ -127,7 +137,7 @@ try {
   await api("/api/plans/" + encodeURIComponent(workPlan.id) + "/milestones", "POST", { title: "Send the first draft", dueDate: "2026-12-31", order: 0 });
   await page.reload();
   await showHomeCard("transition");
-  await visible(headings("Start with water and a short walk"));
+  await visible(page.locator('article[data-kind="transition"]').getByText("Start with water and a short walk",{exact:true}));
   await capture("01-morning-home");
 
   await nav("calendar", "/calendar");
@@ -218,7 +228,7 @@ try {
   await buttons("Choose support").tap();
   await page.getByRole("dialog", { name: "How would you like DW to help?" }).getByRole("button", {name: "Do it with me", exact: true}).tap();
   await visible(dialog.getByRole("heading", { name: workoutTitle, exact: true }));
-  await page.keyboard.press("Escape");
+  await dialog.getByRole("button",{name:"Close",exact:true}).tap();
   await dialog.waitFor({ state: "hidden" });
   assert.match(await page.getByTestId("input-talk-message").inputValue(), /Supported workout with DW/);
   await buttons("Back to activity").tap();
@@ -235,16 +245,28 @@ try {
   await dialog.waitFor({ state: "hidden" });
   assert.equal((await api("/api/life-os/together")).session.index, 1);
 
+  stage="move the paused activity without losing its source";
+  await buttons("Edit event").tap();
+  const edit = page.getByRole("dialog",{name:"Edit event"});
+  await edit.getByLabel("Start time",{exact:true}).fill("18:15");
+  await edit.getByLabel("End time",{exact:true}).fill("18:40");
+  await edit.getByRole("button",{name:"Save event",exact:true}).tap();
+  await edit.waitFor({state:"hidden"});
+  const moved = (await api("/api/calendar")).filter(row=>row.title===workoutTitle);
+  assert.equal(moved.length,1);
+  assert.equal(moved[0].id,owned.id);
+  assert.equal(Date.parse(moved[0].startTime),+time("18:15"));
+  assert.equal((await api("/api/life-os/together")).session.index,1);
   await setClock("18:20");
   await page.goto(origin.origin + "/");
   await page.waitForURL(/command-center/);
   await showHomeCard("resume");
-  await buttons("Resume with DW").tap();
+  await page.locator('article[data-kind="resume"] button.dw-feature').tap();
   await visible(dialog.getByText(/Step 2 of /));
   await capture("05-resume-same-step");
   await dialog.getByRole("button", { name: "I finished", exact: true }).tap();
   await visible(dialog.getByText("Saved: Reported complete", { exact: true }));
-  await page.keyboard.press("Escape");
+  await dialog.getByRole("button",{name:"Close",exact:true}).tap();
   await dialog.waitFor({ state: "hidden" });
   assert.equal((await api("/api/life-os/together/calendar-outcomes")).filter(row => row.status === "completed").length, 1);
   const today = await api("/api/operating-cycle/agenda?date=" + fixtureDay + "&timezone=America%2FLos_Angeles");

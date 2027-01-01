@@ -747,7 +747,7 @@
     ),
     var(--sky);
 }
-.dw-hero .dw-bar a {
+.dw-wrap > .dw-bar a {
   justify-self: center;
 }
 .dw-body :is(input[type="file"], input.sr-only) {
@@ -799,7 +799,7 @@
 .dw-body .dw-panel a {
   font-size: 0.95rem;
 }
-.dw-hero .dw-bar a:focus-visible {
+.dw-wrap > .dw-bar a:focus-visible {
   outline: 2px solid currentColor;
 }
 .dw-chat .dw-control {
@@ -825,3 +825,23 @@
     padding-bottom: 70px;
   }
 }
+
+/* Keep navigation reachable when browsing long tools. The app shell owns the safe insets. */
+.dw-scroll { scroll-padding-top: 60px; }
+.dw-wrap > .dw-bar {
+  position: sticky;
+  top: 0;
+  flex-shrink: 0;
+  z-index: 6;
+  margin: 0;
+  padding-inline: calc(var(--g) - 10px);
+  color: var(--light);
+  background-color: var(--tint);
+}
+.dw-wrap { --bar-height:54px; }
+.dw-wrap > .dw-hero { min-height:calc(var(--hero) - var(--bar-height)); }
+.dw-wrap > .dw-hero:before { top:calc(-1 * var(--bar-height)); }
+.dw-home .dw-wrap > .dw-hero:after { top:calc(-1 * var(--bar-height)); }
+@media(max-height:730px){.dw-wrap{--bar-height:46px}}
+.dw-chat textarea[data-testid="input-talk-message"] { field-sizing:content; line-height:1.4; max-height:min(144px,22dvh); }
+.dw-chat [aria-label="Prepare for this activity"] { display:grid; gap:10px; }

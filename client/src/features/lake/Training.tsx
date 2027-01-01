@@ -42,6 +42,7 @@ type Draft = {
   index: number;
   seconds: number;
   remote?: string;
+  requestId?: string;
   guided: boolean;
 };
 const blank: Draft = { sequence: [], index: 0, logs: [], seconds: 0, guided: true };
@@ -62,7 +63,7 @@ export default function Training({ area }: { area: string }) {
       : null;
   const [confirm, check] = useState(false);
   function begin(list: Move[], guided = true) {
-    save({ ...blank, sequence: list, guided });
+    save({ ...blank, sequence: list, guided, requestId: crypto.randomUUID() });
     nav.open("/wellness/practice");
   }
   const resume =
@@ -235,7 +236,7 @@ function Practice({
   failed,
 }: {
   draft: Draft;
-  save: (value: Draft) => void;
+  save: (value: Draft) => boolean;
   failed: boolean;
 }) {
   const { user } = useAuth(),
@@ -251,6 +252,7 @@ function Practice({
   const [rest, setRest] = useState(0),
     [discard, ask] = useState(false);
   const pending = useRef(draft.remote);
+  const [requestId] = useState(() => draft.requestId ?? crypto.randomUUID());
   const seconds = draft.seconds + (since ? Math.max(0, Math.floor((now - since) / 1000)) : 0);
   const pause = () => {
     save({ ...draft, seconds });
@@ -275,15 +277,18 @@ function Practice({
       if (!user || !draft.logs.length) throw Error();
       const groups = Array.from(new Set(draft.logs.map((l) => l.move)));
       if (!pending.current) {
+        if (!save({ ...draft, seconds, requestId })) throw Error("Cannot store retry details");
         const result = await (
           await apiRequest("POST", "/api/workout-sessions", {
             title: groups.map((g) => moves[g][0]).join(" + "),
             sessionType: "strength",
+            expectedOwner: user.id,
+            requestId,
           })
         ).json();
         if (!result.id) throw Error();
         pending.current = result.id;
-        save({ ...draft, seconds, remote: result.id });
+        save({ ...draft, seconds, requestId, remote: result.id });
       }
       const url = "/api/workout-sessions/" + encodeURIComponent(pending.current!);
       for (const [i, key] of groups.entries()) {
@@ -295,9 +300,11 @@ function Practice({
           setsCompleted: logs.length,
           repsPerSet: JSON.stringify(logs.map((l) => l.reps)),
           // The shared analytics API uses kilograms. Keep original units in lakeSets.
-          weightPerSet: JSON.stringify(logs.map((l) =>
-            l.unit === "lb" ? Math.round(l.weight * 0.45359237 * 100) / 100 : l.weight
-          )),
+          weightPerSet: JSON.stringify(
+            logs.map((l) =>
+              l.unit === "lb" ? Math.round(l.weight * 0.45359237 * 100) / 100 : l.weight
+            )
+          ),
           notes: logs.map((l) => l.weight + " " + l.unit).join(", "),
         });
       }
@@ -574,7 +581,12 @@ function History() {
   });
   const max = Math.max(1, ...periods.map((p) => p.items.length));
   const [selected, select] = useState(-1);
-  const list = selected < 0 ? periods.flatMap((p) => p.items).sort((a,b)=>+new Date(b.startedAt!)- +new Date(a.startedAt!)) : periods[selected].items;
+  const list =
+    selected < 0
+      ? periods
+          .flatMap((p) => p.items)
+          .sort((a, b) => +new Date(b.startedAt!) - +new Date(a.startedAt!))
+      : periods[selected].items;
   return (
     <Scene
       title="Your progress"

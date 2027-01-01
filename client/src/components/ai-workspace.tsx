@@ -505,7 +505,13 @@ export function AIWorkspace() {
 
   // Database conversations for authenticated users
   const { data: dbConversations = [], refetch: refetchDbConversations } = useQuery<Conversation[]>({
-    queryKey: ["/api/conversations"],
+    queryKey: ["/api/conversations",user?.id],
+    queryFn: async ({signal})=>{
+      const r=await fetch("/api/conversations",{credentials:"include",signal});
+      if(!r.ok)throw Error("Account chats unavailable");
+      const rows:Conversation[]=await r.json();
+      return rows.filter(row=>row.userId===user?.id);
+    },
     enabled: isUserAuthenticated,
     staleTime: 10000,
   });
@@ -625,30 +631,7 @@ export function AIWorkspace() {
     },
   });
 
-  // Sync guest conversations to database on login
-  const syncConversationsMutation = useMutation({
-    mutationFn: async () => {
-      const guestConvos = getAllConversations();
-      if (guestConvos.length === 0) return { imported: 0 };
-      
-      const res = await apiRequest("POST", "/api/conversations/sync", { conversations: guestConvos });
-      return res.json() as Promise<{ imported: number }>;
-    },
-    onSuccess: (data) => {
-      if (data.imported > 0) {
-        toast({ title: `${data.imported} conversation(s) synced to your account` });
-        refetchDbConversations();
-      }
-    },
-  });
-
-  // Auto-sync guest conversations when user logs in
-  useEffect(() => {
-    if (isUserAuthenticated && getAllConversations().length > 0 && dbConversations.length === 0) {
-      syncConversationsMutation.mutate();
-    }
-  }, [isUserAuthenticated, dbConversations.length]);
-  
+  // Guest transcripts stay on the guest device. Signing in does not authorize an import.
   useEffect(() => {
     // Re-read the active conversation after messages are added
     const updated = getActiveConversation();
@@ -914,14 +897,15 @@ export function AIWorkspace() {
   }, []);
 
   const buildLifeSystemContext = () => {
-    const guestContext = getLifeSystemContext();
-    const mealPrefs = getMealPrepPreferences();
-    const workoutPrefs = getWorkoutPreferences();
-    const importedDocs = getImportedDocuments();
+    const guest = !authLoading && !authUser && !isUserAuthenticated && !isAuthenticated;
+    const guestContext:Record<string,unknown> = guest ? getLifeSystemContext() : {};
+    const mealPrefs = guest ? getMealPrepPreferences() : undefined;
+    const workoutPrefs = guest ? getWorkoutPreferences() : undefined;
+    const importedDocs = guest ? getImportedDocuments() : [];
 
     // Onboarding preferences: pass name and voice vibe to the AI for personalization
-    const userName = localStorage.getItem("dw_user_name") || undefined;
-    const voiceVibe = localStorage.getItem("dw_voice_vibe") || undefined;
+    const userName = guest ? localStorage.getItem("dw_user_name") || undefined : user?.firstName;
+    const voiceVibe = guest ? localStorage.getItem("dw_voice_vibe") || undefined : undefined;
     
     return {
       preferences: {
@@ -1386,7 +1370,7 @@ export function AIWorkspace() {
         const truncatedMessages = (activeDbConversation.messages as ChatMessage[]).slice(0, editingMessageIndex);
         messagesOverride = truncatedMessages;
         // Update local state immediately
-        queryClient.setQueryData<Conversation[]>(["/api/conversations"], (old) =>
+        queryClient.setQueryData<Conversation[]>(["/api/conversations",user?.id], (old) =>
           (old || []).map((c) =>
             c.id === activeDbConversation.id ? { ...c, messages: truncatedMessages } : c
           )
@@ -2270,7 +2254,7 @@ export function AIWorkspace() {
                               let prunedMessages: ChatMessage[];
                               if (isUserAuthenticated && activeDbConversation) {
                                 prunedMessages = (activeDbConversation.messages as ChatMessage[]).filter((_, i) => i !== index);
-                                queryClient.setQueryData<Conversation[]>(["/api/conversations"], (old) =>
+                                queryClient.setQueryData<Conversation[]>(["/api/conversations",user?.id], (old) =>
                                   (old || []).map((c) =>
                                     c.id === activeDbConversation.id ? { ...c, messages: prunedMessages } : c
                                   )
@@ -2382,7 +2366,7 @@ export function AIWorkspace() {
                                   let prunedMessages: ChatMessage[];
                                   if (isUserAuthenticated && activeDbConversation) {
                                     prunedMessages = (activeDbConversation.messages as ChatMessage[]).filter((_, i) => i !== index);
-                                    queryClient.setQueryData<Conversation[]>(["/api/conversations"], (old) =>
+                                    queryClient.setQueryData<Conversation[]>(["/api/conversations",user?.id], (old) =>
                                       (old || []).map((c) =>
                                         c.id === activeDbConversation.id ? { ...c, messages: prunedMessages } : c
                                       )

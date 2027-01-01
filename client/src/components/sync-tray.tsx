@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -27,11 +28,19 @@ interface SyncTrayData {
 }
 
 export function SyncTray() {
+  const owner=useAuth().user?.id;
   const [isExpanded, setIsExpanded] = useState(true);
   const [dismissedSessionId, setDismissedSessionId] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery<SyncTrayData | null>({
-    queryKey: ["/api/sync/sessions/active"],
+    queryKey: ["/api/sync/sessions/active",owner],
+    enabled: !!owner,
+    queryFn: async ({signal})=>{
+      const response=await fetch("/api/sync/sessions/active",{credentials:"include",signal,cache:"no-store"});
+      if(!response.ok) throw Error("Suggestions unavailable");
+      const result:SyncTrayData|null=await response.json();
+      return result?.session.userId===owner?result:null;
+    },
     // Poll every 8 seconds — only keep polling while there's an active session
     refetchInterval: (query) => {
       const d = query.state.data as SyncTrayData | null | undefined;
@@ -42,7 +51,7 @@ export function SyncTray() {
 
   const acceptGroupMutation = useMutation({
     mutationFn: async ({ sessionId, groupKey }: { sessionId: string; groupKey: string }) => {
-      return apiRequest("POST", `/api/sync/items/group/${sessionId}/${groupKey}/accept`);
+      return apiRequest("POST", `/api/sync/items/group/${encodeURIComponent(sessionId)}/${encodeURIComponent(groupKey)}/accept`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sync/sessions/active"] });
@@ -52,7 +61,7 @@ export function SyncTray() {
 
   const rejectGroupMutation = useMutation({
     mutationFn: async ({ sessionId, groupKey }: { sessionId: string; groupKey: string }) => {
-      return apiRequest("POST", `/api/sync/items/group/${sessionId}/${groupKey}/reject`);
+      return apiRequest("POST", `/api/sync/items/group/${encodeURIComponent(sessionId)}/${encodeURIComponent(groupKey)}/reject`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sync/sessions/active"] });
@@ -77,7 +86,7 @@ export function SyncTray() {
     },
   });
 
-  if (isLoading || !data || data.session.id === dismissedSessionId) {
+  if (isLoading || !data || data.session.userId!==owner || data.session.id === dismissedSessionId) {
     return null;
   }
 

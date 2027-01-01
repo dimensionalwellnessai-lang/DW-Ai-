@@ -203,17 +203,41 @@ export default function Food({ area }: { area: string }) {
     say(groceries.length - k.groceries.length + " added to Groceries.");
   }
   function pick(r: Recipe) {
-    patch({ recipe: r, step: 0, timer: undefined });
+    patch({ recipe: r, step: 0, timer: undefined, cookingId: crypto.randomUUID() });
     go("recipe");
   }
+  type MealRequest = {
+    title: string;
+    items: string[];
+    requestId: string;
+    recipe: boolean;
+    done?: boolean;
+  };
+  const [receipt, persistReceipt, receiptError] = useDevice<MealRequest | null>(
+    "meal." + (area === "recipe" ? "recipe" : "manual"),
+    null
+  );
+  const [fallbackId] = useState(() => crypto.randomUUID());
+  const inRecipe = area === "recipe";
+  const cookingId = k.cookingId ?? fallbackId;
+  const pendingMeal = receipt && !receipt.done ? receipt : null;
+  const logged = receipt?.done && receipt.requestId === cookingId;
   const log = useMutation({
     networkMode: "always",
     retry: false,
-    mutationFn: async ({ title, items }: { title: string; items: string[] }) => {
-      if (!user || !title.trim() || !items.length) throw Error();
-      await apiRequest("POST", "/api/meal-logs", { title, items: items.map((name) => ({ name })) });
+    mutationFn: async (entry: MealRequest) => {
+      if (!user || !entry.title.trim() || !entry.items.length || !persistReceipt(entry))
+        throw Error();
+      await apiRequest("POST", "/api/meal-logs", {
+        expectedOwner: user.id,
+        requestId: entry.requestId,
+        title: entry.title,
+        items: entry.items.map((name) => ({ name })),
+      });
+      return entry;
     },
-    onSuccess: () => {
+    onSuccess: (entry) => {
+      persistReceipt(entry.recipe ? { ...entry, done: true } : null);
       client.invalidateQueries({ queryKey: ["/api/meal-logs"] });
       set("");
       enter("");
@@ -274,6 +298,7 @@ export default function Food({ area }: { area: string }) {
                   ]
                 : [];
             patch({
+              cookingId: crypto.randomUUID(),
               recipe: {
                 name: tofu ? "Tofu scramble" : chickpea ? "Chickpea scramble" : recipe.name,
                 items: recipe.items.map((s, i) => (i === edit ? v : s)),
@@ -326,8 +351,9 @@ export default function Food({ area }: { area: string }) {
   );
   const precaution = (
     <small>
-      Checks use ingredient names and common aliases. They can miss derivatives and cross-contact.
-      Verify every label and manufacturer warning, including substitute ingredients.
+      Suggestions use a built-in list. Research opens a question in chat. Checks use ingredient
+      names and common aliases. They can miss derivatives and cross-contact. Verify every label and
+      manufacturer warning, including substitute ingredients.
     </small>
   );
   const content = () => {
@@ -553,10 +579,21 @@ export default function Food({ area }: { area: string }) {
                         </button>
                       ) : (
                         <button
-                          disabled={!user || log.isPending || log.isSuccess}
-                          onClick={() => log.mutate({ title: recipe.name, items: recipe.items })}
+                          disabled={!user || log.isPending || !!pendingMeal || !!logged}
+                          onClick={() =>
+                            log.mutate({
+                              title: recipe.name,
+                              items: recipe.items,
+                              requestId: cookingId,
+                              recipe: true,
+                            })
+                          }
                         >
-                          {!user ? "Sign in to log" : "I ate this · Log meal"}
+                          {!user
+                            ? "Sign in to log"
+                            : logged
+                              ? "Meal logged"
+                              : "I ate this · Log meal"}
                         </button>
                       )}
                     </div>
@@ -766,7 +803,11 @@ export default function Food({ area }: { area: string }) {
                 {warnings.flat().length ? "Check the flagged ingredients before choosing." : ""}
               </p>
             )}
-            {products.every((p) => p.ingredients.trim()) &&
+            {products.every(
+              (p) =>
+                p.ingredients.trim() &&
+                !/unknown|unreadable|illegible|unclear|may contain|\?|…/i.test(p.ingredients)
+            ) &&
               warnings.some((w) => w.length > 0) &&
               warnings.some((w) => !w.length) && (
                 <p>
@@ -824,8 +865,21 @@ export default function Food({ area }: { area: string }) {
                     />
                     <button
                       className="dw-primary"
-                      disabled={!user || !text.trim() || !list(itemText).length || log.isPending}
-                      onClick={() => log.mutate({ title: text, items: list(itemText) })}
+                      disabled={
+                        !user ||
+                        !!pendingMeal ||
+                        !text.trim() ||
+                        !list(itemText).length ||
+                        log.isPending
+                      }
+                      onClick={() =>
+                        log.mutate({
+                          title: text,
+                          items: list(itemText),
+                          requestId: crypto.randomUUID(),
+                          recipe: false,
+                        })
+                      }
                     >
                       {user ? "Log what I ate" : "Sign in to log"}
                     </button>
@@ -1000,6 +1054,19 @@ export default function Food({ area }: { area: string }) {
       {failed && <p role="alert">Storage unavailable. Edits may be lost when you leave.</p>}
       {content()}
       {note && <p role="status">{note}</p>}
+      {(inRecipe || area === "nutrition") && pendingMeal && !log.isPending && (
+        <div className="dw-panel" role="status">
+          <p>Save unconfirmed · {pendingMeal.title}</p>
+          <button className="dw-primary" onClick={() => log.mutate(pendingMeal)}>
+            Retry saved meal
+          </button>
+        </div>
+      )}
+      {receiptError && (
+        <small role="alert">
+          Device storage unavailable. Check Nutrition before logging again.
+        </small>
+      )}
       {log.isError && (
         <small role="alert">Couldn’t confirm that meal. Check your history before retrying.</small>
       )}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useLayoutEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { calendarLocalDate } from "@/lib/calendar-view";
@@ -35,23 +35,36 @@ export const lastWeek = (date: string) =>
 export function useDevice<T>(name: string, initial: T) {
   const { user } = useAuth();
   const key = "dwai.lake.1:" + name + (user ? ":owner:" + encodeURIComponent(user.id) : ":guest");
-  const [failed, fail] = useState(false);
-  const [value, set] = useState<T>(() => {
+  type State = { key: string; value: T; failed: boolean };
+  function read(): State {
     try {
       const raw = (user ? localStorage : sessionStorage).getItem(key);
-      return raw ? JSON.parse(raw) : initial;
+      return { key, value: raw ? JSON.parse(raw) : initial, failed: false };
     } catch {
-      return initial;
-    }
-  });
-  function update(next: T) {
-    set(next);
-    try {
-      (user ? localStorage : sessionStorage).setItem(key, JSON.stringify(next));
-      fail(false);
-    } catch {
-      fail(true);
+      return { key, value: initial, failed: true };
     }
   }
-  return [value, update, failed] as const;
+  const [state, set] = useState<State>(read);
+  // Resolve the new scope before rendering. An effect would leak one frame of the old value.
+  const current = state.key === key ? state : read();
+  if (current !== state) set(current);
+  const live = useRef(key);
+  useLayoutEffect(() => {
+    live.current = key;
+    return () => {
+      live.current = "";
+    };
+  }, [key]);
+  function update(next: T) {
+    if (live.current !== key) return false;
+    let failed = false;
+    try {
+      (user ? localStorage : sessionStorage).setItem(key, JSON.stringify(next));
+    } catch {
+      failed = true;
+    }
+    set({ key, value: next, failed });
+    return !failed;
+  }
+  return [current.value, update, current.failed] as const;
 }

@@ -10,6 +10,7 @@ export type Kitchen = {
   groceries: Grocery[];
   budget: string;
   recipe?: Recipe;
+  cookingId?: string;
   step: number;
   timer?: number;
   saved: Recipe[];
@@ -35,6 +36,8 @@ export const list = (text: string) =>
     )
   );
 const aliases: Record<string, string[]> = {
+  oat: ["oat","oatmeal"],
+  flax: ["flax","flaxseed","linseed"],
   chickpea: ["aquafaba", "chickpea", "garbanzo"],
   dairy: [
     "dairy",
@@ -49,7 +52,7 @@ const aliases: Record<string, string[]> = {
     "yogurt",
     "lactose",
   ],
-  soy: ["soy", "soya", "soybean", "tofu", "tempeh", "miso", "edamame"],
+  soy: ["soy", "soya", "soybean", "soybeans", "tofu", "tempeh", "miso", "edamame"],
   nut: [
     "tree nut",
     "nut",
@@ -88,12 +91,12 @@ export function matchFlags(input: string, profile: Profile) {
     "$1 beverage"
   );
   const test = (term: string) => {
-    const group = Object.entries(aliases).find(
+    const groups = Object.entries(aliases).filter(
       ([key, values]) => contains(term, key) || values.some((v) => contains(term, v))
     );
     return (
-      (contains(input, term) && !group) ||
-      (!!group && group[1].some((v) => contains(group[0] === "dairy" ? normalized : input, v)))
+      (contains(input, term) && !groups.length) ||
+      groups.some(([name,values])=>values.some(v=>contains(name==="dairy"?normalized:input,v)))
     );
   };
   const allergies = list(profile.allergies).filter(test);

@@ -272,8 +272,8 @@ export default function Home() {
     <div data-testid="home-lake-scene" className="dw-scene dw-home" data-daypart={part}>
       <div className="dw-scroll" ref={ref}>
         <div className="dw-wrap">
+          <Toolbar menu={() => setMenu(true)} />
           <div className="dw-hero">
-            <Toolbar menu={() => setMenu(true)} />
             <h1 data-testid="text-greeting">
               {greet}
               {name ? (

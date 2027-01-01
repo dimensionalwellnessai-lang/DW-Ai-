@@ -29,6 +29,13 @@ describe("Food decisions", () => {
     expect(suggestions("egg", { ...vegan, allergies: "chickpeas" }, "Foam")).toEqual([]);
     expect(suggestions("eggs", { ...vegan, allergies: "soy, chickpea" }, "Scramble")).toEqual([]);
   });
+  it("checks compound preferences, plural bases and alternate names before offering swaps",()=>{
+    const restricted={...defaults,allergies:"oats, soy milk, flaxseed, sesame"};
+    expect(suggestions("milk",restricted,"Binding")).toEqual(["Equal volume of rice milk"]);
+    expect(suggestions("eggs",restricted,"Binding").join()).not.toContain("flax");
+    expect(matchFlags("may contain tofu and tahini",restricted)).toHaveLength(2);
+    expect(matchFlags("soy lecithin",restricted)).toContain("Allergy · soy milk");
+  });
   it("never treats missing prices or zero quantities as bargains", () => {
     expect(unitCost("", "28")).toBeNull();
     expect(unitCost("2", "0")).toBeNull();

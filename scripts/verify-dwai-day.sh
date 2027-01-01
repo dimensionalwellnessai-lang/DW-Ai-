@@ -50,6 +50,9 @@ trap cleanup EXIT
 for _ in {1..40}; do
   if curl --noproxy '*' -fsS "$DWAI_HTTP_ORIGIN/api/csrf-token" >/dev/null 2>&1; then
     node scripts/verify-dwai-day.mjs
+    if [[ "${DWAI_LAKE_ACCEPTANCE:-0}" == "1" ]]; then
+      node scripts/verify-dwai-lake.mjs
+    fi
     exit
   fi
   kill -0 "$day_pid" 2>/dev/null || break

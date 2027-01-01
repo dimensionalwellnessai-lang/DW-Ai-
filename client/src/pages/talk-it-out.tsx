@@ -79,9 +79,9 @@ type ChatSuggestion =
   | { kind: "trigger_protocol"; reason?: string }
   | { kind: "spiritual_prompt"; reason?: string; mode?: "meditate" | "pray" };
 
-const MAX_HISTORY = 30;
 
 interface SavedSession {
+  accountId?: string;
   id: string;
   savedAt: number;
   preview: string;
@@ -121,13 +121,14 @@ function loadHistory(ownerId?: string): SavedSession[] {
   }
 }
 
-function saveSessionToHistory(session: SavedSession, ownerId?: string): void {
+function saveSessionToHistory(session: SavedSession, ownerId?: string): boolean {
   try {
     const history = loadHistory(ownerId).filter((s) => s.id !== session.id);
     history.unshift(session);
-    localStorage.setItem(talkDeviceKey("history", ownerId), JSON.stringify(history.slice(0, MAX_HISTORY)));
+    localStorage.setItem(talkDeviceKey("history", ownerId), JSON.stringify(history));
+    return true;
   } catch {
-    // storage unavailable
+    return false;
   }
 }
 
@@ -277,6 +278,7 @@ export function TalkItOutPage() {
   const [chatModeReasonOpen, setChatModeReasonOpen] = useState<boolean>(false);
   const entry = new URLSearchParams(search);
   const daypart = homeDaypart(useHomeClock());
+  const [unsavedDevice, warnDevice] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(()=>entry.get("chats")==="1");
   const [historyQuery, setHistoryQuery] = useState("");
   const [attachment,setAttachment] = useState(()=>entry.get("attach")==="1");
@@ -567,8 +569,10 @@ export function TalkItOutPage() {
       systemContext: systemOverrideOverride ?? undefined,
       useLearningPreferences: usePreferences,
     };
-    saveSessionToHistory(session, ownerId);
-    setHistory(loadHistory(ownerId));
+    const persisted=saveSessionToHistory(session,ownerId);
+    warnDevice(!persisted);
+    if (persisted) setHistory(loadHistory(ownerId));
+    else setHistory(prev=>[session,...prev.filter(s=>s.id!==session.id)]);
     // Attempt AI title generation once per session after 4 real messages
     const realCount = messages.filter((m) => m.role !== "insight").length;
     if (localOnly === false && !titleGenAttempted.current && realCount >= 4 &&
@@ -967,14 +971,58 @@ export function TalkItOutPage() {
     }
   };
 
+  const archive=useQuery<SavedSession[]>({
+    queryKey:["/api/conversations","search",ownerId],
+    enabled:!!ownerId && historyOpen, retry:false, staleTime:0,
+    queryFn:async({signal})=>{
+      const res=await fetch("/api/conversations",{credentials:"include",cache:"no-store",signal});
+      if(!res.ok)throw Error("Account history unavailable");
+      type Row={id:string;userId:string;guestId?:string;lastMessageAt:string;title:string;messages:ChatMessage[]};
+      const rows:Row[]=await res.json();
+      return rows.flatMap(row=>{
+        if(row.userId!==ownerId || !Array.isArray(row.messages))return [];
+        const transcript=row.messages.filter(m=>m&&typeof m.content==="string"&&["user","assistant","insight"].includes(m.role));
+        if(!transcript.length)return [];
+        return [{
+          id:row.guestId?.startsWith("dw:talk_")?row.guestId.slice(3):"account:"+row.id,
+          accountId:row.id,savedAt:Date.parse(row.lastMessageAt)||0,topicTitle:row.title,
+          preview:buildSessionPreview(transcript),messages:transcript,messageCount:transcript.length,
+          categories:Array.from(new Set(transcript.flatMap(m=>m.insightCategory?[m.insightCategory]:[])))
+        }];
+      });
+    }
+  });
+  const saveToAccount=useMutation({
+    retry:false,networkMode:"always",
+    mutationFn:async(s:SavedSession)=>{
+      if(!ownerId)throw Error();
+      await apiRequest("POST","/api/conversations/sync",{expectedOwner:ownerId,conversations:[{
+        id:s.id,title:(s.topicTitle||s.preview||"Chat").slice(0,500),messages:s.messages
+          .filter(m=>!m.isError).map(({role,content,insightCategory,insightTitle})=>({role,content,insightCategory,insightTitle}))
+      }]});
+    },
+    onSuccess:()=>queryClient.invalidateQueries({queryKey:["/api/conversations"]})
+  });
+  const combined=new Map(history.map(s=>[s.id,s]));
+  for(const remote of archive.data??[]){
+    const device=combined.get(remote.id);
+    const prefix=(a:SavedSession,b:SavedSession)=>a.messages.every((m,i)=>m.role===b.messages[i]?.role && m.content===b.messages[i]?.content);
+    if(!device || prefix(device,remote)){
+      combined.set(remote.id,{...device,...remote});
+    }else if(!prefix(remote,device)){
+      const copy="account:"+remote.accountId;
+      combined.set(copy,{...remote,id:copy,topicTitle:"Account copy · "+remote.topicTitle});
+    }
+  }
+  const searchable=Array.from(combined.values()).sort((a,b)=>b.savedAt-a.savedAt);
   // All unique categories across all sessions (for toggles)
   const allCategories = Array.from(
-    new Set(history.flatMap((s) => s.categories ?? []))
+    new Set(searchable.flatMap((s) => s.categories ?? []))
   ).sort();
 
   // Sessions filtered by selected category
   const needle=historyQuery.trim().toLowerCase();
-  const filteredHistory = history.filter(s=>
+  const filteredHistory = searchable.filter(s=>
     (!selectedCategory || (s.categories??[]).includes(selectedCategory)) &&
     (!needle || [s.topicTitle,s.preview,...s.messages.map(m=>m.content)].some(t=>t?.toLowerCase().includes(needle)))
   );
@@ -1024,7 +1072,7 @@ export function TalkItOutPage() {
     <div className="dw-chat" data-daypart={daypart}>
       <header className="dw-bar">
         <div className="flex items-center">
-        <button aria-label="Back" onClick={()=>journey.back(activity ? calendarEventHref(activity.id, calendarDate(activity.startTime) ?? undefined, "events", occurrenceStart, occurrenceZone) : "/command-center")}><ReturnArrow/></button>
+        <button aria-label={activity?"Back to activity":"Back"} onClick={()=>journey.back(activity ? calendarEventHref(activity.id, calendarDate(activity.startTime) ?? undefined, "events", occurrenceStart, occurrenceZone) : "/command-center")}><ReturnArrow/></button>
         <button onClick={()=>setHistoryOpen(true)} aria-label="View conversation history" data-testid="button-history">Chats</button></div>
         <button aria-label="Return home" onClick={()=>journey.open("/command-center")}><Brand/></button>
         <div className="flex"><button aria-label="View saved plans" data-testid="button-my-plans" onClick={()=>setPlansOpen(true)}><BookmarkPlus/></button>
@@ -1051,6 +1099,13 @@ export function TalkItOutPage() {
         </Button>
 
         <input type="search" placeholder="Search chats" aria-label="Search chats" className="rounded-full border bg-transparent py-2 px-4 mb-3 w-full" value={historyQuery} onChange={e=>setHistoryQuery(e.target.value)}/>
+        <div className="text-xs mb-2 px-1" role="status">
+          {!ownerId?"Guest chats stay on this device.":archive.isError?
+          <button className="min-h-11" onClick={()=>archive.refetch()}>Account history unavailable · Retry</button>:
+          archive.isLoading?"Checking account chats…":"Save a chat to read and search it on your other devices. Unsaved changes stay here."}
+          {unsavedDevice&&<p role="alert">This device couldn’t keep the latest chat. Copy it before leaving.</p>}
+          {saveToAccount.isError&&<p role="alert">Couldn’t save. The device copy is still here. Check your connection or review the account version.</p>}
+        </div>
         {allCategories.length > 0 && (
           <div className="mb-3 flex flex-wrap gap-1.5">
             <button
@@ -1104,7 +1159,7 @@ export function TalkItOutPage() {
               ) : (
                 <>
                   <p className="text-sm">No saved conversations yet</p>
-                  <p className="text-xs mt-1 opacity-70">Chats you start here stay on this device</p>
+                  <p className="text-xs mt-1 opacity-70">Your first chat will appear here.</p>
                 </>
               )}
             </div>
@@ -1115,8 +1170,8 @@ export function TalkItOutPage() {
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-2">{label}</p>
                   <div className="space-y-1">
                     {sessions.map((session) => (
+                      <div key={session.id}>
                       <button
-                        key={session.id}
                         onClick={() => handleRestoreSession(session)}
                         disabled={isTyping}
                         className={`w-full text-left p-2.5 rounded-lg hover:bg-muted transition-colors ${
@@ -1127,7 +1182,7 @@ export function TalkItOutPage() {
                         <p className="text-sm font-medium text-foreground truncate">
                           {session.topicTitle ?? session.preview}
                         </p>
-                        {session.topicTitle && (
+                        {session.topicTitle && session.topicTitle !== session.preview && (
                           <p className="text-xs text-muted-foreground truncate mt-0.5">{session.preview}</p>
                         )}
                         <div className="flex items-center gap-2 mt-1 flex-wrap">
@@ -1146,6 +1201,14 @@ export function TalkItOutPage() {
                           ))}
                         </div>
                       </button>
+                      {ownerId && (session.accountId
+                        ? <small className="px-2.5 text-muted-foreground">Saved to account</small>
+                        : <button type="button" disabled={isTyping||saveToAccount.isPending}
+                            className="text-xs underline min-h-11 px-2.5"
+                            onClick={()=>saveToAccount.mutate(session)}>
+                          Save to account
+                        </button>)}
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -1274,6 +1337,17 @@ export function TalkItOutPage() {
         if (showLatest && scroll && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 24) setShowLatest(false);
       }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="dw-conversation-scroll">
         <div className="mx-auto max-w-2xl space-y-4 px-4 py-5">
+          {activity && isNewConversation && (
+            <section className="dw-panel" aria-label="Prepare for this activity">
+              <span className="dw-kicker">From your calendar</span>
+              <h2>{activity.title}</h2>
+              <p>{new Date(activity.startTime).toLocaleString(undefined,{weekday:"long",hour:"numeric",minute:"2-digit"})}</p>
+              {activity.description && <p className="whitespace-pre-wrap break-words">{activity.description}</p>}
+              {contextPlan ? <TogetherButton label="Start with DW" plan={contextPlan} /> :
+                contextGuideStatus && <small>{contextGuideStatus}</small>}
+              <small>Your draft is ready to edit. Nothing has been sent.</small>
+            </section>
+          )}
           {showWelcome && (
             <section className="flex flex-col items-center gap-2 pb-2 text-center" data-testid="chat-orb-header">
               <h2>What’s on your mind{user?.firstName?", "+user.firstName:""}?</h2>

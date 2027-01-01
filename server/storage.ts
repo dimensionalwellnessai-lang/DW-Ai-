@@ -1160,7 +1160,6 @@ export class DatabaseStorage implements IStorage {
       await tx.delete(importedDocumentItems).where(inArray(importedDocumentItems.documentId, tx.select({ id: importedDocuments.id }).from(importedDocuments).where(eq(importedDocuments.userId, id))));
       await tx.delete(importedDocuments).where(eq(importedDocuments.userId, id));
       await tx.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, id));
-      await tx.delete(conversations).where(eq(conversations.userId, id));
       await tx.delete(userFeedback).where(eq(userFeedback.userId, id));
       await tx.delete(weeklyFeedbackResponses).where(eq(weeklyFeedbackResponses.userId, id));
       await tx.delete(habitLogs).where(inArray(habitLogs.habitId, tx.select({ id: habits.id }).from(habits).where(eq(habits.userId, id))));
@@ -1172,6 +1171,7 @@ export class DatabaseStorage implements IStorage {
       await tx.delete(categoryEntries).where(eq(categoryEntries.userId, id));
       await tx.delete(aiSyncItems).where(inArray(aiSyncItems.sessionId, tx.select({ id: aiSyncSessions.id }).from(aiSyncSessions).where(eq(aiSyncSessions.userId, id))));
       await tx.delete(aiSyncSessions).where(eq(aiSyncSessions.userId, id));
+      await tx.delete(conversations).where(eq(conversations.userId, id));
       await tx.delete(interactionEvents).where(eq(interactionEvents.userId, id));
       await tx.delete(aiLearnings).where(eq(aiLearnings.userId, id));
       await tx.delete(dailyMoodCheckins).where(eq(dailyMoodCheckins.userId, id));

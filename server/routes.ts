@@ -1,3 +1,6 @@
+import { registerArchive } from "./routes/account-archive";
+import { recordMeal, recordPractice, staleOwner } from "./routes/record-once";
+import { registerOwnedSync } from "./routes/owned-sync";
 import { createCalendarOccurrence } from "./calendar-create";
 import { registerCalendarOccurrenceRoutes } from "./routes/calendar-occurrences";
 import {prepareChatSupport,isLocalChatRequest} from "./lib/chat-preflight";
@@ -1643,51 +1646,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/conversations/sync", requireAuth, async (req, res) => {
-    try {
-      const { conversations: guestConvos } = req.body;
-      if (!Array.isArray(guestConvos)) {
-        return res.status(400).json({ error: "conversations array required" });
-      }
-      
-      // Get existing conversations to check for duplicates
-      const existingConvos = await storage.getConversations(req.session.userId!);
-      const existingTitles = new Set(existingConvos.map(c => c.title));
-      
-      const results = [];
-      for (const convo of guestConvos) {
-        if (!convo.messages || convo.messages.length === 0) continue;
-        
-        // Skip if a conversation with same title already exists (simple dedup)
-        if (existingTitles.has(convo.title)) continue;
-        
-        // Validate and sanitize messages
-        const validatedMessages = convo.messages
-          .filter((m: any) => m && typeof m.content === "string" && ["user", "assistant"].includes(m.role))
-          .map((m: any) => ({
-            role: m.role,
-            content: m.content,
-            timestamp: m.timestamp || Date.now(),
-          }));
-        
-        if (validatedMessages.length === 0) continue;
-        
-        const conversation = await storage.createConversation({
-          userId: req.session.userId!,
-          title: convo.title || "Imported Chat",
-          category: convo.category || "general",
-          messages: validatedMessages,
-        });
-        results.push(conversation);
-        existingTitles.add(convo.title);
-      }
-      
-      res.json({ imported: results.length, conversations: results });
-    } catch (error) {
-      console.error("Sync conversations error:", error);
-      res.status(500).json({ error: "Failed to sync conversations" });
-    }
-  });
+  registerArchive(app, requireAuth);
 
   app.get("/api/conversations/:id", requireAuth, async (req, res) => {
     try {
@@ -1737,189 +1696,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/sync/sessions", requireAuth, async (req, res) => {
-    try {
-      const sessions = await storage.getSyncSessions(req.session.userId!);
-      res.json(sessions);
-    } catch (error) {
-      console.error("Get sync sessions error:", error);
-      res.status(500).json({ error: "Failed to get sync sessions" });
-    }
-  });
-
-  app.get("/api/sync/sessions/active", requireAuth, async (req, res) => {
-    try {
-      const session = await storage.getActiveSyncSession(req.session.userId!);
-      if (!session) {
-        return res.json(null);
-      }
-      const items = await storage.getSyncItems(session.id);
-      const groupedItems: Record<string, typeof items> = {};
-      const ungroupedItems: typeof items = [];
-      
-      for (const item of items) {
-        if (item.recurrenceGroupKey) {
-          if (!groupedItems[item.recurrenceGroupKey]) {
-            groupedItems[item.recurrenceGroupKey] = [];
-          }
-          groupedItems[item.recurrenceGroupKey].push(item);
-        } else {
-          ungroupedItems.push(item);
-        }
-      }
-      
-      res.json({ session, items, groupedItems, ungroupedItems });
-    } catch (error) {
-      console.error("Get active sync session error:", error);
-      res.status(500).json({ error: "Failed to get active sync session" });
-    }
-  });
-
-  app.post("/api/sync/sessions", requireAuth, async (req, res) => {
-    const parsed = insertAiSyncSessionSchema
-      .partial()
-      .safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return res.status(400).json(zodError(parsed.error));
-    }
-    try {
-      const session = await storage.createSyncSession({
-        userId: req.session.userId!,
-        conversationId: parsed.data.conversationId ?? null,
-        status: "processing",
-        totalItems: parsed.data.totalItems ?? 0,
-        sourceType: parsed.data.sourceType ?? "chat",
-      });
-      res.json(session);
-    } catch (error) {
-      console.error("Create sync session error:", error);
-      res.status(500).json({ error: "Failed to create sync session" });
-    }
-  });
-
-  app.get("/api/sync/sessions/:id", requireAuth, async (req, res) => {
-    try {
-      const session = await storage.getSyncSession(req.params.id);
-      if (!session) {
-        return res.status(404).json({ error: "Sync session not found" });
-      }
-      const items = await storage.getSyncItems(session.id);
-      res.json({ session, items });
-    } catch (error) {
-      console.error("Get sync session error:", error);
-      res.status(500).json({ error: "Failed to get sync session" });
-    }
-  });
-
-  app.patch("/api/sync/sessions/:id", requireAuth, async (req, res) => {
-    const parsed = aiSyncSessionUpdateSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return res.status(400).json({ error: "Invalid sync session payload", details: parsed.error.flatten() });
-    }
-    try {
-      const updated = await storage.updateSyncSession(req.params.id, parsed.data);
-      res.json(updated);
-    } catch (error) {
-      console.error("Update sync session error:", error);
-      res.status(500).json({ error: "Failed to update sync session" });
-    }
-  });
-
-  app.post("/api/sync/items", requireAuth, async (req, res) => {
-    const arraySchema = z.array(insertAiSyncItemSchema);
-    if (Array.isArray(req.body)) {
-      const parsed = arraySchema.safeParse(req.body);
-      if (!parsed.success) {
-        return res.status(400).json(zodError(parsed.error));
-      }
-      try {
-        const items = await storage.createSyncItems(parsed.data);
-        res.json(items);
-      } catch (error) {
-        console.error("Create sync items error:", error);
-        res.status(500).json({ error: "Failed to create sync items" });
-      }
-      return;
-    }
-
-    const parsed = insertAiSyncItemSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json(zodError(parsed.error));
-    }
-    try {
-      const item = await storage.createSyncItem(parsed.data);
-      res.json(item);
-    } catch (error) {
-      console.error("Create sync item error:", error);
-      res.status(500).json({ error: "Failed to create sync item" });
-    }
-  });
-
-  app.patch("/api/sync/items/:id", requireAuth, async (req, res) => {
-    const parsed = aiSyncItemUpdateSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return res.status(400).json({ error: "Invalid sync item payload", details: parsed.error.flatten() });
-    }
-    try {
-      const updated = await storage.updateSyncItem(req.params.id, {
-        ...parsed.data,
-        decidedAt: parsed.data.userDecision ? new Date() : undefined,
-      });
-      res.json(updated);
-    } catch (error) {
-      console.error("Update sync item error:", error);
-      res.status(500).json({ error: "Failed to update sync item" });
-    }
-  });
-
-  app.post("/api/sync/items/group/:sessionId/:groupKey/accept", requireAuth, async (req, res) => {
-    try {
-      await storage.updateSyncItemsByGroup(req.params.sessionId, req.params.groupKey, {
-        status: "accepted",
-        userDecision: "accepted",
-        decidedAt: new Date(),
-      });
-      
-      const items = await storage.getSyncItemsByGroup(req.params.sessionId, req.params.groupKey);
-      for (const item of items) {
-        if (item.itemType === "event" && item.startTime && item.title) {
-          const startTimeStr = item.startTime.toISOString();
-          const endTimeStr = item.endTime 
-            ? item.endTime.toISOString() 
-            : new Date(item.startTime.getTime() + 60 * 60 * 1000).toISOString();
-          await storage.createCalendarEvent({
-            userId: req.session.userId!,
-            title: item.title,
-            description: item.description || undefined,
-            startTime: startTimeStr,
-            endTime: endTimeStr,
-            isRecurring: !!item.recurrencePattern,
-            recurrenceRule: item.recurrencePattern || undefined,
-            dimensionTags: item.dimensionTags || undefined,
-          });
-        }
-      }
-      
-      res.json({ success: true, itemsAccepted: items.length });
-    } catch (error) {
-      console.error("Accept sync group error:", error);
-      res.status(500).json({ error: "Failed to accept sync group" });
-    }
-  });
-
-  app.post("/api/sync/items/group/:sessionId/:groupKey/reject", requireAuth, async (req, res) => {
-    try {
-      await storage.updateSyncItemsByGroup(req.params.sessionId, req.params.groupKey, {
-        status: "rejected",
-        userDecision: "rejected",
-        decidedAt: new Date(),
-      });
-      res.json({ success: true });
-    } catch (error) {
-      console.error("Reject sync group error:", error);
-      res.status(500).json({ error: "Failed to reject sync group" });
-    }
-  });
+  registerOwnedSync(app, requireAuth);
 
   app.post("/api/interactions", requireAuth, async (req, res) => {
     // Always trust the session for userId — never accept it from req.body.
@@ -7115,10 +6892,10 @@ Return only valid JSON, no other text.`;
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.errors[0].message });
       }
-      const session = await storage.createWorkoutSession({
-        userId: req.session.userId!,
-        ...parsed.data,
-      });
+      const owner = req.session.userId!;
+      if (staleOwner(req.body, owner)) return res.status(409).json({ error: "Check account and request ID" });
+      const session = await recordPractice({ userId: owner, ...parsed.data }, req.body.requestId);
+      if (!session) return res.status(409).json({error:"Workout request changed or plan unavailable"});
       res.status(201).json(session);
     } catch (error) {
       console.error("Create workout session error:", error);
@@ -8604,7 +8381,9 @@ Return ONLY the JSON array, no other text. Return 3-5 relevant results.`
         ...req.body,
         userId: req.session.userId!,
       });
-      const log = await storage.createMealLog(data);
+      if (staleOwner(req.body, req.session.userId!)) return res.status(409).json({ error: "Check account and request ID" });
+      const log = await recordMeal(data, req.body?.requestId);
+      if (!log) return res.status(409).json({error:"Meal request changed or plan unavailable"});
       res.json(log);
     } catch (error) {
       if (error instanceof z.ZodError) {
