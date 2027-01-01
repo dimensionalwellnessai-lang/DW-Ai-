@@ -19,7 +19,7 @@ if (process.env.DWAI_DISPOSABLE_DB !== "YES" ||
 function client() {
   const cookies = new Map();
   let csrf;
-  async function request(path, method = "GET", body, expected = 200,expectedOwner) {
+  async function request(path, method = "GET", body, expected = 200,expectedOwner, omitCsrf = false) {
     const url = new URL(path, origin);
     if (url.origin !== origin.origin) throw new Error("Nonlocal request refused");
     const response = await fetch(url, {
@@ -28,7 +28,7 @@ function client() {
         ...(directHttps ? {} : {"x-forwarded-proto": "https"}),
         ...(cookies.size ? {cookie: [...cookies].map(([k,v]) => `${k}=${v}`).join("; ")} : {}),
         ...(expectedOwner?{"x-dwai-owner":expectedOwner}:{}),
-        ...(csrf ? {"x-csrf-token": csrf} : {}),
+        ...(csrf && !omitCsrf ? {"x-csrf-token": csrf} : {}),
         ...(body === undefined ? {} : {"content-type": "application/json"}),
       },
       ...(body === undefined ? {} : {body: JSON.stringify(body)}),
@@ -332,6 +332,10 @@ for (const endpoint of ["/api/import/upload","/api/import/analyze/"+randomUUID()
   assert.match(refusal.error,/unavailable in local mode/);
 }
 console.log("PASS private profile opt-in, separate accounts, opt-out, export owner and local document guards");
+const unknownToken = await owner.request("/api/calendar","POST",{},403,ownerAccount.id,true);
+assert.equal(unknownToken.message,"invalid csrf token");
+assert.equal((await owner.request("/api/auth/me")).user.id,ownerAccount.id);
+console.log("PASS missing CSRF is readable JSON, session usable after refusal");
 const chartPath="/api/astrology/chart";
 const birth={birthDate:"1992-03-08",birthTime:"07:30",expectedOwner:ownerAccount.id};
 await newcomer.request(chartPath,"POST",birth,409);

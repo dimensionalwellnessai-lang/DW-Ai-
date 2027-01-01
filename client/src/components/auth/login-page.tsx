@@ -148,7 +148,8 @@ export function LoginPage() {
       const copied = current?.user?.id && current.user.id === created.user?.id
         ? copySelectedGuestWork(current.user.id, selection) : [];
       setShowDemoFallback(false);
-      toast({
+      // Keep transfer notices. A generic confirmation covered first-use controls.
+      if (selection.length || guestMessageCount || availableGuestWork.length) toast({
         title: "Account created",
         description: copied.length < selection.length
           ? "Some work couldn’t be copied. Your guest originals are still in this tab."

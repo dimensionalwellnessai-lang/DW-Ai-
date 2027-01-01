@@ -1,5 +1,6 @@
 /* The same daypart follows you into planning. Calendar keeps its own tabpanel
    scroll. Longer plans use document scroll so returning to an outcome works. */
+.dw-calendar-editor,
 .app-shell.dw-planning,
 .app-shell.dw-immersive .dw-chat {
   --background: 185 89% 10%;
@@ -367,4 +368,36 @@
 .dw-plan-bar button:hover,
 .dw-plan-title button:hover {
   background: #80808020;
+}
+
+/* Radix mounts the calendar sheet outside the page's daypart container. */
+.ios-modal-surface.dw-calendar-editor {
+  color: hsl(var(--foreground));
+  background: linear-gradient(165deg, #124a50, #052c32 64%);
+  border: 1px solid #83c2bd66;
+  overscroll-behavior: contain;
+  scroll-padding-block: 1rem 4rem;
+  --ring: 150 83% 81%;
+  --destructive: 10 100% 84%;
+}
+.dw-calendar-editor h2 {
+  padding-inline: 1.4rem;
+  font: 600 1.65rem/1.1 Georgia, serif;
+}
+.dw-calendar-editor :is(input:not([type=checkbox]), select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  font-size: max(1rem, 16px);
+  background: #04282e;
+  color: inherit;
+}
+.dw-calendar-editor fieldset > .grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.2rem), 1fr));
+}
+.dw-calendar-editor button[type=submit] {
+  background: #9df8ce;
+  color: #062b31;
+  min-height: 44px;
+  border-radius: 2rem;
 }

@@ -215,12 +215,15 @@ app.use((req, res, next) => {
     console.error("[plaid] Failed to start sync scheduler:", err);
   }
 
-  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-    const status = err.status || err.statusCode || 500;
-    const message = err.message || "Internal Server Error";
-
-    res.status(status).json({ message });
-    throw err;
+  app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) return next(err);
+    const code = err?.status ?? err?.statusCode;
+    const status = Number.isInteger(code) && code >= 400 && code < 600 ? code : 500;
+    if (status >= 500) console.error("[http] Request failed", status);
+    const message = status >= 500 ? "Internal Server Error" : err?.message || "Request failed";
+    // Rethrowing after res.json makes Express close the connection mid-response.
+    // WebKit needs the complete 403 JSON to refresh its CSRF token and retry.
+    res.set("Cache-Control", "no-store").status(status).json({ message });
   });
 
   // importantly only setup vite in development and after

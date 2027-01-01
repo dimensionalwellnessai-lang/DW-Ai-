@@ -49,10 +49,12 @@ export default function LocalPoseCoach({ video, move }: {
           side = bend?.side;
           const angle = bend?.angle ?? null;
           estimate = trackRep(move, estimate, angle);
-          track(angle!==null);
+          track(estimate.phase !== "waiting");
           setReps(estimate.reps);
           setStatus(poses.length>1 ? "More than one person is visible. Rep counting is paused." : angle === null
             ? "Step back or turn sideways so the camera can see the joints."
+            : estimate.phase === "waiting"
+              ? "Waiting for a clear starting position. Adjust the camera angle or log reps manually."
             : estimate.phase === "bent"
               ? "Return to your starting position when comfortable."
               : "Move at your own pace.");

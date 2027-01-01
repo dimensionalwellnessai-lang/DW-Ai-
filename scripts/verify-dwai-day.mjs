@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile, lstat, rename } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium } from "playwright";
+import { chromium, expect } from "@playwright/test";
 
 const origin = new URL(process.env.DWAI_HTTP_ORIGIN ?? "http://localhost:55470");
 const database = new URL(process.env.DATABASE_URL ?? "postgres://invalid");
@@ -265,6 +265,10 @@ try {
   stage="move the paused activity without losing its source";
   await buttons("Edit event").tap();
   const edit = page.getByRole("dialog",{name:"Edit event"});
+  await expect(edit.getByRole("heading", {name:"Edit event"})).toBeFocused();
+  await capture("edit-before-keyboard");
+  await page.keyboard.press("Tab");
+  await expect(edit.getByLabel("Title",{exact:true})).toBeFocused();
   await edit.getByLabel("Start time",{exact:true}).fill("18:15");
   await edit.getByLabel("End time",{exact:true}).fill("18:40");
   await edit.getByRole("button",{name:"Save event",exact:true}).tap();

@@ -304,6 +304,13 @@ function FirstRunGuard({ children }: { children: React.ReactNode }) {
   const onboardingRoutes = ["/onboarding", "/enhanced-onboarding", "/voice-onboarding"];
   const isOnOnboardingRoute = onboardingRoutes.includes(location);
 
+  // The device-only guest already chose local tools. Online setup would
+  // offer unavailable sign-in and live voice, and Skip would open chat.
+  // Keep actual onboarding state untouched for future connected sessions.
+  if (isBundledIOS()) {
+    return isOnOnboardingRoute ? <Redirect to="/command-center" replace /> : <>{children}</>;
+  }
+
   if (!setupComplete && !isOnOnboardingRoute) {
     const selectedVersion = getOnboardingRouteVersion(
       user?.onboardingVersion ?? null,
@@ -351,6 +358,7 @@ function HomeRedirect() {
   const { user, isLoading } = useAuth();
   if (isLoading) return <PageLoadingFallback />;
 
+  if (isBundledIOS()) return <Redirect to="/command-center" replace />;
   if (!user?.onboardingCompleted && !isOnboardingComplete(user?.id)) {
     const selectedVersion = getOnboardingRouteVersion(
       user?.onboardingVersion ?? null,

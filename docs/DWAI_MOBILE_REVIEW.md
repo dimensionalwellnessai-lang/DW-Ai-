@@ -1,5 +1,62 @@
 # DWAI mobile review · Draft #327
 
+**Hold the phone trial.** This pass starts at 84113647. The isolated HTTPS route worked in native WebKit. The shipping configuration still serves local device tools. There is no live backend URL or test certificate in this change. No physical installation, provider request, personal input, release or purchase was made.
+
+## Current evidence
+
+| Area | Observation | Remaining check |
+| --- | --- | --- |
+| iOS simulator | Passed 11 connected checks on a clean repeat, including two cold app restarts. A separate rebuilt offline guest started on lake Home. | Review an authorized connected target before any signed device trial. |
+| Server and browser | Production build and TypeScript passed. 1,245 tests passed in 135 files, one private fixture skipped. Real local HTTP, media fallback and fictional day journeys passed across this change set. | Native coverage is limited to the steps below. Recheck the final web changes on iOS. |
+| Camera | Local MediaPipe inference on original generated figures counted 8 of 8 centered and 6 of 8 shifted reps. No extra count across eight full-frame interruptions. | One shifted squat sequence missed both reps. The framing check remains red. No real lens, body, form judgment, or camera coaching quality claim. |
+| Voice and AI | The isolated server refused provider access. Browser tests exercised generated tracks, local WebRTC negotiation, microphone denial, interruption and cleanup with simulated transcript events. | Live answer quality, audio routing, natural speech, latency and real interruptions have no live result. |
+| Becoming Me | All 90 standard lessons now have distinct worked examples at the most guided level. Examples stay out of reflection and do not attach to an unrelated lesson with the same day number. Tests check the default content map and unchanged progress. | The browser exercise covers practice, four missed days, return and explicit completion once. No 90-day behavior or learning outcome is inferred. |
+
+## Native method and limits
+
+Xcode 26.3, iOS 26.2 SDK, x86_64 Debug, no signing, iPhone 16 simulator on iOS 18.3.1. Built the verified source from its archive using private copies of matching local dependencies. The native product identifier differs from the Capacitor config ID, so launch used the identifier from the compiled Info.plist.
+
+A disposable copy changed only its Capacitor server URL to `https://127.0.0.1:24720`. It served the compiled client and API together with PostgreSQL 17.8 on a separate local port. The test used a one-day local CA trusted inside that simulator only, a server certificate for loopback, restrictive CSP, blocked external connections and a same-origin diagnostic script. No TLS validation bypass, Mac trust or production transport changes. The server, cluster, simulator, keys, CA and build copies were stopped or removed after verification.
+
+The initial missing-CSRF check sometimes reached WebKit as a connection or JSON error. Express was rethrowing after issuing its response. The corrected middleware returns the JSON error once, redacts internal errors and defers to Express only for started responses. A clean run exercised the real compiled web controls with scripted DOM actions and read-back assertions. The exercise did not rely on camera, speech, simulator typing speed or OS gestures.
+
+1. Entered through terms and guest setup. Created an unsent guest draft, registered through the form and verified authenticated JSON with a Secure, HttpOnly session cookie.
+2. Confirmed the account chat and server conversations excluded the guest draft. A raw POST missing CSRF returned a readable 403. An authorized request created a fictional workout.
+3. Opened the workout through Calendar, started it, completed step one and paused. Moved it from 18:00 to 18:15 in the editor. Its identifier and step index remained unchanged.
+4. Dropped the socket for an identified Calendar read, including WebKit retries, then recovered on the next read. This tested a transport interruption. OS airplane mode was outside the test.
+5. Terminated and relaunched. Home showed the moved time and resumed step two. Reporting completion once resulted in one calendar outcome, one workout record, analytics total one and one visible row in Master Life Plan review.
+6. Signed out in the menu, recovered the guest draft, cold-launched again and confirmed 401 before signing back in through the form. A second fictional account received 404 on reading, editing and deleting the first account’s event. The first account retained the original title and one workout. Both accounts were signed out.
+7. A fresh device-only run uncovered a redirect through unavailable online onboarding. Skip led to chat. The rebuilt guest path now reaches Home after disclosure and consent without marking connected onboarding complete. The scripted guest walkthrough used no prefilled setup markers.
+
+**Evidence boundaries.** The private gallery contains 17 original simulator PNGs with per-file hashes. Its SHA-256 is `d7de24ff36fb17715a7ff17b2cef4f2f67e48edb1c5c4679016355029bf1d4c3`. Frames 1–12 use the 84113647 client and the corrected server. Frames 13–15 show the old offline detour. Frames 16–17 show the fixed bundled guest start. The later Calendar sheet, registration feedback, practice content and estimator updates received separate cloud checks. The Calendar browser check verified focus starts on the dialog heading and Tab goes to the title without autofocus on the input. Actual soft keyboard overlap still requires a device check. Unsigned debug success does not establish production connectivity. The native capture delegate restricts permission prompts to the bundled local top frame. The temporary HTTPS page could not test native capture. Preserve restrictive origins when designing an authorized connected setup.
+
+## Real model check
+
+[Google’s Pose Landmarker documentation](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker) links the [Lite model card](https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite) specifying Apache 2.0, 5,777,746 bytes and SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`. The single [Google-hosted float16 v1 file](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task) matched both before loading. It was used only in isolated cloud scratch. No model binary is included in this revision.
+
+With that verified file set as `DWAI_POSE_MODEL_PATH` and Chromium as `DWAI_CHROMIUM_PATH`, run `node --import tsx scripts/verify-dwai-pose.mjs`. Repeat with `DWAI_POSE_SHIFTED=1` for a separate framing check. The script uses Tasks Vision 0.10.32 CPU/WASM with all browser resources fulfilled locally. It runs the actual detector, limb selection and rep logic separately from camera hardware and app capture. Each generated sequence has 56 frames, two labeled full cycles, a bend, four blank frames, then a return. Mirroring is a pixel transform and cannot establish lens or orientation correctness.
+
+| Framing | Curl | Reflected curl | Mini squat | Reflected mini squat |
+| --- | --- | --- | --- | --- |
+| First centered run | 0/2 | 0/2 | 0/2 | 0/2 |
+| Centered after calibration | 2/2 | 2/2 | 2/2 | 2/2 |
+| Separate run at 88% scale, translated 36 px right and 46 px down | 2/2 | 2/2 | **0/2** | 2/2 |
+
+The estimated extension sometimes remained just below 155 degrees. A stable three-frame hold at 150–155 degrees can establish a starting position, while retaining the required angular excursion. Lost joints and side changes reset partial cycles. On the missed sequence the angle stayed around 148 degrees. The coach now explains when it is waiting for a usable starting position and offers manual entry. An unconfirmed zero is hidden. Do not extrapolate percentages to real people. Next compare independent annotated clips, partial occlusion, two people, clothing, different mobility ranges, real lenses and orientations. Check both false positives and misses before relying on counts.
+
+## Minimum live test requiring separate authorization
+
+Use a dedicated test project, synthetic account and no release credentials. Confirm provider terms, model access, active endpoint prices, allowed test audio, app quota and a maximum spend before enabling any calls. Keep connections, tools, real accounts, production data, image uploads, extra retries and provider fallbacks disabled. No key values belong in logs or chat. These are proposed tests with **zero live calls so far**.
+
+- **Text.** Use the existing `POST /api/chat/smart` path with direct OpenAI and `DW_AI_MODEL_CHAT=gpt-4o-mini` only. Inspect the routed model and request count before the test. Try a moved appointment, a corrected fictional allergy during a recipe swap, a request to listen without advice, and a request for space. Check correction, attribution, the absence of unauthorized changes, and isolation in a second user session. Local deterministic replies cannot count as generated replies.
+- **Voice.** An authorized account uses `POST /api/realtime/session` to obtain an ephemeral session from `/v1/realtime/client_secrets`. The browser negotiates WebRTC at `/v1/realtime/calls` with `gpt-realtime`, voice `shimmer`, and `gpt-4o-mini-transcribe`. Use a short approved fictional recording or consenting tester. Ask for a different lesson pace, interrupt mid-answer, mute, then end. Verify transcription, one turn per utterance, time to first audio, no private context by default and no active tracks after stopping. Device microphone and speaker behavior remain separate.
+- **Cost envelope.** Published USD rates per million tokens for [text](https://developers.openai.com/api/docs/models/gpt-4o-mini), [realtime](https://developers.openai.com/api/docs/models/gpt-realtime) and [transcription](https://developers.openai.com/api/docs/models/gpt-4o-mini-transcribe). Under aggregate limits of 40k/4k text input/output at $0.15/$0.60, cost is $0.0084. Realtime 12k/1k text at $4/$16 and 1k/1.5k audio at $32/$64 costs $0.192. Transcription 1k audio, 1k text input and 500 text output at $3/$1.25/$5 costs $0.00675. Combined estimate is $0.20715 before taxes or markup. This assumes no other calls, paid tools or retries. Context and transcription are billed, so wall time alone cannot cap costs. Proposed maximum $0.25 for this smoke test only. Do not run unless limits can be enforced, or obtain a revised ceiling. No charges have been authorized.
+- **Separate gates.** Approve a connected test architecture and trusted backend, then dedicated provider use with the budget and consent above. Device installation, hardware permission tests and any camera uploads require separate approval. A live smoke test alone cannot certify all nine modes, quality, safety or release readiness.
+
+---
+
+## Historical evidence · 84113647
+
 This checkpoint follows f66083b2. **Phone trial remains on hold.** The browser checks use fictional accounts, disposable PostgreSQL and loopback networking. A temporary iOS simulator ran an unsigned debug build with network restrictions and test instrumentation. No physical device, live provider, production data, public deployment or paid call was involved.
 
 ## Native findings and corrections
@@ -23,7 +80,7 @@ This checkpoint follows f66083b2. **Phone trial remains on hold.** The browser c
 
 | Area | Evidence and limits |
 | --- | --- |
-| Build and regression | TypeScript, production build and 1,241 tests across 134 files passed. One optional private-data check was skipped. The client build warns about large chunks. Provider unit tests use doubles. |
+| Build and regression | TypeScript, production build and the earlier regression suite passed. One optional private-data check was skipped. The client build warns about large chunks. Provider unit tests use doubles. |
 | Conversations and AI | `verify-dwai-http.mjs` checked all nine private support choices, quiet and resume, a guided contextual question that retains the step, and recovery with a stale revision. Unit tests check chat routing, voice authorization, consent and the provider request format. These checks cannot assess generated answers. |
 | Speech and dictation | `verify-dwai-media.mjs` checked real refusals from the local-only server, typing fallback, mic denial, retry, mute, duplicate transcript handling, disconnect and cleanup. Chromium exchanged local SDP offers and answers. Channel events, transcript text, recognition and tokens were simulated. MediaRecorder used synthetic audio. Dictation kept the draft, sent no chat and canceled on exit. |
 | Camera and movement | The media journey used generated video frames for front/rear switching, single-lens fallback, retry, disconnect and page exit. The model was unavailable and the preview said so. No photo upload. An addressed discomfort command stopped the timer, mic commands and camera, with no extra set. Component tests use synthetic joint positions to check rep estimates, interrupted tracking, a second person, frozen video, restart and release. The local estimator supports curls and mini squats only. |

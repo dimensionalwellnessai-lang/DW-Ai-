@@ -1,3 +1,4 @@
+import { practiceExample } from "./practice-examples";
 import { useState } from "react";
 import { useDevice } from "./data";
 import { ReadAloud } from "./Scene";
@@ -10,14 +11,6 @@ import { calendarLocalDate } from "@/lib/calendar-view";
 const pace = ["Walk me through it", "I know the basics", "Give me a challenge"] as const;
 type Level = (typeof pace)[number];
 type Try = { level: Level; note: string; date: string; phase: "practice" | "reflect" };
-const examples: Partial<Record<number, string>> = {
-  1: "On a busy morning, putting my keys by the door helps. Checking messages before I get ready slows me down.",
-  2: "Instead of “be more confident,” try “ask a question in a meeting.” What would someone see you doing?",
-  3: "You might value rest and still feel expected to answer work messages at night. Where do your priorities differ?",
-  4: "Count practice sessions you chose to start. Whether you get the promotion is partly outside your control.",
-  5: "Working late could affect dinner plans. Which two parts of your own day tend to change together?",
-  6: "If a habit worked on a quiet day, what would make it possible on a busy one?",
-};
 export function LessonPractice({ lesson }: { lesson: JourneyLesson }) {
   const { user } = useAuth(),
     nav = useJourneyNavigation();
@@ -37,7 +30,7 @@ export function LessonPractice({ lesson }: { lesson: JourneyLesson }) {
       : draft.level === pace[2]
         ? "Choose a harder situation. How would you apply the idea there?"
         : "Start with a situation you know.";
-  const example = draft.level === pace[0] && examples[lesson.day];
+  const example = !reflecting && draft.level === pace[0] && practiceExample(lesson);
   const update = (change: Partial<Try>) => set({ ...draft, ...change, date: today });
   if (!show)
     return (

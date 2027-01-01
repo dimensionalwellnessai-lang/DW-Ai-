@@ -107,3 +107,11 @@ it("keeps a missing model local until the user requests a download", async () =>
   expect(model).toHaveBeenLastCalledWith(expect.stringContaining("https://storage.googleapis.com/"),
     expect.objectContaining({credentials:"omit",referrerPolicy:"no-referrer"}));
 });
+
+it("does not show a measured zero while waiting for a usable starting position", () => {
+  frames("bent");
+  expect(screen.getByRole("status")).toHaveTextContent("log reps manually");
+  expect(screen.queryByText(/Estimated reps/)).toBeNull();
+  frames("straight");
+  expect(screen.getByText("0")).toBeVisible();
+});

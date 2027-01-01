@@ -48,6 +48,7 @@ export function CalendarEventComposer({ date, event, occurrenceOnly = false, onC
   const [until, setUntil] = useState(occurrenceOnly ? "" : event?.recurrenceEndDate?.slice(0, 10) ?? "");
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const request = useRef<{ draft: string; id: string }>();
 
   async function save() {
@@ -102,9 +103,20 @@ export function CalendarEventComposer({ date, event, occurrenceOnly = false, onC
 
   return (
     <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto" aria-busy={saving}>
+      <DialogContent
+        className="dw-calendar-editor overflow-y-auto"
+        aria-busy={saving}
+        onOpenAutoFocus={e => {
+          // Announce the dialog first. Focusing the title input immediately
+          // selects its contents and opens the iOS keyboard over the times.
+          if (heading.current) {
+            e.preventDefault();
+            heading.current.focus({ preventScroll: true });
+          }
+        }}
+      >
         <DialogHeader>
-          <DialogTitle>{occurrenceOnly ? "Edit this occurrence" : event?.isRecurring ? "Edit series" : event ? "Edit event" : "Add event"}</DialogTitle>
+          <DialogTitle ref={heading} tabIndex={-1}>{occurrenceOnly ? "Edit this occurrence" : event?.isRecurring ? "Edit series" : event ? "Edit event" : "Add event"}</DialogTitle>
           <DialogDescription>{occurrenceOnly ? "Apply these changes to the selected occurrence." : "Set the time and include what you want to do with DW."}</DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={e => { e.preventDefault(); void save(); }}>
