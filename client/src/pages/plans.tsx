@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "wouter";
+import {JourneyLink as Link} from "@/lib/journey-navigation";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Plus, FileText, Archive, CheckCircle, Sparkles, Clock } from "lucide-react";
 
@@ -76,7 +76,7 @@ export default function PlansPage() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
 
-  const { data: plans = [], isLoading } = useQuery<Project[]>({
+  const { data: plans = [], isLoading,isError,isPaused,refetch } = useQuery<Project[]>({
     queryKey: ["/api/plans"],
   });
 
@@ -128,7 +128,7 @@ export default function PlansPage() {
   return (
     <div className="flex flex-col h-full bg-background">
       <PageHeader
-        title="My Plan"
+        title="Projects"
         rightContent={
           <Button
             size="sm"
@@ -137,16 +137,22 @@ export default function PlansPage() {
             data-testid="button-new-plan"
           >
             <Plus className="w-4 h-4" />
-            New plan
+            New project
           </Button>
         }
       />
 
-      <PlanHubNav />
+
 
       <div className="flex-1 overflow-auto">
         <div className="p-4 max-w-3xl mx-auto pb-12 space-y-4">
-          {/* Filter chips */}
+          <section className="dw-collection">
+            <h2>{!plans.length?"What are you working toward?":"Pick up a project"}</h2>
+            <p>Keep the steps, notes and DW conversation for one project together.</p>
+            <nav><Link href="/my-life?view=areas">Master Life Plan ›</Link><Link href="/calendar">Calendar ›</Link></nav>
+            <details><summary>Other planning tools</summary><PlanHubNav /></details>
+          </section>
+          {plans.length>0&&<details><summary className="cursor-pointer py-3">Filter projects · {filter}{showArchived?" · including done":""}</summary>
           <div className="flex flex-wrap items-center gap-2">
             {(["active", "parked", "all"] as const).map((f) => (
               <Button
@@ -175,14 +181,15 @@ export default function PlansPage() {
             </Button>
           </div>
 
-          {isLoading ? (
+          </details>}
+          {isError||isPaused?<div role="alert">Couldn’t load projects. <Button onClick={()=>void refetch()}>Retry</Button></div>:isLoading ? (
             <div className="text-center text-muted-foreground py-12">Loading your plans…</div>
-          ) : visible.length === 0 ? (
+          ) : plans.length===0 ? null:visible.length === 0 ? (
             <div className="text-center py-16 text-muted-foreground space-y-3">
               <FileText className="w-12 h-12 mx-auto opacity-50" />
-              <p>No plans here yet.</p>
+              <p>No matching projects. Try another filter.</p>
               <Button onClick={() => setCreateOpen(true)} className="gap-2" data-testid="button-empty-create">
-                <Plus className="w-4 h-4" /> Create your first plan
+                <Plus className="w-4 h-4" /> Create another project
               </Button>
             </div>
           ) : (

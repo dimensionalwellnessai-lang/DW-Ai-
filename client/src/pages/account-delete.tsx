@@ -30,13 +30,15 @@ export default function AccountDeletePage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const [confirmed, setConfirmed] = useState(false);
+  const [confirmedOwner,confirm]=useState<string>();
+  const confirmed=!!user?.id&&confirmedOwner===user.id;
+  const setConfirmed=(value:boolean)=>confirm(value?user?.id:undefined);
   const [showFinalDialog, setShowFinalDialog] = useState(false);
 
   const deleteAccountMutation = useMutation({
     mutationFn: async (_ownerId: string) => {
       const response = await fetch("/api/auth/delete-account", {
-        method: "DELETE",
+        method: "DELETE",headers:{"X-DWAI-Owner":_ownerId},
         credentials: "include",
       });
       
@@ -67,7 +69,8 @@ export default function AccountDeletePage() {
 
   const handleExportData = async () => {
     try {
-      const data = await collectAccountExport(fetch, user?.id);
+      if(!user?.id)throw Error("Sign in first");
+      const data = await collectAccountExport(fetch, user.id);
       if (!data.exportStatus.availableSections.length) {
         throw new Error("No export sections are available");
       }
@@ -78,7 +81,7 @@ export default function AccountDeletePage() {
       const url = URL.createObjectURL(dataBlob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `fts-data-export-${new Date().toISOString().split('T')[0]}.json`;
+      link.download = `dwai-data-export-${new Date().toISOString().split('T')[0]}.json`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -114,7 +117,7 @@ export default function AccountDeletePage() {
 
   const handleFinalConfirm = () => {
     setShowFinalDialog(false);
-    if (user?.id) deleteAccountMutation.mutate(user.id);
+    if (confirmed && confirmedOwner) deleteAccountMutation.mutate(confirmedOwner);
   };
 
   return (
@@ -230,7 +233,7 @@ export default function AccountDeletePage() {
       </main>
       </div>
 
-      <AlertDialog open={showFinalDialog} onOpenChange={setShowFinalDialog}>
+      <AlertDialog open={confirmed&&showFinalDialog} onOpenChange={setShowFinalDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>

@@ -34,14 +34,14 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   // Private data, token routes, and third-party resources stay on the network.
-  if (url.origin !== self.location.origin || url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
+  if (url.origin !== self.location.origin || url.pathname === '/api' || url.pathname.startsWith('/api/') || url.pathname.startsWith('/accountability/accept-invite/')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).catch(async () => {
       const cache = await caches.open(CACHE_NAME);
       return await cache.match(APP_SHELL) ?? Response.error();
     }));
-  } else if (url.pathname.startsWith('/assets/') || publicFiles.has(url.pathname)) {
+  } else if (!url.search && (url.pathname.startsWith('/assets/') || publicFiles.has(url.pathname) || /^\/home-scene\/(morning|midday|evening|night)\.webp$/.test(url.pathname))) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
       const saved = await cache.match(request);

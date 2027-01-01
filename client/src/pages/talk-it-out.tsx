@@ -1667,14 +1667,15 @@ export function TalkItOutPage() {
               rows={1}
               data-testid="input-talk-message"
             />
-            <VoiceModeButton
-              onTranscript={(text) => { stopSpeaking(); handleVoiceSend(text); }}
+            {localOnly===false && !voiceConvOpen && <VoiceModeButton
+              key={ownerId??"guest"}
+              onTranscript={(text) => { stopSpeaking(); setInput((input+" "+text).trim()); requestAnimationFrame(()=>inputRef.current?.focus()); }}
               onError={(error) => toast({ title: "Voice input", description: error, variant: "destructive" })}
               onStateChange={(state) => setIsListening(state === "recording")}
               disabled={isTyping}
               size="icon"
               className="h-11 w-11 shrink-0 rounded-full"
-            />
+            />}
             <Button
               type="button"
               onClick={handleSend}
@@ -1785,6 +1786,9 @@ export function TalkItOutPage() {
       {/* Full-screen voice conversation mode */}
       {voiceConvOpen && (
         <DWVoiceConversation
+          key={ownerId??"guest"}
+          ownerId={ownerId}
+          live={localOnly===undefined?undefined:!localOnly}
           messages={messages}
           userContextSummary={(() => {
             const name = (user?.firstName || user?.username || "").trim();
@@ -1808,6 +1812,11 @@ export function TalkItOutPage() {
           }}
           onClose={() => {
             setVoiceConvOpen(false);
+            if(entry.has("voice")){
+              entry.delete("voice");
+              journey.replace("/talk"+(entry.size?"?"+entry.toString():""));
+            }
+            requestAnimationFrame(()=>inputRef.current?.focus());
             stopSpeaking();
             setTimeout(() => {
               messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });

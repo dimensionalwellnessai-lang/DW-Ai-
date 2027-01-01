@@ -1,3 +1,4 @@
+import {isMovementStop,movementStopAdvice} from "@shared/movement-stop";
 import {resolveSupportContext,limitedSupportReply} from "./support-chat";
 import {left,type Session} from "@shared/together";
 import {supportModeLabels,type SupportMode} from "@shared/support-modes";
@@ -8,6 +9,7 @@ export async function answerGuided(userId:string,s:Session,message:string,allowM
   const t=message.toLowerCase();
   const metadata={modes:ctx.decision.modes,supportChanged:ctx.changed};
   const local=(text:string):GuidedReply=>({text,source:"local",...metadata});
+  if(s.plan.kind==="workout"&&isMovementStop(message))return local(movementStopAdvice(message));
   if(ctx.reply)return local(ctx.reply+" Your activity and timers stay as they were.");
   if(!step)return local("The last saved step has been reviewed. Your note and reported outcomes remain unchanged. You can start another activity when ready.");
   // These answers use only the saved plan. Never infer an ingredient, physical

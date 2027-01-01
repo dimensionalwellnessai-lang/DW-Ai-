@@ -27,21 +27,21 @@ export default function AcceptInvitePage() {
   const token = params?.token ?? "";
   const [, navigate] = useLocation();
   const { toast } = useToast();
-  const { user, isAuthenticated, isLoading: authLoading, isFetching } = useAuth();
+  const { user, isAuthenticated, isLoading: authLoading, isFetching,sessionUnavailable,refetch:retryAuth } = useAuth();
   const [result, setResult] = useState<{ token: string; status: "accepted" | "declined" } | null>(null);
   const outcome = result?.token === token ? result.status : null;
   const tokenPath = encodeURIComponent(token);
 
   // If the user is not logged in, redirect to login with a return URL
   useEffect(() => {
-    if (!authLoading && !isFetching && !isAuthenticated && tokenPath) {
+    if (!sessionUnavailable && !authLoading && !isFetching && !isAuthenticated && tokenPath) {
       const search = new URLSearchParams({ returnTo: `/accountability/accept-invite/${tokenPath}` });
       navigate(`/login?${search}`, { replace: true });
     }
-  }, [authLoading, isFetching, isAuthenticated, navigate, tokenPath]);
+  }, [sessionUnavailable,authLoading, isFetching, isAuthenticated, navigate, tokenPath]);
 
   // Look up the invite details
-  const { data: invite, isLoading, isError } = useQuery<InviteInfo>({
+  const { data: invite, isLoading, isError,isPaused,refetch } = useQuery<InviteInfo>({
     queryKey: [`/api/accountability/partner/invite/${tokenPath}`, user?.id],
     queryFn: async () => (await apiRequest("GET", `/api/accountability/partner/invite/${tokenPath}`)).json(),
     enabled: !!tokenPath && isAuthenticated,
@@ -85,6 +85,7 @@ export default function AcceptInvitePage() {
   });
 
   // ── Loading ────────────────────────────────────────────────────────────────
+  if (sessionUnavailable||isPaused)return <div role="alert" className="p-6">Couldn’t verify this invitation. Reconnect and check your account. <Button onClick={()=>sessionUnavailable?void retryAuth():void refetch()}>Retry</Button></div>;
   if (authLoading || !isAuthenticated || isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -141,10 +142,11 @@ export default function AcceptInvitePage() {
         <Card className="w-full max-w-md text-center">
           <CardContent className="pt-8 pb-8 space-y-4">
             <XCircle className="w-16 h-16 text-destructive mx-auto" />
-            <h2 className="text-2xl font-bold">Invite not found</h2>
+            <h2 className="text-2xl font-bold">Couldn’t open this invitation</h2>
             <p className="text-muted-foreground">
               This link may already have been used. Sign in with the email address that received the invitation.
             </p>
+            <Button onClick={()=>void refetch()}>Retry invitation</Button>
             <Button variant="outline" onClick={() => navigate("/")} className="w-full">
               Go to Home
             </Button>

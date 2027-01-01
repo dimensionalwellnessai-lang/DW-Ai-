@@ -1,3 +1,4 @@
+import { useWorkoutCamera,cameraLabels } from "@/hooks/use-workout-camera";
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Camera, SwitchCamera, Upload } from "lucide-react";
@@ -31,48 +32,17 @@ export function CameraView({
   move?: CoachedMove;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
-  const [front, flip] = useState(!capture),
-    [on, start] = useState(false),
-    [ready, setReady] = useState(false),
-    [error, fail] = useState("");
-  useEffect(() => {
-    if (!on) return;
-    let active = true,
-      stream: MediaStream | undefined;
-    const video = ref.current!;
-    const halt = () => {
-      if (document.hidden) start(false);
-    };
-    document.addEventListener("visibilitychange", halt);
-    async function open() {
-      try {
-        const next = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: front ? "user" : "environment" } },
-          audio: false,
-        });
-        if (!active) {
-          next.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        stream = next;
-        video.srcObject = next;
-        await video.play();
-        if (active) setReady(true);
-      } catch {
-        if (active) {
-          fail("Camera unavailable. Check permission or continue without it.");
-          start(false);
-        }
-      }
-    }
-    open();
-    return () => {
-      active = false;
-      stream?.getTracks().forEach((t) => t.stop());
-      video.srcObject = null;
-      document.removeEventListener("visibilitychange", halt);
-    };
-  }, [front, on]);
+  const camera=useWorkoutCamera(ref);
+  const on=camera.requested;
+  const [ready,setReady]=useState(false);
+  const [error,fail]=useState("");
+  const front=camera.facing==="user";
+  const active=ready&&!!camera.facing;
+  function start(open:boolean){
+    setReady(false);
+    if(open)camera.openCamera(capture?"environment":"user");
+    else camera.closeCamera();
+  }
   return (
     <div className="dw-stack">
       {on && (
@@ -83,9 +53,14 @@ export function CameraView({
             muted
             playsInline
             autoPlay
+            aria-label={front?"Front camera preview":"Camera preview"}
+            onLoadedData={()=>setReady(true)}
+            onPlaying={()=>setReady(true)}
+            onError={()=>{fail("Camera unavailable. Reopen the preview or continue manually.");start(false)}}
             ref={ref}
           />
-          {move && ready && <LocalPoseCoach video={ref} move={move} />}
+          <small role="status">{active?cameraLabels[camera.facing!] + " · Preview on this device":"Opening camera…"}</small>
+          {move && active && <LocalPoseCoach video={ref} move={move} />}
         </>
       )}
       <div className="dw-actions">
@@ -99,11 +74,11 @@ export function CameraView({
           <Camera size={18} />
           {on ? "Close camera" : capture ? "Open camera" : move ? "Camera coaching" : "Use mirror"}
         </button>
-        {on && (
+        {on && camera.canSwitch && (
           <button
             onClick={() => {
               setReady(false);
-              flip(!front);
+              fail("");camera.switchCamera();
             }}
           >
             <SwitchCamera size={18} />
@@ -112,7 +87,7 @@ export function CameraView({
         )}
         {on && capture && (
           <button
-            disabled={!ready}
+            disabled={!active}
             className="dw-primary"
             onClick={() => {
               try {
@@ -127,7 +102,7 @@ export function CameraView({
           </button>
         )}
       </div>
-      {error && <small role="alert">{error}</small>}
+      {(error || camera.message) && <small role="alert">{error || (on?camera.message:"Camera unavailable. "+camera.message)}</small>}
     </div>
   );
 }

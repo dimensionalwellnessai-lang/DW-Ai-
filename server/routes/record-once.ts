@@ -87,11 +87,11 @@ export async function recordPractice(input: InsertWorkoutSession, key?: string) 
 
 // Limit retriable task creation to the explicit fields on a dimension step.
 export async function recordDimensionStep(input:InsertTask,requestId:string) {
-  const {userId,title,dimensionTags}=input;
+  const {userId,title,dimensionTags,goalId=null,dueDate=null}=input;
   const id=receiptId("dimension-step",userId,requestId);
-  const [created]=await db.insert(tasks).values({id,userId,title,dimensionTags})
+  const [created]=await db.insert(tasks).values({id,userId,title,dimensionTags,goalId,dueDate})
     .onConflictDoNothing({target:tasks.id}).returning();
   if(created)return created;
   const [prior]=await db.select().from(tasks).where(and(eq(tasks.id,id),eq(tasks.userId,userId)));
-  return prior && prior.title===title && isDeepStrictEqual(prior.dimensionTags,dimensionTags)?prior:null;
+  return prior && prior.title===title && prior.goalId===goalId && prior.dueDate===dueDate && isDeepStrictEqual(prior.dimensionTags,dimensionTags??null)?prior:null;
 }

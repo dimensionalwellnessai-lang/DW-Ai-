@@ -20,7 +20,7 @@ export function trackedBend(move: CoachedMove, points?: readonly Joint[]): numbe
   const candidates = sides.flatMap(([a, pivot, c]) => {
     if (!a || !pivot || !c) return [];
     const visible = Math.min(a.visibility ?? 0, pivot.visibility ?? 0, c.visibility ?? 0);
-    if (visible < 0.65) return [];
+    if (!Number.isFinite(visible) || visible < 0.65) return [];
     const u = [a.x - pivot.x, a.y - pivot.y, a.z - pivot.z];
     const v = [c.x - pivot.x, c.y - pivot.y, c.z - pivot.z];
     const length = Math.hypot(...u) * Math.hypot(...v);

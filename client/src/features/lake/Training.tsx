@@ -1,3 +1,5 @@
+import {useActivityCommands} from "@/components/together-media";
+import {isMovementStop,movementStopAdvice} from "@shared/movement-stop";
 import { WorkoutFocus, workoutDetails, workoutDate, loggedTime } from "@/features/lake/WorkoutRecords";
 import { useEffect, useState, useRef } from "react";
 import { useSearch } from "wouter";
@@ -345,7 +347,29 @@ function Practice({
     setWeight("");
     setRest(0);
   }
+  const [halt,haltWith]=useState(""),[cue,cueWith]=useState("");
+  const interrupt=(message:string)=>{
+    pause();setRest(0);mic.L(false);haltWith(movementStopAdvice(message));cueWith("");
+  };
+  const mic=useActivityCommands(raw=>{
+    const command=raw.toLowerCase().trim().replace(/^dw[, ]+/,"").replace(/[.!?]$/,"");
+    if(isMovementStop(command))return interrupt(command);
+    if(command==="pause"||command==="stop"){
+      pause();setRest(0);cueWith("Timer paused. Your logged sets are here.");
+    }else if(command==="start timer"||command==="resume timer"){
+      if(!since&&!waiting){tick(Date.now());start(Date.now());cueWith("Timer running.")}
+    }else if(command==="repeat"||command==="what do i do"){
+      cueWith(moves[m][2]);
+    }else cueWith("Try “DW, pause” or use the controls. Nothing was logged.");
+  });
   const waiting = rest > now;
+  if(halt)return <Scene title="Movement paused" caption={moves[m][0]} fallback={root}>
+    <p role="alert">{halt}</p>
+    <p>{draft.logs.length} sets logged. No new set was added.</p>
+    {failed&&<p role="alert">Device storage unavailable. Keep this page open.</p>}
+    <button className="dw-primary" onClick={()=>{if(save({...draft,seconds}))nav.back(root)}}>Save for later</button>
+    <button onClick={()=>haltWith("")}>Review my session</button>
+  </Scene>;
   return (
     <Scene
       title={moves[m][0]}
@@ -382,12 +406,17 @@ function Practice({
           <p>{moves[m][2]}</p>
           <div className="dw-actions">
             <ReadAloud text={moves[m][2]} label="Hear cues" />
+            <button aria-pressed={mic.listen} onClick={()=>{mic.clear();mic.L(!mic.listen)}}>{mic.listen?"Stop listening":"Enable voice commands"}</button>
+            <button onClick={()=>interrupt("This hurts")}>Something hurts</button>
             {m === "mini" && (
               <a target="_blank" rel="noreferrer" href={video("mini")}>
                 Watch a demo
               </a>
             )}
           </div>
+          {mic.error&&<p role="alert">{mic.error}</p>}
+          {mic.listen&&<small role="status">Listening on device. Say “DW, pause”, “DW, start timer” or “DW, this hurts”. Use the controls if I miss you.</small>}
+          {cue&&<p role="status">{cue}</p>}
           <small>
             {m === "mini" || m === "curl"
               ? "Optional on-device rep estimates. The pose model downloads when you start. Check counts before logging."

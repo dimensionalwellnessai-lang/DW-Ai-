@@ -1,3 +1,4 @@
+import {LessonPractice} from "@/features/lake/LessonPractice";
 import { useJourneyProjection } from "@/hooks/use-life-projections";
 import { useJourneyNavigation } from "@/lib/journey-navigation";
 import { useAuth } from "@/hooks/use-auth";
@@ -35,6 +36,7 @@ export function TransformationEntry({ source }: { source: "today" | "blueprint" 
             data.status === "completed" ? "Journey complete. Keep what works and continue learning." :
             `Day ${data.lesson?.day}: ${data.lesson?.title}${data.personalized?.currentOutcome?" — "+data.personalized.currentOutcome:""}`}
         </p>
+        {source==="plan"&&data?.status==="active"&&data.lesson&&!data.personalized&&<LessonPractice key={user.id+":"+data.lesson.day} lesson={data.lesson}/>}
         <Button size="sm" variant="outline" className="w-full" onClick={() => navigate(journeyChatUrl(message, source))}>
           {!data ? "Start with DW" : data.status === "paused" ? "Resume with DW" : data.status === "completed" ? "Maintain with DW" : "Learn with DW"}
         </Button>

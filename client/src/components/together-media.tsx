@@ -1,3 +1,4 @@
+import { isMovementStop } from "@shared/movement-stop";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Move } from "@shared/guided-workout";
@@ -27,22 +28,23 @@ export function LocalControls({
   onCommand: (message: string) => void;
   move?: Move;
 }) {
-  const [listen, L] = useState(false),
-    [read, R] = useState(false),
+  const { listen, L, error: micError, clear } = useActivityCommands(onCommand);
+  const [read, R] = useState(false),
     [error, E] = useState("");
   const [coachedMove, setCoachedMove] = useState<Move>();
   const coaching = supportsPose(move) && coachedMove === move;
   const video = useRef<HTMLVideoElement>(null);
   const camera = useWorkoutCamera(video);
   useEffect(() => setCoachedMove(undefined), [move, camera.facing]);
-  const handler = useRef(onCommand);
-  handler.current = onCommand;
+
   useEffect(() => {
     const stop = () => {
       L(false);
       R(false);
     };
-    const hide = () => { if (document.hidden) stop(); };
+    const hide = () => {
+      if (document.hidden) stop();
+    };
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("pagehide", stop);
     return () => {
@@ -64,6 +66,134 @@ export function LocalControls({
     synth.speak(line);
     return () => synth.cancel();
   }, [read, prompt]);
+  return (
+    <div className="space-y-2">
+      {micError && <p role="status">{micError}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          className="min-h-11"
+          aria-pressed={read}
+          onClick={() => {
+            E("");
+            R(!read);
+          }}
+        >
+          {read ? "Mute" : "Read aloud"}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="min-h-11"
+          aria-pressed={listen}
+          onClick={() => {
+            E("");
+            clear();
+            L(!listen);
+          }}
+        >
+          {listen ? "Stop listening" : "Enable voice commands"}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="min-h-11"
+          aria-pressed={camera.requested}
+          onClick={() => {
+            if (camera.requested) camera.closeCamera();
+            else camera.openCamera();
+          }}
+        >
+          {camera.requested ? "Close camera" : "Open camera mirror"}
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Device support varies. Say “DW, pause” or “DW, done.” Audio and video stay on this device.
+      </p>
+      {camera.message && (
+        <p role="status" className="text-sm">
+          {camera.message}
+        </p>
+      )}
+      {camera.requested && (
+        <div className="space-y-2 rounded-lg border p-2">
+          <video
+            aria-label="Local mirror"
+            className={`aspect-[4/3] max-h-[45dvh] w-full rounded-md bg-black object-contain ${camera.facing === "user" ? "-scale-x-100" : ""}`}
+            autoPlay
+            playsInline
+            muted
+            ref={video}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {camera.facing ? (
+              <p className="text-sm text-muted-foreground">{cameraLabels[camera.facing]}</p>
+            ) : (
+              <p role="status" className="text-sm text-muted-foreground">
+                Opening camera…
+              </p>
+            )}
+            {camera.canSwitch && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-11"
+                aria-disabled={!camera.facing}
+                onClick={camera.switchCamera}
+              >
+                {camera.switchFrom === "user" ? "Switch to rear camera" : "Switch to front camera"}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      {camera.facing && supportsPose(move) && (
+        <>
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-11"
+            aria-pressed={coaching}
+            onClick={() => setCoachedMove(coaching ? undefined : move)}
+          >
+            {coaching ? "Turn off camera coach" : "Use camera coach for this move"}
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            Camera coaching estimates reps on your device. The first use may download a public model
+            from Google.
+          </p>
+          {coaching && (
+            <Suspense fallback={<p role="status">Loading the on-device coach…</p>}>
+              <LocalPoseCoach video={video} move={move} />
+            </Suspense>
+          )}
+        </>
+      )}
+      {error && <p role="status">{error}</p>}
+    </div>
+  );
+}
+
+export function useActivityCommands(onCommand: (value: string) => void) {
+  const [listen, L] = useState(false),
+    [error, E] = useState("");
+  const handler = useRef(onCommand);
+  handler.current = onCommand;
+  useEffect(() => {
+    const off = () => L(false);
+    const change = () => {
+      if (document.hidden) off();
+    };
+    window.addEventListener("pagehide", off);
+    document.addEventListener("visibilitychange", change);
+    return () => {
+      window.removeEventListener("pagehide", off);
+      document.removeEventListener("visibilitychange", change);
+    };
+  }, []);
   useEffect(() => {
     if (!listen) return;
     const w = window as unknown as {
@@ -94,7 +224,7 @@ export function LocalControls({
           !closed &&
           r.isFinal &&
           /^dw[, ]+/i.test(r[0].transcript.trim()) &&
-          !window.speechSynthesis?.speaking
+          (!window.speechSynthesis?.speaking || isMovementStop(r[0].transcript))
         )
           handler.current(r[0].transcript);
       };
@@ -108,99 +238,12 @@ export function LocalControls({
     }
     return () => {
       closed = true;
-      rec?.abort();
+      try {
+        rec?.abort();
+      } catch {
+        /* Already released by browser */
+      }
     };
   }, [listen]);
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          variant="outline"
-          className="min-h-11"
-          aria-pressed={read}
-          onClick={() => {
-            E("");
-            R(!read);
-          }}
-        >
-          {read ? "Mute" : "Read aloud"}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="min-h-11"
-          aria-pressed={listen}
-          onClick={() => {
-            E("");
-            L(!listen);
-          }}
-        >
-          {listen ? "Stop listening" : "Enable voice commands"}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="min-h-11"
-          aria-pressed={camera.requested}
-          onClick={() => {
-            if (camera.requested) camera.closeCamera();
-            else camera.openCamera();
-          }}
-        >
-          {camera.requested ? "Close camera" : "Open camera mirror"}
-        </Button>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Device support varies. Say “DW, pause” or “DW, done.” Audio and video stay on this device.
-      </p>
-      {camera.message && <p role="status" className="text-sm">{camera.message}</p>}
-      {camera.requested && (
-        <div className="space-y-2 rounded-lg border p-2">
-          <video
-            aria-label="Local mirror"
-            className={`aspect-[4/3] max-h-[45dvh] w-full rounded-md bg-black object-contain ${camera.facing === "user" ? "-scale-x-100" : ""}`}
-            autoPlay
-            playsInline
-            muted
-            ref={video}
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {camera.facing ? (
-              <p className="text-sm text-muted-foreground">{cameraLabels[camera.facing]}</p>
-            ) : (
-              <p role="status" className="text-sm text-muted-foreground">Opening camera…</p>
-            )}
-            {camera.canSwitch && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="min-h-11"
-                aria-disabled={!camera.facing}
-                onClick={camera.switchCamera}
-              >
-                {camera.switchFrom === "user" ? "Switch to rear camera" : "Switch to front camera"}
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
-      {camera.facing && supportsPose(move) && (
-        <>
-          <Button size="sm" variant="outline" className="min-h-11" aria-pressed={coaching} onClick={() => setCoachedMove(coaching ? undefined : move)}>
-            {coaching ? "Turn off camera coach" : "Use camera coach for this move"}
-          </Button>
-          <p className="text-xs text-muted-foreground">
-            Camera coaching estimates reps on your device. The first use may download a public model from Google.
-          </p>
-          {coaching && <Suspense fallback={<p role="status">Loading the on-device coach…</p>}>
-            <LocalPoseCoach video={video} move={move} />
-          </Suspense>}
-        </>
-      )}
-      {error && <p role="status">{error}</p>}
-    </div>
-  );
+  return { listen, L, error, clear: () => E("") };
 }

@@ -199,7 +199,7 @@ describe("POST /api/realtime/pick-mode — picker drives the response when no lo
     const res = await fetch(`${baseUrl}/api/realtime/pick-mode`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: "Add a workout to my schedule" }),
+      body: JSON.stringify({ message: "Add a workout to my schedule",includeContext:true }),
     });
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -246,6 +246,7 @@ describe("POST /api/realtime/pick-mode — picker drives the response when no lo
     });
     expect(res.status).toBe(200);
     const body = await res.json();
+    expect(pickDWRoleMock.mock.calls[0][1]).toBeNull();
     expect(body.mode).toBe("perspective");
     expect(body.applied).toBe(false);
     expect(body.locked).toBe(false);

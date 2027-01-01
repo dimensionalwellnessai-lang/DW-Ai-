@@ -375,7 +375,7 @@ function serverChartToBirthData(chart: ServerBirthChart): BirthData {
 }
 
 // Exported for tests (auth-transition isolation coverage).
-export function useBirthData(): [BirthData | null, BirthDataSetter] {
+export function useBirthData(): [BirthData | null, BirthDataSetter,string?] {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const userId = user?.id ?? null;
   // State is identity-bound: we keep the owner alongside the data and only
@@ -409,9 +409,8 @@ export function useBirthData(): [BirthData | null, BirthDataSetter] {
     },
   });
 
-  // Tracks which user we already re-synced local data for, so the one-time
-  // upload below never fires twice or for a different account.
-  const syncedForUserRef = useRef<string | null>(null);
+  const [status,report]=useState<{id:string|null;msg:string}>();
+  const currentSave=useRef(0);
   useEffect(() => {
     if (!isAuthenticated || !userId || serverChart === undefined) return;
     if (serverChart?.birthDate) {
@@ -420,23 +419,20 @@ export function useBirthData(): [BirthData | null, BirthDataSetter] {
       setOwned({ ownerId: userId, data: fromServer });
       return;
     }
-    // No server chart yet. Only reuse a local record this same account saved
-    // earlier (e.g. before server sync existed on this device) — never guest
-    // data or another account's record — and push it up once.
-    const ownLocal = loadBirthDataFor(userId) as BirthData | null;
-    setOwned({ ownerId: userId, data: ownLocal });
-    if (ownLocal?.birthDate && syncedForUserRef.current !== userId) {
-      syncedForUserRef.current = userId;
-      void persistBirthData(ownLocal, userId);
-    }
+    // Display an existing local record without submitting it.
+    setOwned({ ownerId:userId, data: loadBirthDataFor(userId) as BirthData|null });
   }, [serverChart, isAuthenticated, userId]);
 
   const setBirthData = useCallback<BirthDataSetter>((data) => {
     setOwned({ ownerId: userId, data });
     // Owner-scoped device save + background account sync for logged-in users.
-    void persistBirthData(data, userId);
+    const op=++currentSave.current;
+    report({id:userId,msg:"Saving chart…"});
+    void persistBirthData(data,userId).then(result=>{
+      if(op===currentSave.current)report({id:userId,msg:result==="account"?"Saved to your account. Guidance preferences are separate.":result==="unconfirmed"?"Save unconfirmed. Check storage and retry.":userId?"Saved only on this device. Retry from your chart when connected.":"Saved on this device."});
+    });
   }, [userId]);
-  return [birthData, setBirthData];
+  return [birthData, setBirthData, status?.id===userId?status?.msg:undefined];
 }
 
 // ─── Sub-components ────────────────────────────────────────────────────────────
@@ -954,6 +950,7 @@ function AstrologyProfileTab({
             </div>
 
             <div className="flex gap-2 pt-2">
+              <p className="text-sm">Saving updates this device and your signed-in account. Guidance settings are separate.</p>
               <Button onClick={handleSave} disabled={!birthDate} data-testid="button-save-birth-chart">
                 Save Chart
               </Button>
@@ -1964,10 +1961,7 @@ function BirthDetailsQuickAdd({ setBirthData }: { setBirthData: BirthDataSetter 
       zodiacSystem: "tropical",
     });
     setOpen(false);
-    toast({
-      title: "Birth details saved",
-      description: "Your cosmic insights are now personalised.",
-    });
+
   };
 
   return (
@@ -2001,7 +1995,7 @@ function BirthDetailsQuickAdd({ setBirthData }: { setBirthData: BirthDataSetter 
               Add your birth details
             </SheetTitle>
             <SheetDescription>
-              Only your birth date is required. Enter a known time and place to include approximate birth angles.
+              Only your date is required. Chart details save on this device and, if signed in, to your account. Including them in DW guidance is a separate choice.
             </SheetDescription>
           </SheetHeader>
 
@@ -2087,7 +2081,7 @@ export default function CosmicHubPage() {
     journey.replace("/cosmic?" + next.toString());
   }
 
-  const [birthData, setBirthData] = useBirthData();
+  const [birthData, setBirthData,saveMessage] = useBirthData();
   const storedNumerology = useMemo(
     () => authLoading ? null : loadNumerologyProfile(ownerId),
     [authLoading, ownerId],
@@ -2103,6 +2097,7 @@ export default function CosmicHubPage() {
 
       <ScrollArea className="flex-1">
         <div className="p-4 max-w-2xl mx-auto pb-10 space-y-4">
+          {saveMessage&&<p role="status">{saveMessage}</p>}
           {/* Prominent entry point — visible on all tabs until birth details exist */}
           {!authLoading && !birthData && <BirthDetailsQuickAdd key={ownerId ?? "guest"} setBirthData={setBirthData} />}
 

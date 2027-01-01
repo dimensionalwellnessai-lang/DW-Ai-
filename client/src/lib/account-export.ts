@@ -23,6 +23,7 @@ export const ACCOUNT_EXPORT_SECTIONS = {
   backgroundCheckins: "/api/operating-cycle/proactive",
 } as const;
 
+class AccountChanged extends Error {}
 export async function collectAccountExport(request: typeof fetch, expectedOwner?: string) {
   const data: Record<string, unknown> = {};
   const availableSections: string[] = [];
@@ -31,7 +32,9 @@ export async function collectAccountExport(request: typeof fetch, expectedOwner?
   if (expectedOwner) sections.push(["learningPreferences", learningPreferenceSyncPath + "?" + new URLSearchParams({ expectedOwner })]);
   for (const [name, endpoint] of sections) {
     try {
-      const response = await request(endpoint, { credentials: "include" });
+      const response = await request(endpoint, { credentials:"include",cache:"no-store",
+        ...(expectedOwner?{headers:{"X-DWAI-Owner":expectedOwner}}:{}) });
+      if(expectedOwner&&(response.status===401||response.status===409))throw new AccountChanged();
       if (!response.ok) throw new Error("Section unavailable");
       const section = await response.json();
       if (name === "learningPreferences") {
@@ -44,7 +47,8 @@ export async function collectAccountExport(request: typeof fetch, expectedOwner?
         data[name] = section;
       }
       availableSections.push(name);
-    } catch {
+    } catch(error) {
+      if(error instanceof AccountChanged)throw error;
       unavailableSections.push(name);
     }
   }

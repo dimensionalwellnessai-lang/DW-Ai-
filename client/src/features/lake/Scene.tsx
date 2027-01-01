@@ -120,15 +120,19 @@ export function ReadAloud({ text, label = "Listen" }: { text: string; label?: st
   const [playing, set] = useState(false);
   const [error, warn] = useState(false);
   const speaking = useRef<SpeechSynthesisUtterance>();
-  useEffect(
-    () => () => {
-      if (speaking.current) {
-        speaking.current.onend = speaking.current.onerror = null;
-        window.speechSynthesis?.cancel();
-      }
-    },
-    [text]
-  );
+  useEffect(()=>{
+    function stop(){
+      if(!speaking.current)return;
+      speaking.current.onend=speaking.current.onerror=null;
+      speaking.current=undefined;
+      window.speechSynthesis?.cancel();
+      set(false);
+    }
+    const hide=()=>{if(document.hidden)stop()};
+    document.addEventListener("visibilitychange",hide);
+    window.addEventListener("pagehide",stop);
+    return ()=>{stop();document.removeEventListener("visibilitychange",hide);window.removeEventListener("pagehide",stop)};
+  },[text]);
   function read() {
     if (playing) {
       window.speechSynthesis.cancel();
@@ -153,7 +157,8 @@ export function ReadAloud({ text, label = "Listen" }: { text: string; label?: st
           .find(
             (v) =>
               v.localService && v.lang.startsWith("en") && /natural|premium|samantha/i.test(v.name)
-          ) ?? null;
+          ) ?? window.speechSynthesis.getVoices().find(v=>v.localService&&v.lang.startsWith("en")) ?? null;
+      if(!voice.voice)throw Error("Local voice unavailable");
       warn(false);
       set(true);
       window.speechSynthesis.speak(voice);

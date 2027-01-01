@@ -1,3 +1,4 @@
+import {isMovementStop,movementStopAdvice} from "@shared/movement-stop";
 import { supportCues, supportPreferenceSchema } from "@shared/recovery";
 import { useState, useEffect, useRef } from "react";
 import { useLocation, useSearch } from "wouter";
@@ -710,9 +711,10 @@ function Runner({
           : "Let’s pause here. You can skip this step, stop or return later."
       );
     }
-    if (/^(?:i(?: am|'m| feel) (?:dizzy|in pain)|(?:i|my [a-z]+) (?:have pain|hurts?)|this hurts|stop,? (?:pain|dizzy))$/.test(text)) {
+    if (isMovementStop(text)) {
+      U(false);
       save(change(s, "pause", Date.now()));
-      return A("Stop the activity. Take care of yourself before considering another step.");
+      return A(movementStopAdvice(text));
     }
     A("");
     ask(raw.trim().replace(/^dw[, ]+/i,""),allowModel);

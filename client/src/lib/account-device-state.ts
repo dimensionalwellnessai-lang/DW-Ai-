@@ -1,4 +1,4 @@
-import { BIRTH_CHART_KEY, loadBirthDataFor } from "./birth-data-storage";
+import { removeBirthDataFor } from "./birth-data-storage";
 
 export function clearDeletedAccountDeviceState(ownerId: string): void {
   const rawSuffix = ":" + ownerId;
@@ -13,5 +13,5 @@ export function clearDeletedAccountDeviceState(ownerId: string): void {
       )) storage.removeItem(key);
     }
   }
-  if (loadBirthDataFor(ownerId)) localStorage.removeItem(BIRTH_CHART_KEY);
+  removeBirthDataFor(ownerId);
 }

@@ -1,3 +1,4 @@
+import { WeekGoalActions } from "@/features/lake/GoalAction";
 import { WorkoutWeek } from "@/features/lake/WorkoutRecords";
 import { calendarEventHref } from "@/lib/calendar-view";
 import { calendarDate } from "@/lib/calendar-activity";
@@ -35,6 +36,7 @@ function WeekDetails({week,review,summary}:{week:CycleSnapshot["week"];review:bo
   const milestones = items.slice(0, summary ? 3 : 5);
   return <>
     <p className="text-xs text-muted-foreground">{week.startDate} – {week.endDate} · local week</p>
+    <WeekGoalActions start={week.startDate} end={week.endDate} review={review}/>
     {week.scheduleUncertain && <p role="status" className="text-xs">Some schedule sources are incomplete or stale. Free time is unconfirmed.</p>}
     {review && <>{!!week.guidedCalendarReports?.length && <GuidedCalendarWeek reports={week.guidedCalendarReports} />}
       <WorkoutWeek start={week.startDate} end={week.endDate} reports={week.guidedCalendarReports??[]} /></>}

@@ -157,6 +157,7 @@ export default function FeedPage() {
   const waitingForSaved = tab === "saved" && !!owner && saved.isPending && !saved.isPaused;
   useJourneyScroll(`${owner ?? "guest"}:${journey.address}`, undefined, hasKnownSession && !waitingForFeed && !waitingForSaved);
 
+  const [dismissed, dismiss] = useState<{owner?:string;keys:string[]}>({keys:[]});
   const interaction = useMutation({
     networkMode: "always",
     mutationFn: async ({ item, action, savedItem }: { item?: FeedItem; action: Interaction; savedItem?: SavedContent }) => {
@@ -180,7 +181,8 @@ export default function FeedPage() {
         state: (action === "like" && item.liked) || (action === "favorite" && item.favorited) ? "cleared" : "active",
       });
     },
-    onSuccess: async (_, { action }) => {
+    onSuccess: async (_, { action,item }) => {
+      if(action==="hide"&&item)dismiss(old=>({owner,keys:[...(old.owner===owner?old.keys:[]),item.id]}));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["/api/feed"] }),
         queryClient.invalidateQueries({ queryKey: ["/api/saved-content", owner] }),
@@ -191,7 +193,8 @@ export default function FeedPage() {
     onError: error => toast({ title: "Explore could not save that change", description: parseApiError(error), variant: "destructive" }),
   });
 
-  const visibleItems = (feed.data?.pages ?? []).flatMap(page => page.items).filter(item => filter === "cosmic_update" || item.type !== "cosmic_update");
+  const visibleItems = (feed.data?.pages ?? []).flatMap(page => page.items)
+    .filter(item=>dismissed.owner!==owner||!dismissed.keys.includes(item.id)).filter(item => filter === "cosmic_update" || item.type !== "cosmic_update");
   const savedItems = saved.data ?? [];
   const savedUrls = new Set(savedItems.map(item => item.url));
   const isPersonalized = tab === "for-you" && !!owner;
@@ -283,7 +286,7 @@ export default function FeedPage() {
               {deferredQuery || filter !== "all" ? "No discoveries match. Try another search or filter." : "There are no discoveries to show yet."}
             </p>
           )}
-          {visibleItems[0] && renderCard(visibleItems[0], true)}
+          <div aria-live="polite" aria-atomic="false" data-testid="discovery-first">{visibleItems[0] && renderCard(visibleItems[0], true)}</div>
           {filter === "all" && !deferredQuery && (
             <HomeRail title="More to discover" testId="explore-discovery-carousel">
               {discoveryLinks.map(departure => (
@@ -364,15 +367,15 @@ function FeedCard({ item, featured, personalized, signedIn, saved, saveReady, pe
     { name: "hide", label: "Not for me", icon: ShieldOff, active: false },
   ] as const;
   return (
-    <article className={cn("space-y-3 border-b border-border/70 pb-4", featured ? "pt-1" : "")}>
+    <article className={cn("space-y-3 border-b border-border/70 pb-4", featured ? "dw-discover-feature" : "")}>
       {item.thumbnail?.startsWith("https://") && (
         <img src={item.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" className="aspect-video w-full rounded-xl object-cover" />
       )}
       <div className="space-y-1.5">
-        {category && <p className="text-xs text-muted-foreground">{category}</p>}
+        {(category||featured) && <p className="dw-format text-xs text-muted-foreground">{[category,featured&&item.type].filter(Boolean).join(" · ")}</p>}
         <h2 className={cn("break-words", featured ? "lake-editorial-title text-[1.7rem]" : "text-base font-semibold leading-snug")}>{item.title}</h2>
         <p className="break-words text-sm leading-relaxed text-muted-foreground">{item.description}</p>
-        <p className="text-xs text-muted-foreground">{[item.source, item.duration].filter(Boolean).join(" · ")}</p>
+        <p className="dw-source text-xs text-muted-foreground">{[item.source,item.duration,externalLink(item.url)?"External link · availability unverified":null].filter(Boolean).join(" · ")}</p>
       </div>
       {personalized && (item.whyForYou || item.timingNote) && <details className="text-xs text-muted-foreground">
         <summary className="min-h-11 cursor-pointer py-3">Why this appeared</summary>

@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { clearDeletedAccountDeviceState } from "./account-device-state";
-import { BIRTH_CHART_KEY, saveBirthDataFor } from "./birth-data-storage";
+import { loadBirthDataFor, saveBirthDataFor } from "./birth-data-storage";
 
 afterEach(() => {
   localStorage.clear();
@@ -16,11 +16,12 @@ it("clears one deleted account without touching other accounts, guests or device
   saveBirthDataFor({ birthDate: "2000-01-01" }, "other");
   clearDeletedAccountDeviceState("removed");
   for (const key of retained) expect(localStorage.getItem(key)).toBe("keep");
-  expect(localStorage.getItem(BIRTH_CHART_KEY)).not.toBeNull();
+  expect(loadBirthDataFor("other")?.birthDate).toBe("2000-01-01");
   expect(localStorage.getItem("dw_cosmic_numerology:owner:removed")).toBeNull();
   expect(localStorage.getItem("dwai.home.rail.pin.v1:removed")).toBeNull();
   expect(sessionStorage.getItem("dw_daily_affirmation_removed_2026-12-29")).toBeNull();
   saveBirthDataFor({ birthDate: "2000-01-01" }, "removed");
   clearDeletedAccountDeviceState("removed");
-  expect(localStorage.getItem(BIRTH_CHART_KEY)).toBeNull();
+  expect(loadBirthDataFor("removed")).toBeNull();
+  expect(loadBirthDataFor("other")?.birthDate).toBe("2000-01-01");
 });

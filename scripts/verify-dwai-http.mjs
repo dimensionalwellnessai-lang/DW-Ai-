@@ -19,7 +19,7 @@ if (process.env.DWAI_DISPOSABLE_DB !== "YES" ||
 function client() {
   const cookies = new Map();
   let csrf;
-  async function request(path, method = "GET", body, expected = 200) {
+  async function request(path, method = "GET", body, expected = 200,expectedOwner) {
     const url = new URL(path, origin);
     if (url.origin !== origin.origin) throw new Error("Nonlocal request refused");
     const response = await fetch(url, {
@@ -27,6 +27,7 @@ function client() {
       headers: {
         ...(directHttps ? {} : {"x-forwarded-proto": "https"}),
         ...(cookies.size ? {cookie: [...cookies].map(([k,v]) => `${k}=${v}`).join("; ")} : {}),
+        ...(expectedOwner?{"x-dwai-owner":expectedOwner}:{}),
         ...(csrf ? {"x-csrf-token": csrf} : {}),
         ...(body === undefined ? {} : {"content-type": "application/json"}),
       },
@@ -311,6 +312,41 @@ if (process.env.DWAI_PRIVATE_FIXTURE) {
   assert.equal(await newcomer.request("/api/life-os/export"), null);
   console.log("PASS: owner-approved 90-lesson import, current lesson, schedule endpoint and private account separation");
 }
+const chartPath="/api/astrology/chart";
+const birth={birthDate:"1992-03-08",birthTime:"07:30",expectedOwner:ownerAccount.id};
+await newcomer.request(chartPath,"POST",birth,409);
+for(const bad of [{birthDate:"1992-02-31"},{birthTime:"25:99"},{longitude:190}])
+ await owner.request(chartPath,"POST",{...birth,...bad},400);
+await owner.request(chartPath,"POST",birth);
+await newcomer.request(chartPath,"GET",undefined,404);
+assert.equal((await owner.request(chartPath)).birthDate,birth.birthDate);
+assert.equal((await owner.request("/api/cosmic/consent")).useAstrologyInGuidance,false);
+console.log("PASS optional chart, input validation, cross-account refusal, no automatic guidance consent");
+const accounts="/api/finance/accounts",txns="/api/finance/transactions";
+const acct=await owner.request(accounts,"POST",{type:"checking",name:"Local sample"});
+assert.equal((await owner.request("/api/finance/summary")).netWorth,null);
+const entry={amount:8,date:"2026-01-25",category:"Income",accountId:acct.id};
+await newcomer.request(txns,"POST",entry,400);
+const mine=await owner.request(txns,"POST",entry);
+const foreign=await newcomer.request(txns,"POST",{...entry,accountId:null});
+await newcomer.request(txns+"/"+foreign.id,"PATCH",{accountId:acct.id},400);
+await newcomer.request(txns+"/"+mine.id,"PATCH",{amount:72},404);
+assert.equal((await owner.request(txns))[0].amount,8);
+assert.equal((await newcomer.request(txns))[0].accountId,null);
+const goal=await owner.request("/api/goals","POST",{title:"Fictional weekly goal"});
+await newcomer.request("/api/tasks","POST",{title:"Unlinked",goalId:goal.id},400);
+const step={title:"First step",expectedOwner:ownerAccount.id,goalId:goal.id,requestId:randomUUID(),dueDate:"2026-12-30"};
+const savedStep=await owner.request("/api/tasks","POST",step);
+assert.equal((await owner.request("/api/tasks","POST",step)).id,savedStep.id);
+await owner.request("/api/tasks","POST",{...step,dueDate:"2026-12-31"},409);
+console.log("PASS manual entries and goal links owner-scoped, lost confirmation returns the same step");
+await newcomer.request("/api/finance/summary","GET",undefined,409,ownerAccount.id);
+await owner.request("/api/finance/summary","GET",undefined,200,ownerAccount.id);
+await newcomer.request("/api/auth/delete-account","DELETE",undefined,409,ownerAccount.id);
+await newcomer.request("/api/auth/me");
+await owner.request("/api/accountability/partner/invite/"+"0".repeat(64),"GET",undefined,404);
+await newcomer.request("/api/accountability/partner/invite/invalid","GET",undefined,400);
+console.log("PASS stale owner read and deletion refused, account intact and unknown invitations rejected");
 // Delete only the disposable account registered for this run.
 const secondarySession = client();
 await secondarySession.login(ownerAccount.email);

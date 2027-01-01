@@ -74,6 +74,7 @@ export function useWorkoutCamera(video: RefObject<HTMLVideoElement>) {
 
     function ended() {
       if (closed) return;
+      stop();
       setCameraRequest(undefined);
       setCameraMessage("The camera disconnected. Open the camera to try again.");
     }
@@ -90,7 +91,7 @@ export function useWorkoutCamera(video: RefObject<HTMLVideoElement>) {
         throw new DOMException("The requested camera is unavailable.", "NotFoundError");
       }
       const actual = reported === "user" || reported === "environment" ? reported : direction;
-      return { feed, track: cameraTrack, facing: actual };
+      return { feed, track: cameraTrack, facing: actual, verified: !!reported };
     }
 
     async function startCamera() {
@@ -119,7 +120,7 @@ export function useWorkoutCamera(video: RefObject<HTMLVideoElement>) {
         track.addEventListener("ended", ended);
         player.srcObject = stream;
         setPreview({ request, facing: selected.facing });
-        setCameraMessage(message);
+        setCameraMessage(selected.verified ? message : "Lens direction could not be confirmed. Check the preview.");
       } catch (error) {
         if (!closed) {
           setCameraRequest(undefined);

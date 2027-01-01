@@ -8,6 +8,11 @@ describe("on-device rep estimates", () => {
     points[13] = { x: 0, y: 0, z: 0, visibility: 0.9 };
     points[15] = { x: 1, y: 0, z: 0, visibility: 0.9 };
     expect(trackedBend("curl", points)).toBe(90);
+    points[13].visibility = NaN;
+    expect(trackedBend("curl", points)).toBeNull();
+    points[13].visibility = 1; points[15].x = Infinity;
+    expect(trackedBend("curl", points)).toBeNull();
+    points[15].x = 1;
     points[13].visibility = 0.2;
     expect(trackedBend("curl", points)).toBeNull();
   });

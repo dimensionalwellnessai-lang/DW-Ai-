@@ -29,6 +29,11 @@ describe("account export recovery", () => {
     expect(result.exportStatus.unavailableSections).toEqual([]);
   });
 
+  it("discards an in-progress export after an account change",async()=>{
+    const request=vi.fn().mockResolvedValueOnce(Response.json([{title:"private"}])).mockResolvedValueOnce(new Response("",{status:409}));
+    await expect(collectAccountExport(request,"a")).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
   it("exports only the confirmed owner’s shared learning choices", async () => {
     const choices = { format: "listen", pace: "quick", depth: "overview" };
     const endpoint = "/api/learning-preferences/sync?expectedOwner=fictional-a";
@@ -36,7 +41,7 @@ describe("account export recovery", () => {
       ? { ownerId: "fictional-a", revision: 4, choices } : null));
     const result = await collectAccountExport(request, "fictional-a");
     expect(result).toHaveProperty("learningPreferences", choices);
-    expect(request).toHaveBeenCalledWith(endpoint, { credentials: "include" });
+    expect(request).toHaveBeenCalledWith(endpoint, { credentials:"include",cache:"no-store",headers:{"X-DWAI-Owner":"fictional-a"} });
 
     const wrongOwner = await collectAccountExport(async url => Response.json(url === endpoint
       ? { ownerId: "fictional-b", revision: 1, choices } : null), "fictional-a");

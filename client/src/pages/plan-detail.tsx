@@ -64,12 +64,14 @@ const STATUS_LABEL: Record<ProjectStatus, string> = {
   done: "Done",
 };
 
-function PlanChatPanel({ planId }: { planId: string }) {
+function PlanChatPanel({ planId,input,setInput }: { planId:string;input:string;setInput:(value:string)=>void }) {
   const { toast } = useToast();
-  const [input, setInput] = useState("");
+
   const endRef = useRef<HTMLDivElement>(null);
 
-  const { data, isLoading } = useQuery<{ messages: ChatMessage[] }>({
+  const status=useQuery<{conversationLocalOnly:boolean}>({queryKey:["/api/ai/status"],retry:false});
+  const local=status.data?.conversationLocalOnly;
+  const { data, isLoading,isError,isPaused,refetch } = useQuery<{ messages: ChatMessage[] }>({
     queryKey: ["/api/plans", planId, "chat"],
   });
   const messages = data?.messages ?? [];
@@ -96,19 +98,19 @@ function PlanChatPanel({ planId }: { planId: string }) {
 
   const handleSend = () => {
     const text = input.trim();
-    if (!text) return;
+    if (!text||sendMutation.isPending||!navigator.onLine||isError||isPaused) return;
     sendMutation.mutate(text);
   };
 
   return (
     <div className="flex flex-col h-full min-h-[400px]">
       <div className="flex-1 overflow-auto p-4 space-y-3">
-        {isLoading ? (
+        {isError||isPaused?<div role="alert">Project chat unavailable. <Button onClick={()=>void refetch()}>Retry</Button></div>:isLoading ? (
           <div className="text-center text-muted-foreground py-8">Loading conversation…</div>
         ) : messages.length === 0 ? (
           <div className="text-center text-muted-foreground py-8 space-y-2">
             <Sparkles className="w-8 h-8 mx-auto opacity-50" />
-            <p className="text-sm">DW knows this plan. Start the conversation.</p>
+            <p className="text-sm">{local?"Keep a note here or add your first milestone.":"What would you like to work out about this project?"}</p>
           </div>
         ) : (
           messages.map((m, i) => (
@@ -141,17 +143,18 @@ function PlanChatPanel({ planId }: { planId: string }) {
         {sendMutation.isPending && (
           <div className="flex justify-start">
             <div className="rounded-lg px-3 py-2 bg-muted text-sm flex items-center gap-2">
-              <Loader2 className="w-3 h-3 animate-spin" /> DW is thinking…
+              <Loader2 className="w-3 h-3 animate-spin" /> {local?"Saving note…":"DW is thinking…"}
             </div>
           </div>
         )}
         <div ref={endRef} />
       </div>
+      {local&&<small role="status" className="px-4 pb-2">Live AI off · Messages save as project notes.</small>}
       <div className="border-t p-3 flex items-end gap-2">
         <Textarea
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Talk to DW about this plan…"
+          placeholder={local?"Add a project note":"Ask DW…"}
           rows={2}
           className="resize-none"
           data-testid="input-plan-chat"
@@ -164,7 +167,7 @@ function PlanChatPanel({ planId }: { planId: string }) {
         />
         <Button
           onClick={handleSend}
-          disabled={sendMutation.isPending || !input.trim()}
+          aria-label={local?"Save note":"Send"} disabled={sendMutation.isPending || !input.trim()||isError||isPaused}
           size="icon"
           data-testid="button-send-plan-chat"
         >
@@ -741,6 +744,17 @@ export default function PlanDetailPage() {
   usePageMeta("Plan", "Plan workspace with DW conversation, milestones, and artifacts.");
   const { toast } = useToast();
   const { user } = useAuth();
+  const scope=(user?.id??"guest")+":"+planId;
+  const [draft,setDraft]=useState({scope,text:""});
+  const chatProps={planId,input:draft.scope===scope?draft.text:"",setInput:(text:string)=>setDraft({scope,text})};
+  const [wide,setWide]=useState(()=>window.matchMedia?.("(min-width: 1024px)")?.matches??false);
+  useEffect(()=>{
+    const media=window.matchMedia?.("(min-width: 1024px)");
+    if(!media?.addEventListener)return;
+    const sync=()=>setWide(media.matches);
+    media.addEventListener("change",sync);
+    return ()=>media.removeEventListener("change",sync);
+  },[]);
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState("");
   const [editDesc, setEditDesc] = useState("");
@@ -827,7 +841,7 @@ export default function PlanDetailPage() {
 
       <div className="flex-1 overflow-hidden">
         {/* Mobile: tabbed */}
-        <div className="lg:hidden h-full">
+        {!wide?<div className="h-full">
           <Tabs value={activeTab} onValueChange={chooseTab} className="h-full flex flex-col">
             <TabsList className="grid w-full grid-cols-3 mx-4 mt-3" style={{ width: "auto" }}>
               <TabsTrigger value="chat" data-testid="tab-chat">Chat</TabsTrigger>
@@ -835,7 +849,7 @@ export default function PlanDetailPage() {
               <TabsTrigger value="artifacts" data-testid="tab-artifacts">Artifacts</TabsTrigger>
             </TabsList>
             <TabsContent value="chat" className="flex-1 overflow-hidden m-0">
-              <PlanChatPanel planId={planId} />
+              <PlanChatPanel key={scope} {...chatProps}/>
             </TabsContent>
             <TabsContent value="milestones" className="flex-1 overflow-auto p-4">
               <MilestonesPanel planId={planId} selectedId={selectedMilestone} />
@@ -844,12 +858,9 @@ export default function PlanDetailPage() {
               <ArtifactsPanel planId={planId} />
             </TabsContent>
           </Tabs>
-        </div>
-
-        {/* Desktop: 3-panel grid */}
-        <div className="hidden lg:grid h-full grid-cols-[1fr_360px] gap-0">
+        </div>:<div className="grid h-full grid-cols-[1fr_360px] gap-0">
           <div className="border-r flex flex-col">
-            <PlanChatPanel planId={planId} />
+            <PlanChatPanel key={scope} {...chatProps}/>
           </div>
           <div className="flex flex-col overflow-hidden">
             <div className="p-4 border-b overflow-auto max-h-[40%]">
@@ -859,7 +870,7 @@ export default function PlanDetailPage() {
             <MilestonesPanel planId={planId} selectedId={selectedMilestone} />
             </div>
           </div>
-        </div>
+        </div>}
       </div>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>

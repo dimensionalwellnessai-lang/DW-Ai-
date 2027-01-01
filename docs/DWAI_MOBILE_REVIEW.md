@@ -1,4 +1,43 @@
-# DW AI mobile review scope
+# DWAI mobile review · Draft #327
+
+This checkpoint follows fbe9221a. The compiled browser checks use synthetic profiles, a new PostgreSQL database for each run and loopback networking. There was no deployment or installation. **Keep phone review on hold** pending independent visual review and authorized live and device checks.
+
+## What passed locally
+
+| Area | Evidence and limits |
+| --- | --- |
+| Build and regression | TypeScript, production build and 1,236 tests across 133 files passed. One optional private-data check was skipped. The client build warns about large chunks. Provider unit tests use doubles. |
+| Conversations and AI | `verify-dwai-http.mjs` checked all nine private support choices, quiet and resume, a guided contextual question that retains the step, and recovery with a stale revision. Unit tests check chat routing, voice authorization, consent and the provider request format. These checks cannot assess generated answers. |
+| Speech and dictation | `verify-dwai-media.mjs` checked real refusals from the local-only server, typing fallback, mic denial, retry, mute, duplicate transcript handling, disconnect and cleanup. Chromium exchanged local SDP offers and answers. Channel events, transcript text, recognition and tokens were simulated. MediaRecorder used synthetic audio. Dictation kept the draft, sent no chat and canceled on exit. |
+| Camera and movement | The media journey used generated video frames for front/rear switching, single-lens fallback, retry, disconnect and page exit. The model was unavailable and the preview said so. No photo upload. An addressed discomfort command stopped the timer, mic commands and camera, with no extra set. Component tests use synthetic joint positions to check rep estimates, interrupted tracking, a second person, frozen video, restart and release. The local estimator supports curls and mini squats only. |
+| Finances, Projects and Discovery | `verify-dwai-support.mjs` distinguished a missing balance from a recorded zero. It created, edited, reloaded and deleted manual income, expense, budget and savings goal records. A question stayed in an editable draft and a chosen savings action persisted in Master Life Plan. A project note survived changing tabs and reloading. Dismissing a suggestion replaced it. The replacement remained in Saved after reload. The original 20 resource destinations retain their order. Links were checked for HTTPS syntax only. |
+| Planning and privacy | `verify-dwai-week.mjs` checked cancel, goal to weekly task, completion and one linked item on reload in review. A fictional Cosmic date was saved with guidance off. Turning guidance on and revoking it kept the chart. An invalid invitation offered retry and a way home. HTTP checks refused cross-account finance links, chart updates, stale export and deletion. Deleting a disposable owner ended its two sessions without deleting the other profile. |
+| Development and recovery | `verify-dwai-day.mjs` followed registration, five Calendar views, adjustments, chat, resume, one workout, reflection and quiet the next morning. Becoming Me kept a chosen level and device-only notes after four missed days. Repeating the explicit completion advanced once. Examples are tailored to the first six lessons. The check does not cover the full 90 days. |
+| Navigation and layout | `verify-dwai-browser.mjs` ran the lake, continuity and workout journeys. Home and Calendar were checked at 320, 360, 375, 390, 414, 430 and 768 CSS pixels with simulated insets, a short keyboard viewport, focus and Back. Entry checks exercised guest recovery, selective import, setup, tools, search, shopping and workout history. Workspace checks included contact edits, a private journal entry, opening a community board and cross-dimension steps. No post or external message was sent. |
+| Real service worker | `verify-dwai-worker.mjs` ran with the compiled worker enabled. Only public shell assets and the lake were cached. API responses, an invitation path and a query URL were excluded. The offline deep link stayed on the requested route without revealing profile data. Reconnecting returned to the setup or login flow. |
+
+The checks ran across successive local builds of this change set. The previous checkpoint below has the scenario details. Production acceptance is still open.
+
+## Repeating a check privately
+
+Use the repository dependencies and an empty disposable PostgreSQL database on loopback. The checks require database user `dwai_test`, a database named `dwai_…`, `DATABASE_URL`, and `DWAI_DISPOSABLE_DB=YES`. Apply the current schema with `npm run db:push` and the unique indexes from migration 0039 in that empty database. Build with `node --import tsx script/build.ts`. Run the compiled server on `DWAI_BIND_HOST=127.0.0.1` with a temporary session secret, `DWAI_CHAT_LOCAL_ONLY=1`, no provider credentials, audio prewarming off, and external traffic blocked. Set `DWAI_HTTP_ORIGIN` to the loopback server URL. Use a fresh database per journey. The day script also requires the disposable test clock, as in `scripts/verify-dwai-day.sh`.
+
+Run each named check with Node from `scripts/`. Use the entry and workspace selectors described below. The Vitest suite uses mocked provider contracts with the chat router enabled and provider addresses pointed at an unused loopback port. Keep all private fixture options unset.
+
+## What still prevents a phone trial
+
+| Gate | Required evidence |
+| --- | --- |
+| AI and speech | Authorized live conversations across all support modes, answer quality, context boundaries and safety, natural speech, interruptions, accents, latency and recovery. No live provider or paid calls were made. |
+| Device camera and audio | Confirm signed app permissions, lens selection, backgrounding, real microphone and playback, model availability and continuous coaching with consenting people. Check accuracy under varied lighting, angles, mobility and clothing. Visual ingredient and machine identification require separate review. |
+| Accessibility and fit | Inspect remaining older routes and dialogs, text scaling, actual keyboards and insets, VoiceOver and TalkBack. Browser checks are selective. |
+| Connected and long-term behavior | Connected financial, calendar and wearable sync, recovery mail, notifications, external resources, community sharing, media imports and sustained personalization need separate testing. No live bank, personal workbook, private recording or real messages were used. |
+| Release decision | Independent comparison of the captures against the approved experience and a separate decision for live testing and device installation. The private sample is a restricted, read-only client with fictional data. |
+
+---
+
+## Earlier checkpoint · fbe9221a
+
 
 Draft PR #327, following 05bbde2a. The browser checks run against a production build served on loopback with fresh fictional profiles. This review is a development checkpoint. It carries no release or device sign-off.
 

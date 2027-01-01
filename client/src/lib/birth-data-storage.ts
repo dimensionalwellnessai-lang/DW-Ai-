@@ -28,10 +28,10 @@ interface StoredBirthData {
 
 export const BIRTH_CHART_KEY = "dw_birth_chart";
 
-function parseRaw(): StoredBirthData | null {
+function parseRaw(key:string): StoredBirthData | null {
   let raw: string | null = null;
   try {
-    raw = localStorage.getItem(BIRTH_CHART_KEY);
+    raw = localStorage.getItem(key);
   } catch {
     return null; // storage unavailable (private mode, etc.)
   }
@@ -63,19 +63,28 @@ function parseRaw(): StoredBirthData | null {
  * (pass `null` for guests). Records owned by anyone else are ignored.
  */
 export function loadBirthDataFor<T extends BirthData = BirthData>(ownerId: string | null): T | null {
-  const stored = parseRaw();
+  const stored = parseRaw(birthCacheKey(ownerId))??parseRaw(BIRTH_CHART_KEY);
   if (!stored) return null;
   return stored.ownerId === ownerId ? (stored.data as T) : null;
 }
 
+function birthCacheKey(owner:string|null){
+  return BIRTH_CHART_KEY+":"+(owner?"user:"+owner:"guest");
+}
 /** Saves birth details tagged with the owning account (null for guests). */
-export function saveBirthDataFor<T extends BirthData>(data: T, ownerId: string | null): void {
+export function saveBirthDataFor<T extends BirthData>(data: T, ownerId: string | null): boolean {
   try {
     localStorage.setItem(
-      BIRTH_CHART_KEY,
+      birthCacheKey(ownerId),
       JSON.stringify({ ownerId, data } satisfies StoredBirthData),
     );
+    return true;
   } catch {
-    // Storage may be unavailable (quota exceeded, private mode)
+    return false;
   }
+}
+
+export function removeBirthDataFor(ownerId:string){
+ localStorage.removeItem(birthCacheKey(ownerId));
+ if(parseRaw(BIRTH_CHART_KEY)?.ownerId===ownerId)localStorage.removeItem(BIRTH_CHART_KEY);
 }
