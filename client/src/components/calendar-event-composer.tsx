@@ -17,7 +17,8 @@ const eventTypes = [
   ["wake_up", "Morning anchor"], ["wind_down", "Wind down"], ["meal_prep", "Meal prep"],
 ] as const;
 
-export function CalendarEventComposer({ date, event, occurrenceOnly = false, onClose, onSave }: {
+export function CalendarEventComposer({ date, event, occurrenceOnly = false, onClose, onSave, returnFocus }: {
+  returnFocus?: HTMLButtonElement;
   date: Date;
   event?: CalendarEvent;
   occurrenceOnly?: boolean;
@@ -106,6 +107,14 @@ export function CalendarEventComposer({ date, event, occurrenceOnly = false, onC
       <DialogContent
         className="dw-calendar-editor overflow-y-auto"
         aria-busy={saving}
+        onCloseAutoFocus={e => {
+          // Touch activation in iOS does not focus buttons. Restore the
+          // actual opener even when the title field had the keyboard.
+          if (returnFocus?.isConnected && !returnFocus.disabled) {
+            e.preventDefault();
+            returnFocus.focus({ preventScroll: true });
+          }
+        }}
         onOpenAutoFocus={e => {
           // Announce the dialog first. Focusing the title input immediately
           // selects its contents and opens the iOS keyboard over the times.

@@ -266,7 +266,7 @@ export default function CalendarMonthPage() {
   const { user, hasKnownSession, sessionUnavailable, refetch: refetchSession } = useAuth();
   const owner = user?.id;
   const [connectionsOpen, setConnectionsOpen] = useState(false);
-  const [composer, setComposer] = useState<{ date: Date; event?: CalendarEvent; occurrence?: CalendarOccurrenceView } | null>(null);
+  const [composer, setComposer] = useState<{ trigger: HTMLButtonElement; date: Date; event?: CalendarEvent; occurrence?: CalendarOccurrenceView } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<"occurrence" | "event" | null>(null);
   const [deleteError, setDeleteError] = useState(false);
@@ -379,7 +379,7 @@ export default function CalendarMonthPage() {
     journey.replace(url.pathname + url.search);
   }
 
-  const addEvent = () => setComposer({ date: selected?.start ?? state.date });
+  const addEvent = (e: React.MouseEvent<HTMLButtonElement>) => setComposer({ trigger: e.currentTarget, date: selected?.start ?? state.date });
   const showPeriod = state.view === "day" || state.view === "week" || state.view === "month";
   const showGrid = state.view === "month" || state.view === "week";
   const location = selectedEvent ? calendarDetails(selectedEvent.linkedMeta).location : null;
@@ -493,7 +493,7 @@ export default function CalendarMonthPage() {
                     {selectedEvent.description && <div className="space-y-2"><h3 className="text-sm font-medium">Notes</h3><p className="whitespace-pre-wrap break-words text-sm">{selectedEvent.description}</p></div>}
                     <EventTasks eventId={selectedEvent.id} owner={owner} series={!!selectedEvent.isRecurring} />
                     <div className="flex flex-wrap items-center gap-2">
-                      <Button variant="ghost" className="min-h-11 px-0" onClick={() => setComposer({ date: selected.start ?? state.date, event: selectedEvent, occurrence })}>
+                      <Button variant="ghost" className="min-h-11 px-0" onClick={e => setComposer({ trigger: e.currentTarget, date: selected.start ?? state.date, event: selectedEvent, occurrence })}>
                         {occurrence ? "Edit this occurrence" : selectedEvent.isRecurring ? "Edit series" : "Edit event"}
                       </Button>
                       <DropdownMenu modal={false}>
@@ -580,6 +580,7 @@ export default function CalendarMonthPage() {
       {owner && !isSignedOut && <CalendarConnectionsSheet open={connectionsOpen} onOpenChange={setConnectionsOpen} ownerId={owner} />}
       {owner && !isSignedOut && composer && (
         <CalendarEventComposer
+          returnFocus={composer.trigger}
           date={composer.date} event={composer.event} occurrenceOnly={!!composer.occurrence} onClose={() => setComposer(null)}
           onSave={async (draft, requestId) => {
             const editing = composer.event;

@@ -1,5 +1,19 @@
 # DWAI mobile review · Draft #327
 
+## Simulator acceptance · continuation of 07019b2f
+
+The simulator uncovered three issues. At startup WebKit reports an empty source frame even for the native root load. The app now allows only the initial GET of the reviewed root in the main frame and re-arms that exception on explicit retry. Closing the editor now restores the actual Add or Edit button for touch users. WebKit also issued a request to a redirected location before the navigation delegate could cancel display. Before a hosted page opens, the app checks the response headers using an ephemeral HEAD request with no credentials, cookies, cache or automatic redirect. Keep the navigation delegate and API redirect guards. The header check adds a network round trip for each full page load.
+
+**Hosting requirement.** The approved origin must return direct 200 HTML for both anonymous HEAD and normal GET on every app route, with no redirects. These checks cannot guarantee that a server will give identical HEAD and GET responses. A changing or method-dependent response could still generate a network request before WebKit stops the redirect. Confirm the actual hosting configuration independently. No production host, trust exception or production secret was added.
+
+| Test | Observed evidence | Still open |
+| --- | --- | --- |
+| iOS WebKit | Two unsigned builds, a fresh iPhone 16 simulator on iOS 18.3, a temporary simulator-only CA and fictional accounts. 154 web assets matched between server and bundled build. Only the test page instrumented UI input and screenshots. | No physical installation or signed release test. |
+| Connected use | 15 automated checks covered registration, session cookie, guest separation, missing CSRF, a real socket interruption, two cold launches, sign-out, login and denial of access by another account. No request reached the redirect target, iframe or pop-up routes in the final run. | Test another trusted staging origin separately if approved. |
+| Calendar | The edit heading received focus. The controls had labels. The native keyboard reduced the visible height from 810 to 472 CSS pixels. Cancelling the title edit restored Edit event and left the record unchanged. Moving 6 pm to 6:15 kept the same ID. The paused activity resumed at step two and appeared once in Review and analytics. | Input events used a page driver. Spoken VoiceOver, physical typing and hardware access remain open. |
+| Local fallback | An untrusted certificate offered retry and device-only tools. With the server shut down, guest Home opened. HTTP, an unknown hostname and a different port all entered separate device mode. | Guest storage is visible to anyone with access to that copy. |
+| Browser | The preceding web revision passed 1,247 tests in 135 files with one private fixture skipped, production compilation, type checking, and the HTTP, media and day journeys. The subsequent focus and native fixes passed TypeScript and were exercised on the simulator. | Live models, natural voice and physical camera accuracy require separate tests. |
+
 ## Connected builds and camera calibration · follows 559f8cdc
 
 **Keep the phone trial on hold.** No server is selected by default. A connected build requires both `DWAI_TRUSTED_ORIGIN` (independently reviewed) and `DWAI_CONNECTED_ORIGIN` (requested) in the Xcode build settings. These are public build values. Supply the same lowercase HTTPS origin with a DNS name, no path, trailing slash, explicit default port, credentials, wildcard or query. The only numeric host allowed is 127.0.0.1 in a Debug simulator. A missing or mismatched pair starts with separate device-only tools. The Capacitor server URL cannot override the policy. Run `bash scripts/verify-dwai-origin.sh` on a Mac to exercise the production resolver without contacting any site.

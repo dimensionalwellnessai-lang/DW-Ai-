@@ -99,6 +99,7 @@ final class DWBridgeViewController: CAPBridgeViewController {
             message: "Check your connection and try again. Device-only tools keep their data separate.",
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Try again", style: .default) { [weak self] _ in
+            self?.policy?.prepareRetry()
             self?.loadWebView()
         })
         alert.addAction(UIAlertAction(title: "Use device only", style: .default) { [weak window] _ in
@@ -110,6 +111,18 @@ final class DWBridgeViewController: CAPBridgeViewController {
     }
 }
 
+// WebKit can issue the redirected request before its navigation delegate
+// receives the redirect callback. Probe the document headers first, without
+// cookies, credentials, a response cache, or following Location. The server
+// must serve the SPA directly at each route for both HEAD and GET.
+private final class DWNoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 // Let Capacitor continue handling its normal lifecycle and native dialogs.
 // Both delegates are weak on WKWebView, so the controller retains this proxy.
 private final class DWWebPolicy: NSObject, WKUIDelegate, WKNavigationDelegate {
@@ -117,6 +130,12 @@ private final class DWWebPolicy: NSObject, WKUIDelegate, WKNavigationDelegate {
     private let navigation: WKNavigationDelegate?
     private let ui: WKUIDelegate?
     private var redirected = false
+    private var awaitingRoot = true
+
+    func prepareRetry() {
+        awaitingRoot = true
+        redirected = false
+    }
     var failure: (() -> Void)?
     var externalLink: ((URL) -> Void)?
 
@@ -151,9 +170,45 @@ private final class DWWebPolicy: NSObject, WKUIDelegate, WKNavigationDelegate {
             externalLink?(url)
             return
         }
-        guard action.sourceFrame.isMainFrame, action.targetFrame?.isMainFrame == true,
-              origin.allows(action.request.url) else { decisionHandler(.cancel); return }
-        decisionHandler(.allow)
+        // On cold start WKWebView.load has no source document. Accept only
+        // the single native GET of this configuration's root in the top frame.
+        // A child frame never gets this exception once the app starts.
+        guard action.targetFrame?.isMainFrame == true, let url = action.request.url,
+              origin.allows(url) else { decisionHandler(.cancel); return }
+        let nativeRoot = awaitingRoot && action.navigationType == .other &&
+            action.request.httpMethod == "GET" &&
+            (url.absoluteString == origin.address || url.absoluteString == origin.address + "/")
+        guard nativeRoot || (action.sourceFrame.isMainFrame && matches(action.sourceFrame.securityOrigin)) else {
+            decisionHandler(.cancel)
+            return
+        }
+        awaitingRoot = false
+        guard origin != .device else { decisionHandler(.allow); return }
+        guard action.request.httpMethod == "GET", !redirected else {
+            decisionHandler(.cancel)
+            return
+        }
+        var probe = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        probe.httpMethod = "HEAD"
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.urlCredentialStorage = nil
+        let session = URLSession(configuration: configuration, delegate: DWNoRedirect(), delegateQueue: .main)
+        session.dataTask(with: probe) { [weak self] _, response, error in
+            session.finishTasksAndInvalidate()
+            DispatchQueue.main.async {
+                guard let self = self, !self.redirected, error == nil,
+                      let http = response as? HTTPURLResponse, http.statusCode == 200,
+                      http.mimeType == "text/html", self.origin.allows(http.url) else {
+                    decisionHandler(.cancel)
+                    self?.failure?()
+                    return
+                }
+                decisionHandler(.allow)
+            }
+        }.resume()
     }
 
     func webView(_ web: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
