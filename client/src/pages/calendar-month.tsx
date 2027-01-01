@@ -418,10 +418,10 @@ export default function CalendarMonthPage() {
       <PageHeader
         placement="flow"
         title="Calendar"
-        showBack={state.showingEvent}
+        showBack={state.showingEvent || journey.hasOrigin}
         backPath={state.showingEvent ? returnPath : undefined}
         replaceBack
-        backLabel={backLabel}
+        backLabel={state.showingEvent || fromPath === "/command-center" ? backLabel : "Go back"}
         showSearch={isSignedOut && !state.showingEvent}
         rightContent={owner && !isSignedOut && !state.showingEvent && (
           <div className="flex items-center gap-1">

@@ -253,6 +253,11 @@ export function TalkItOutPage() {
   const activityDraft = activity ? `Help me prepare for the Calendar activity “${activity.title}”${activityTime ? ` on ${activityTime}` : ""}.` : null;
   const fromHomeDraft = Boolean(homeIntentId && (activeDraft?.id === homeIntentId || recoverable.some(draft => draft.id === homeIntentId)));
   const contextualEntry = Boolean(calendarEventId || fromHomeDraft);
+  const originPath = journey.origin?.split(/[?#]/, 1)[0] ?? "";
+  const draftSource = /^\/wellness\/(workouts|machine|practice|history)$/.test(originPath)
+    ? "Workouts" : /^\/wellness\/(kitchen|recipe|food|pantry|ingredients|ingredient|nutrition|compare|diet|groceries)$/.test(originPath)
+    ? "Food & meals" : originPath === "/calendar" ? "Calendar" : originPath === "/day/start" ? "Today"
+    : originPath === "/weekly-review" ? "Weekly Review" : originPath === "/command-center" ? "Home" : "your last screen";
   const prefillingActivity = useRef<string | null>(null);
   useEffect(() => {
     if (!activity || !activityDraft) return;
@@ -271,7 +276,7 @@ export function TalkItOutPage() {
     setBodyScanOpen(true);
     params.delete("bodyScan");
     const query = params.toString();
-    navigate(query ? "/talk?" + query : "/talk", { replace: true });
+    journey.replace(query ? "/talk?" + query : "/talk");
   }, [search, navigate]);
   const [chatMode, setChatMode] = useState<DWMode>("companion");
   const [chatModeReason, setChatModeReason] = useState<string>("");
@@ -917,6 +922,10 @@ export function TalkItOutPage() {
     }
 
     if (openRequestedBodyScan(userMessage) || (isLoggedIn && openRequestedTogether(userMessage))) { setInput(""); return; }
+    if (!navigator.onLine) {
+      toast({ title: "Draft kept", description: "Reconnect, then send when you’re ready." });
+      return;
+    }
     sendInFlight.current = true;
     setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
     setInput("");
@@ -1301,7 +1310,7 @@ export function TalkItOutPage() {
         </DialogContent>
       </Dialog>
 
-      {contextualEntry && (
+      {calendarEventId && (!activity || !isNewConversation) && (
         <div className="shrink-0 border-b border-border/60">
           <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 py-2">
             {activity && activityDraft ? (
@@ -1310,8 +1319,6 @@ export function TalkItOutPage() {
                 <h2 className="truncate text-sm font-medium" title={activity.title}>{activity.title}</h2>
                 {activityTime && <p className="text-xs text-muted-foreground">{activityTime}</p>}
               </section>
-            ) : fromHomeDraft ? (
-              <p className="min-w-0 text-sm text-muted-foreground">Continue from Home</p>
             ) : calendarEventId && (
               <p role="status" className="min-w-0 text-sm text-muted-foreground">
                 {calendarContext.fetchStatus === "paused" ? "Reconnect to open your Calendar activity."
@@ -1338,14 +1345,25 @@ export function TalkItOutPage() {
       }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="dw-conversation-scroll">
         <div className="mx-auto max-w-2xl space-y-4 px-4 py-5">
           {activity && isNewConversation && (
-            <section className="dw-panel" aria-label="Prepare for this activity">
+            <section className="dw-panel" data-testid="dw-calendar-context" aria-label="Prepare for this activity">
               <span className="dw-kicker">From your calendar</span>
               <h2>{activity.title}</h2>
               <p>{new Date(activity.startTime).toLocaleString(undefined,{weekday:"long",hour:"numeric",minute:"2-digit"})}</p>
               {activity.description && <p className="whitespace-pre-wrap break-words">{activity.description}</p>}
               {contextPlan ? <TogetherButton label="Start with DW" plan={contextPlan} /> :
                 contextGuideStatus && <small>{contextGuideStatus}</small>}
-              <small>Your draft is ready to edit. Nothing has been sent.</small>
+              {activityDraft && input !== activityDraft ?
+                <button className="dw-chip" onClick={() => chooseDraft(activityDraft)}>Use Calendar draft</button>
+                : <small>Edit your draft below before sending.</small>}
+            </section>
+          )}
+          {fromHomeDraft && isNewConversation && (
+            <section className="dw-draft" aria-label="Draft from previous screen">
+              <span className="dw-kicker">From {draftSource}</span>
+              <h2>What would you like to ask?</h2>
+              <p>{activeDraft?.id === homeIntentId ? "Review the details below. You can edit them before sending." : "You have an earlier draft. Choose which one to use."}</p>
+              {localOnly && /research|manufacturer|source|look up/i.test(input) &&
+                <p>Live research is unavailable. Keep this question as a draft for later.</p>}
             </section>
           )}
           {showWelcome && (
@@ -1553,7 +1571,7 @@ export function TalkItOutPage() {
                 Conversation tools
               </summary>
               <div className="flex flex-wrap items-center gap-1 pb-2">
-                {calendarEventId ? contextPlan
+                {calendarEventId ? isNewConversation && activity ? null : contextPlan
                   ? <TogetherButton label="Do this with DW" plan={contextPlan} />
                   : contextGuideStatus && <p role="status" className="text-xs text-muted-foreground">{contextGuideStatus}</p>
                   : <TogetherButton label="Do it with DW" />}
@@ -1606,14 +1624,14 @@ export function TalkItOutPage() {
               <Button type="button" size="sm" variant="ghost" className="min-h-11 text-xs text-primary" onClick={event => showSupportChoices(event.currentTarget)}>Choose support</Button>
             )}
           </div>
-          {showCheckinBanner && (
+          {showCheckinBanner && showWelcome && !input && (
             <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-primary/5 px-2 text-xs text-muted-foreground">
               <button type="button" className="min-h-10 text-primary" onClick={() => setCheckinModalOpen(true)}>Quick check-in</button>
               <button type="button" className="flex min-h-10 min-w-10 items-center justify-center" onClick={() => setCheckinBannerDismissed(true)} aria-label="Dismiss check-in prompt"><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
           )}
           {(isSpeaking || isListening) && <p role="status" className="mb-1 px-1 text-xs text-muted-foreground">{isSpeaking ? "DW is speaking" : "Recording your message"}</p>}
-          {conversationStatus.data?.conversationLocalOnly === true && <p className="mb-1 px-1 text-xs text-muted-foreground" data-testid="dw-local-conversation-status">Local replies only. Full conversation needs a connected service.</p>}
+          {conversationStatus.data?.conversationLocalOnly === true && <p className="mb-1 px-1 text-xs text-muted-foreground" data-testid="dw-local-conversation-status">Local replies only · Live AI unavailable.</p>}
           {volatile && (input || recoverable.length > 0) && <p role="status" className="mb-1 px-1 text-xs text-muted-foreground">Device storage is unavailable. Your drafts stay available until you reload.</p>}
           {!!recoverable.length && (
             <div className="mb-1 px-1">
@@ -1643,7 +1661,7 @@ export function TalkItOutPage() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask DW"
+              placeholder="Ask DW…"
               aria-label="Message DW"
               className="min-h-11 max-h-36 min-w-0 flex-1 resize-none rounded-xl border-0 bg-transparent font-body text-base shadow-none focus-visible:ring-1 focus-visible:ring-primary"
               rows={1}

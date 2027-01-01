@@ -40,6 +40,10 @@ import { hydrateLanguageFromServer } from "@/lib/i18n";
 import { AccountabilityCheckIn } from "@/components/accountability-check-in";
 import "@/features/home/lake-home.css";
 import "@/features/lake/scene.css";
+import "@/features/lake/continuity.css";
+import { isPlanningPage } from "@/features/lake/planning";
+import { Ask } from "@/features/lake/Scene";
+import { homeDaypart, useHomeClock } from "@/features/home/home-daypart";
 const LakeHome = lazy(() => import("@/features/lake/Home"));
 const LifeSpace = lazy(() => import("@/features/lake/LifeSpace"));
 
@@ -605,9 +609,10 @@ function AppContent() {
   const home = location === "/command-center" || location === "/home/tools";
   const conversation = location === "/talk";
   const space = location === "/dimensions" || location.startsWith("/wellness/");
-  const lakeReview = space || home || conversation || calendarShell ||
-    location === "/my-life" || location === "/my-plan" ||
-    location === "/weekly-review" || location === "/calendar/manage" || location === "/feed" || location === "/meal-prep";
+  const planning = isPlanningPage(location);
+  const daypart = homeDaypart(useHomeClock());
+  const immersive = space || home || conversation || planning;
+  const lakeReview = immersive || location === "/feed" || location === "/meal-prep";
   const [demoActive, setDemoActive] = useState(() => isDemoMode());
   const isOnline = useSyncExternalStore(subscribeToConnection, getConnectionState, () => true);
   const waitingForConnection = useIsMutating({ predicate: (mutation) => mutation.state.isPaused }) > 0;
@@ -623,7 +628,7 @@ function AppContent() {
   useEffect(()=>{
     if ((!mainExperience||!allowPrompts)&&tutorialState.isActive&&!tutorialState.explicit) cancelAutomatic();
   },[mainExperience,allowPrompts,tutorialState.isActive,tutorialState.explicit,cancelAutomatic]);
-  const showBottomNav = mainExperience && !space && !home && !conversation;
+  const showBottomNav = mainExperience && !immersive;
   const [identityPromptOwner, setIdentityPromptOwner] = useState<string | null>(null);
   const identitySurface = location === "/community" || location.startsWith("/community/");
   const canPromptIdentity = !!user && mainExperience && allowPrompts && !demoActive && identitySurface && !user.username;
@@ -707,7 +712,7 @@ function AppContent() {
   };
 
   return (
-    <div className={`app-shell${calendarShell || home || conversation || space ? " app-shell-bounded" : ""}${showBottomNav ? " app-shell-with-nav" : ""}${lakeReview ? " app-shell-lake-review" : ""}${home || space || conversation ? " dw-immersive" : ""}`}>
+    <div data-daypart={immersive ? daypart : undefined} className={`app-shell${calendarShell || home || conversation || space ? " app-shell-bounded" : ""}${showBottomNav ? " app-shell-with-nav" : ""}${lakeReview ? " app-shell-lake-review" : ""}${immersive ? " dw-immersive" : ""}${planning ? " dw-planning" : ""}`}>
       <a href="#main-content" className="skip-to-main">Skip to main content</a>
       {demoActive && <DemoModeBanner onExit={handleExitDemo} />}
       {!isOnline && (
@@ -747,6 +752,7 @@ function AppContent() {
           </PageErrorBoundary>
         </FirstRunGuard>
       </main>
+      {planning && mainExperience && <Ask key={location} context={calendarShell ? "my calendar" : location === "/day/start" ? "today" : location === "/weekly-review" ? "my week" : "my plan"} />}
       {showBottomNav && <BottomNav />}
     </div>
   );

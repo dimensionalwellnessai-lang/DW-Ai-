@@ -50,9 +50,9 @@ const TOUR_STEPS: TourStep[] = [
     id: "chat",
     title: "Talk to DW",
     description:
-      "Open DW to talk through a decision, plan an activity, or ask for help while you’re doing it.",
+      "Type any question in Ask DW. Use the plus to add material, or Choose support to change how DW helps.",
     icon: MessageCircle,
-    targetSelector: "[data-testid='nav-talk']",
+    targetSelector: "[data-testid='input-talk-message']",
     position: "top",
   },
   {
@@ -69,24 +69,25 @@ const TOUR_STEPS: TourStep[] = [
     description:
       "Open conversation history in DW to pick up a saved conversation. Your scheduled activities and their progress stay available in your plan.",
     icon: History,
-    position: "center",
+    targetSelector: "[data-testid='button-history']",
+    position: "bottom",
   },
   {
     id: "home",
     title: "Home",
     description:
-      "The orbit opens your life areas. Check what’s next or use Resume with DW when you have a saved guided session.",
+      "Open all eight dimensions here. Try Physical for Workouts, Food & Meals and your progress.",
     icon: TrendingUp,
-    targetSelector: "[data-testid='command-center-orbit']",
+    targetSelector: "[data-testid='home-dimensions']",
     position: "bottom",
   },
   {
     id: "calendar",
     title: "Calendar",
     description:
-      "Open a scheduled activity to review its details. When a guided session is available, Do this with DW lets you start from that activity.",
+      "Tap Today to open Calendar. Switch between Agenda, Day, Week, Month and Events without losing the date.",
     icon: Calendar,
-    targetSelector: "[data-testid='nav-calendar']",
+    targetSelector: "[data-testid='home-calendar']",
     position: "top",
   },
   {
@@ -95,7 +96,7 @@ const TOUR_STEPS: TourStep[] = [
     description:
       "Browse features by life area in the menu. Use Search at the top of Home to find a feature, quiet mode, or a saved task.",
     icon: Star,
-    targetSelector: "[data-testid='btn-menu']",
+    targetSelector: "[data-testid='home-menu']",
     position: "bottom",
   },
   {
@@ -272,13 +273,20 @@ export function InteractiveTour({ open, onComplete, onSkip }: InteractiveTourPro
     // Clear stale rect immediately so the previous step's highlight isn't shown
     setTargetRect(null);
     if (step?.targetSelector) {
-      const el = document.querySelector(step.targetSelector) as HTMLElement | null;
-      if (el) {
+      // Routes are lazy. Wait for the actual control before measuring it.
+      let timer: number;
+      const selector = step.targetSelector;
+      const focusTarget = () => {
+        const el = document.querySelector(selector);
+        if (!el) return;
+        observer.disconnect();
         el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
-        // Allow scroll to settle before measuring
-        const timer = setTimeout(updateTargetRect, 300);
-        return () => clearTimeout(timer);
-      }
+        timer = window.setTimeout(updateTargetRect, reduceMotion ? 0 : 300);
+      };
+      const observer = new MutationObserver(focusTarget);
+      observer.observe(document.getElementById("main-content") ?? document.body, { childList: true, subtree: true });
+      focusTarget();
+      return () => { observer.disconnect(); window.clearTimeout(timer); };
     }
     updateTargetRect();
   }, [open, currentStep, step?.targetSelector, updateTargetRect, location, reduceMotion]);
@@ -310,7 +318,7 @@ export function InteractiveTour({ open, onComplete, onSkip }: InteractiveTourPro
       : "/command-center";
     if (location !== destination) {
       setPendingStep({ index, route: destination });
-      setLocation(destination);
+      setLocation(destination, { replace: true });
       return;
     }
     setCurrentStep(index);

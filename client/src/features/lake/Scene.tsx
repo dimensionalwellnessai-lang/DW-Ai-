@@ -21,6 +21,7 @@ export function Toolbar({
   return (
     <header className="dw-bar">
       <button
+        data-testid={menu ? "home-menu" : undefined}
         aria-label={menu ? "Open menu" : "Back"}
         onClick={menu ?? (() => journey.back(fallback))}
       >
@@ -45,7 +46,7 @@ export function Ask({ context }: { context?: string }) {
           <Plus />
         </button>
         <button className="dw-ask" data-testid="home-ask-dw" onClick={() => nav.open("/talk")}>
-          Ask DW
+          Ask DW…
         </button>
         <button aria-label="Speak with DW" onClick={() => nav.open("/talk?voice=1")}>
           <AudioLines size={28} />

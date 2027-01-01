@@ -55,7 +55,7 @@ export default function Training({ area }: { area: string }) {
   const [sequence, edit] = useState<Move[]>(
     new URLSearchParams(useSearch()).has("short") ? ["mini"] : ["mini", "curl"]
   );
-  const [label, setLabel] = useState("");
+  const [label, setLabel] = useDevice("machine-name", "");
   const machine: Move | null = /chest press/i.test(label)
     ? "press"
     : /seated (cable )?row/i.test(label)
@@ -533,7 +533,7 @@ function Practice({
             {finish.isPending ? "Saving…" : "Finish & save"}
           </button>
         ) : (
-          <JourneyLink href="/login">Sign in for workout history</JourneyLink>
+          <JourneyLink href="/login?returnTo=%2Fwellness%2Fworkouts">Sign in for workout history</JourneyLink>
         )}
       </div>
       {finish.isError && (

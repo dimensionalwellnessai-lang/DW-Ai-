@@ -1,3 +1,4 @@
+import { useLocation } from "wouter";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ChevronRight, Search } from "lucide-react";
@@ -10,7 +11,35 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
 import { getRouteByPath, isRouteEnabled } from "@/routes/registry";
 
+const help: Record<string, [string, string]> = {
+  "/command-center": ["Home", "Swipe For you to resume something or choose Discover for fresh ideas. Today opens Calendar. Use the plus beside Ask DW to find chats."],
+  "/dimensions": ["Dimensions", "Choose a part of your life to open its tools. The eye takes you home."],
+  "/wellness/physical": ["Physical", "Open Workouts for movement and History, or Food & Meals for your kitchen, groceries and nutrition."],
+  "/wellness/workouts": ["Workouts", "Choose movements and start a session, or show DW a machine. Save for later to return to your sets."],
+  "/wellness/machine": ["Machines", "Enter a name or review a photo before sending it. Check the model against its own instructions first."],
+  "/wellness/practice": ["Practice", "Record each set as you go. Save for later to pause and resume your workout."],
+  "/wellness/food": ["Food & Meals", "Set dietary preferences first. Add ingredients from any part of your kitchen and check suggested swaps against the label."],
+  "/wellness/kitchen": ["Kitchen", "Choose Fridge, Pantry or Freezer. Add ingredients in each place to see meal ideas that use them together."],
+  "/wellness/recipe": ["Cooking", "Review ingredients first. Move between steps and use the timer with this view open."],
+  "/wellness/nutrition": ["Nutrition", "Search the ingredients of meals you’ve logged. Meals with missing ingredients cannot count toward a match."],
+  "/calendar": ["Calendar", "Choose a view to keep the same date. Events lets you search. Open an activity and use Back to return to your place."],
+  "/day/start": ["Today", "Review your next commitment or adjust the remaining day. A suggestion leaves your calendar unchanged."],
+  "/my-life": ["My Life", "Open Review for recorded outcomes, then select an activity to see what happened."],
+  "/weekly-review": ["Weekly Review", "Use your recorded week to reflect. Back takes you to the screen you came from."],
+};
+
 const destinations = [
+  { name:"Guided app tour",path:"/app-tour",terms:"help tutorial walkthrough"},
+  { name:"Adjust today",path:"/day/start?adjust=1",terms:"day changed reschedule plan energy"},
+  { name:"Weekly review",path:"/my-life?view=review",terms:"progress outcomes activities week"},
+  { name:"Kitchen inventory",path:"/wellness/kitchen",terms:"fridge freezer pantry meals"},
+  { name:"Ingredients, allergies & dietary preferences",path:"/wellness/diet",terms:"allergy vegan food settings"},
+  { name:"Compare products",path:"/wellness/compare",terms:"labels groceries prices"},
+  { name:"Groceries",path:"/wellness/groceries",terms:"shopping list"},
+  { name:"Nutrition",path:"/wellness/nutrition",terms:"log meal ingredients"},
+  { name:"Workout history",path:"/wellness/history",terms:"sessions sets progress"},
+  { name:"Show DW a machine",path:"/wellness/machine",terms:"camera workout equipment gym"},
+
   { name:"Chats",path:"/talk?chats=1",terms:"history conversations"},
   { name:"Explore all 8 dimensions",path:"/dimensions",terms:"wellness"},
   { name:"Physical",path:"/wellness/physical",terms:"movement health"},
@@ -40,6 +69,8 @@ interface SavedTaskResult {
 
 export function HomeSearch() {
   const { user } = useAuth();
+  const [location] = useLocation();
+  const guide = help[location];
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const searchText = query.trim();
@@ -79,7 +110,7 @@ export function HomeSearch() {
           <Search className="h-5 w-5" aria-hidden="true" />
         </button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[85dvh] overflow-y-auto overscroll-contain">
         <DialogHeader className="pr-8">
           <DialogTitle>Search DWAI</DialogTitle>
           <DialogDescription>
@@ -103,6 +134,13 @@ export function HomeSearch() {
             </Button>
           )}
         </form>
+        {guide && (!searchText || /^(help|tutorial|how to|guide)$/i.test(searchText)) && (
+          <details className="border-t pt-2 text-sm" key={location}>
+            <summary className="min-h-11 cursor-pointer py-3">How to use {guide[0]}</summary>
+            <p className="pb-2 leading-relaxed">{guide[1]}</p>
+            <JourneyLink href="/app-tour" className="underline inline-flex min-h-11 items-center" onClick={() => changeOpen(false)}>Open the app tour</JourneyLink>
+          </details>
+        )}
         {searchText && (
           <section aria-labelledby="search-destinations">
             <h2 className="text-sm font-semibold" id="search-destinations">Features and settings</h2>

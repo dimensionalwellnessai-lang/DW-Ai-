@@ -84,6 +84,11 @@ async function nav(name, path) {
     await page.waitForURL(url => url.pathname === path);
     return;
   }
+  if (name === "calendar" && await page.getByTestId("page-day-start").count()) {
+    await buttons("Back to Calendar").tap();
+    await page.waitForURL(url => url.pathname === path);
+    return;
+  }
   await page.getByTestId("nav-" + name).tap();
   await page.waitForURL(url => url.pathname === path);
   assert.equal(await page.getByTestId("nav-" + name).getAttribute("aria-current"), "page");
@@ -142,6 +147,18 @@ try {
 
   await nav("calendar", "/calendar");
   await visible(headings("Calendar"));
+  await page.getByTestId("calendar-view-agenda").focus();
+  for (const view of ["day","week","month","events","agenda"]) {
+    await page.keyboard.press("ArrowRight");
+    const tab = page.getByTestId("calendar-view-" + view);
+    await page.waitForURL(url => url.pathname === "/calendar" && url.searchParams.get("view") === view);
+    assert.equal(await tab.getAttribute("aria-selected"), "true");
+    assert.equal(await tab.evaluate(node => node === document.activeElement),true);
+    assert.equal(await page.getByRole("tab").count(), 5);
+  }
+  await buttons("Back to Home").tap();
+  await visible(page.getByTestId("home-calendar"));
+  await nav("calendar","/calendar");
   await buttons("Add event").tap();
   const composer = page.getByRole("dialog", { name: "Add event" });
   await composer.getByLabel("Title", { exact: true }).fill(workoutTitle);
@@ -286,7 +303,24 @@ try {
   await visible(page.getByRole("status").filter({ hasText: "Reported complete" }));
   await buttons("Back to My Life").tap();
   await visible(outcome);
-
+  const reflection = page.getByRole("link", { name: /What worked for you/ });
+  assert.equal(await reflection.getAttribute("href"),"/weekly-review");
+  await reflection.tap();
+  await visible(headings("Weekly Review"));
+  const thoughts = page.getByRole("textbox",{name:/What helped you make time/});
+  await visible(thoughts);
+  await page.getByTestId("guided-calendar-week").getByRole("listitem").filter({hasText: workoutTitle}).waitFor();
+  await thoughts.fill("I moved the session and kept it short.");
+  await capture("08-weekly-reflection");
+  await buttons("Continue in chat").tap();
+  await visible(page.getByTestId("input-talk-message"));
+  await page.waitForFunction(()=> document.querySelector('[data-testid="input-talk-message"]')?.value.includes("kept it short"));
+  assert.ok(!page.url().includes("kept"));
+  await buttons("Back").tap();
+  await visible(headings("Weekly Review"));
+  await page.getByTestId("button-back").tap();
+  await visible(outcome);
+  assert.equal(await outcome.count(), 1);
   await page.goto(origin.origin + "/my-plan?view=health");
   await page.getByText("Support preferences & quiet mode", { exact: true }).first().tap();
   await page.getByLabel("Quiet mode until I turn it off").check();
@@ -297,6 +331,7 @@ try {
   await visible(headings("Good morning"));
   await visible(links(/Library notes/));
   assert.equal((await api("/api/life-os/together/calendar-outcomes")).filter(row => row.status === "completed").length, 1);
+  await visible(links(/Quiet mode is on/));
   await capture("07-next-morning");
   await phone.setOffline(true);
   await visible(page.getByTestId("connection-status"));

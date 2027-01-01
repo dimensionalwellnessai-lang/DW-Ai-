@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Camera, SwitchCamera, Upload } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { JourneyLink } from "@/lib/journey-navigation";
+import { useBodyScanAvailability } from "@/hooks/use-body-scan-availability";
 import { useAuth } from "@/hooks/use-auth";
 import LocalPoseCoach from "@/components/local-pose-coach";
 import type { CoachedMove } from "@/lib/local-pose";
@@ -140,6 +142,8 @@ export function Scan({
   const [photo, set] = useState(""),
     [error, warn] = useState("");
   const { user } = useAuth();
+  // Image reading and body feedback share the same provider and local-only gate.
+  const vision = useBodyScanAvailability(!!user && !!photo);
   const query = useMutation({
     networkMode: "always",
     retry: false,
@@ -190,22 +194,41 @@ export function Scan({
         <>
           <img className="max-h-56 mx-auto rounded-xl" src={photo} alt="Review before sharing" />
           <small>
-            Only this frame goes to the AI service when you send it. Keep faces and personal details
-            out of view.
+            {query.data
+              ? "Review this reading against the original."
+              : !user
+                ? "This photo will be discarded when you leave."
+                : vision.fetchStatus === "paused"
+                  ? "Reconnect to check image reading or enter details manually."
+                  : vision.isPending
+                    ? "Checking image reading…"
+                    : vision.isError || !vision.data?.available
+                      ? "Image reading is unavailable. Discard this photo and enter the details manually."
+                      : "Only this frame goes to the AI service when you send it. Keep faces and personal details out of view."}
           </small>
           <div className="dw-actions">
-            {!query.data && (
-              <button
-                className="dw-primary"
-                disabled={!user || query.isPending}
-                onClick={() => query.mutate()}
+            {!user ? (
+              <JourneyLink
+                className="dw-chip"
+                href={"/login?returnTo=" + encodeURIComponent(window.location.pathname)}
               >
-                {query.isPending
-                  ? "Reading…"
-                  : user
-                    ? "Send photo to DW"
-                    : "Sign in for image reading"}
+                Sign in and select a new photo
+              </JourneyLink>
+            ) : vision.isError || vision.data?.available === false ? (
+              <button disabled={vision.isFetching} onClick={() => void vision.refetch()}>
+                Check again
               </button>
+            ) : (
+              vision.data?.available &&
+              !query.data && (
+                <button
+                  className="dw-primary"
+                  disabled={query.isPending}
+                  onClick={() => query.mutate()}
+                >
+                  {query.isPending ? "Reading…" : "Send photo to DW"}
+                </button>
+              )
             )}
             <button disabled={query.isPending} onClick={reset}>
               Discard

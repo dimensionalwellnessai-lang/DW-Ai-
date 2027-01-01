@@ -57,26 +57,39 @@ export default function Home() {
     ? []
     : (agenda.data?.items ?? [])
         .filter(
-          (i) => !i.taskCompleted && !i.allDay && Date.parse(i.end || i.start) > now.getTime()
+          (i) =>
+            !i.taskCompleted &&
+            !i.completed &&
+            !i.allDay &&
+            Date.parse(i.end || i.start) > now.getTime()
         )
         .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   const next = upcoming[0],
     minutes = next ? Math.ceil((Date.parse(next.start) - now.getTime()) / 60000) : 0;
+  const lookAhead = !!owner && agenda.isSuccess && !next && now.getHours() >= 22;
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
   const intro = next
     ? minutes > 0
-      ? /^leave for /i.test(next.title)
-        ? "You’ve got " + minutes + " min before you leave."
-        : next.title + " starts in " + minutes + " min."
+      ? minutes >= 90
+        ? "Your next commitment is at " + clock(new Date(next.start)) + "."
+        : /^leave for /i.test(next.title)
+          ? "You’ve got " + minutes + " min before you leave."
+          : "You’ve got " + minutes + " min until " + clock(new Date(next.start)) + "."
       : "Now · " + next.title
     : !owner
       ? "What would you like to do today?"
       : agenda.isError
         ? "I couldn’t check today’s schedule."
-        : agenda.isPending
-          ? "Checking your day…"
-          : quiet
-            ? "Here when you need me."
-            : "What would you like to make time for?";
+        : agenda.fetchStatus === "paused"
+          ? "Reconnect to check your schedule."
+          : agenda.isPending
+            ? "Checking your day…"
+            : quiet
+              ? "Here when you need me."
+              : lookAhead
+                ? "Want to look ahead to tomorrow?"
+                : "What would you like to make time for?";
   const name = (user?.firstName || user?.systemName || user?.username)?.trim().split(/\s+/)[0];
   const greet =
     part === "night" ? "Welcome back" : "Good " + (part === "midday" ? "afternoon" : part);
@@ -84,7 +97,7 @@ export default function Home() {
     greet,
     name,
     intro,
-    ...upcoming.slice(1, 5).map((i) => i.title + " at " + clock(new Date(i.start))),
+    ...upcoming.slice(0, 5).map((i) => i.title + " at " + clock(new Date(i.start))),
   ].join(". ");
   const [menu, setMenu] = useState(false),
     [all, setAll] = useState(false),
@@ -120,11 +133,13 @@ export default function Home() {
     {
       id: "transition",
       label: "Your upcoming day",
-      title: next?.title ?? "Shape your day",
+      title: next?.title ?? (lookAhead ? "Tomorrow’s agenda" : "Shape your day"),
       detail: next
         ? clock(new Date(next.start)) + " · Open your schedule"
-        : "Make room for what matters",
-      href: next ? target(next) : today,
+        : lookAhead
+          ? "See what’s ahead"
+          : "Make room for what matters",
+      href: next ? target(next) : lookAhead ? calendarViewHref("agenda", tomorrow) : today,
     },
     {
       id: session ? "resume" : "together",
@@ -239,12 +254,17 @@ export default function Home() {
     activeMealPlan: !!personal.meal,
   });
   function order(id: string) {
-    if (id === "practice" || id === "cook") return pin || (minutes > 0 && minutes <= 15) ? 0.5 : -1;
+    if (id === pin) return -4;
+    if (id === "transition" && next && minutes <= 15) return -3;
+    if (id === "resume") return -2;
+    if (id === "practice" || id === "cook") return -1;
     const index = ranked.findIndex((k) => k === id);
     return index < 0 ? 99 : index;
   }
   const personalSlides = quiet
-    ? choices.filter((x) => ["transition", "resume", "conversation"].includes(x.id))
+    ? choices
+        .filter((x) => ["transition", "resume", "conversation"].includes(x.id))
+        .sort((x, y) => order(x.id) - order(y.id))
     : choices
         .filter((x) => x.id !== "cosmic" || personal.cosmicEnabled)
         .sort((x, y) => order(x.id) - order(y.id));
@@ -278,7 +298,7 @@ export default function Home() {
               {greet}
               {name ? (
                 <>
-                  ,<br />
+                  , <br />
                   {name}.
                 </>
               ) : (
@@ -286,7 +306,13 @@ export default function Home() {
               )}
             </h1>
             <p>{intro}</p>
-            <ReadAloud text={briefing} label="Hear my briefing" />
+            {agenda.isError ? (
+              <button className="dw-read" onClick={() => void agenda.refetch()}>
+                Retry schedule
+              </button>
+            ) : (
+              <ReadAloud text={briefing} label="Hear my briefing" />
+            )}
           </div>
           <div className="dw-body">
             <div className="dw-views">
@@ -304,7 +330,14 @@ export default function Home() {
                 single
                 ownerId={owner}
                 key={label}
-                initializing={!!owner && (j.isPending || support.isPending || !discover&&t.isPending)}
+                firstCardPreference={
+                  discover
+                    ? null
+                    : (pin ?? (next && minutes <= 15 ? next.id : session ? "resume" : null))
+                }
+                initializing={
+                  !!owner && (j.isPending || support.isPending || (!discover && t.isPending))
+                }
                 testId={discover ? "discover-rail" : "home-dw-carousel"}
                 title={label}
               >
@@ -342,9 +375,10 @@ export default function Home() {
               </div>
             )}
             {discover && d.error && <button onClick={d.recheck}>{d.error} Retry</button>}
-            <JourneyLink href={today} className="dw-line">
+            <JourneyLink href={today} data-testid="home-calendar" className="dw-line">
               <h2>Today</h2>
               <span>
+                Calendar ·{" "}
                 {now.toLocaleDateString(undefined, {
                   weekday: "short",
                   month: "short",
@@ -367,12 +401,14 @@ export default function Home() {
                   <time>{clock(now)}</time>
                   <i />
                   <span>
-                    {owner && agenda.isSuccess ? "Plan the rest of today" : "Open your calendar"}
+                    {owner && agenda.isSuccess && part !== "night"
+                      ? "Plan the rest of today"
+                      : "Open your calendar"}
                   </span>
                 </JourneyLink>
               )}
             </div>
-            <JourneyLink href="/dimensions" className="dw-explore">
+            <JourneyLink href="/dimensions" data-testid="home-dimensions" className="dw-explore">
               <span className="dw-rays">
                 {[
                   "#9ae8e0",

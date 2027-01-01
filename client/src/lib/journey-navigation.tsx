@@ -78,7 +78,13 @@ export function useJourneyScroll(key: string, ref?: RefObject<HTMLElement | null
       }
     }
 
+    // A tap, keyboard activation or Back can unmount a view before the next
+    // animation frame dispatches its scroll event. Snapshot while it is visible.
+    scroll.addEventListener("click", remember, true);
     scroll.addEventListener("scroll", remember, { passive: true });
-    return () => scroll.removeEventListener("scroll", remember);
+    return () => {
+      scroll.removeEventListener("click", remember, true);
+      scroll.removeEventListener("scroll", remember);
+    };
   }, [key, ready, ref, initial]);
 }

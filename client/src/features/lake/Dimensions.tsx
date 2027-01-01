@@ -145,11 +145,10 @@ function Physical() {
   );
   const today = useScheduleAgenda(user?.id, calendarLocalDate(new Date()));
   const workout = today.data?.items.find(
-    (i) => Date.parse(i.end) > Date.now() && /workout|training|gym|strength/i.test(i.title)
+    (i) => !i.completed && !i.taskCompleted && Date.parse(i.end) > Date.now() && /workout|training|gym|strength/i.test(i.title)
   );
-  const [place, set] = useState<"home" | "gym">(
-    workout && /gym/i.test(workout.title) ? "gym" : "home"
-  );
+  const [chosenPlace, set] = useState<"home" | "gym">();
+  const place = chosenPlace ?? (workout && /gym/i.test(workout.title) ? "gym" : "home");
   const [short, trim] = useState(false);
   const active = sessions.rows.find((s) => s.status === "in_progress");
   const nextWorkout =
@@ -221,9 +220,12 @@ function Physical() {
       {(!user || sessions.isError || health.isError || !steps.length || !sleep.length) && (
         <small>
           {!user
-            ? "Sign in to see your recorded progress."
+            ? <JourneyLink className="underline" href="/login?returnTo=%2Fwellness%2Fphysical">Sign in to see your recorded progress.</JourneyLink>
             : sessions.isError || health.isError
-              ? "Some records couldn’t load."
+              ? <>Some records couldn’t load. <button className="min-h-11 underline" onClick={() => {
+                if (sessions.isError) void sessions.refetch();
+                if (health.isError) void health.refetch();
+              }}>Retry</button></>
               : "A dash means no reading yet. Totals use recorded days only."}
         </small>
       )}

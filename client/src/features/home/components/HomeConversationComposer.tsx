@@ -45,7 +45,7 @@ export function HomeConversationComposer({ owner }: { owner?: string }) {
             event.currentTarget.form?.requestSubmit();
           }
         }}
-        placeholder="Ask DW"
+        placeholder="Ask DW…"
         rows={text.length > 94 || text.includes("\n") ? 3 : 1}
         data-testid="home-ask-dw"
       />

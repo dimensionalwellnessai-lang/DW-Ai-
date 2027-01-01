@@ -109,7 +109,7 @@ function Timer({ until, start }: { until?: number; start: (end?: number) => void
   }, [until]);
   const left = until ? Math.max(0, Math.ceil((until - now) / 1000)) : 0;
   return (
-    <div className="dw-actions">
+    <div className="dw-timer">
       {until ? (
         <>
           <span role="timer">
@@ -119,7 +119,7 @@ function Timer({ until, start }: { until?: number; start: (end?: number) => void
         </>
       ) : (
         <>
-          <label className="max-w-24">
+          <label>
             Minutes
             <input
               type="number"
@@ -130,7 +130,7 @@ function Timer({ until, start }: { until?: number; start: (end?: number) => void
             />
           </label>
           <button
-            disabled={!(+minutes > 0 && +minutes <= 360)}
+            disabled={!(Number.isInteger(+minutes) && +minutes > 0 && +minutes <= 360)}
             onClick={() => {
               set(Date.now());
               start(Date.now() + 60000 * +minutes);
@@ -153,7 +153,7 @@ export default function Food({ area }: { area: string }) {
   const [k, save, failed] = useDevice<Kitchen>("kitchen", emptyKitchen);
   const [term, search] = useDevice("ingredient", "");
   const [products, changeProducts] = useDevice("products", [product, product]);
-  const [place, select] = useState<Place>("Fridge"),
+  const [place, select] = useDevice<Place>("kitchen-place", "Fridge"),
     [text, set] = useState(""),
     [note, say] = useState(""),
     [role, changeRole] = useState("Scramble");
@@ -163,6 +163,11 @@ export default function Food({ area }: { area: string }) {
   const [itemText, enter] = useState("");
   const [newName, name] = useState(""),
     [edit, swap] = useState(-1);
+  const login = (
+    <JourneyLink className="dw-chip" href={"/login?returnTo=" + encodeURIComponent(path(area))}>
+      Sign in to log
+    </JourneyLink>
+  );
   const profile = k.profiles[k.person],
     stock = places.flatMap((p) => k.stock[p]),
     recipe = k.recipe;
@@ -556,7 +561,11 @@ export default function Food({ area }: { area: string }) {
                   <button
                     onClick={() => {
                       patch({ saved: [recipe, ...k.saved.filter((r) => r.name !== recipe.name)] });
-                      say("Recipe saved on this device.");
+                      say(
+                        user
+                          ? "Recipe saved on this device."
+                          : "Saved in this tab for your guest session."
+                      );
                     }}
                   >
                     Save recipe
@@ -577,9 +586,11 @@ export default function Food({ area }: { area: string }) {
                         <button className="dw-primary" onClick={() => patch({ step: k.step + 1 })}>
                           Next step
                         </button>
+                      ) : !user ? (
+                        login
                       ) : (
                         <button
-                          disabled={!user || log.isPending || !!pendingMeal || !!logged}
+                          disabled={log.isPending || !!pendingMeal || !!logged}
                           onClick={() =>
                             log.mutate({
                               title: recipe.name,
@@ -589,11 +600,7 @@ export default function Food({ area }: { area: string }) {
                             })
                           }
                         >
-                          {!user
-                            ? "Sign in to log"
-                            : logged
-                              ? "Meal logged"
-                              : "I ate this · Log meal"}
+                          {logged ? "Meal logged" : "I ate this · Log meal"}
                         </button>
                       )}
                     </div>
@@ -863,26 +870,26 @@ export default function Food({ area }: { area: string }) {
                       onChange={(e) => enter(e.target.value)}
                       placeholder="Ingredients separated by commas"
                     />
-                    <button
-                      className="dw-primary"
-                      disabled={
-                        !user ||
-                        !!pendingMeal ||
-                        !text.trim() ||
-                        !list(itemText).length ||
-                        log.isPending
-                      }
-                      onClick={() =>
-                        log.mutate({
-                          title: text,
-                          items: list(itemText),
-                          requestId: crypto.randomUUID(),
-                          recipe: false,
-                        })
-                      }
-                    >
-                      {user ? "Log what I ate" : "Sign in to log"}
-                    </button>
+                    {!user ? (
+                      login
+                    ) : (
+                      <button
+                        className="dw-primary"
+                        disabled={
+                          !!pendingMeal || !text.trim() || !list(itemText).length || log.isPending
+                        }
+                        onClick={() =>
+                          log.mutate({
+                            title: text,
+                            items: list(itemText),
+                            requestId: crypto.randomUUID(),
+                            recipe: false,
+                          })
+                        }
+                      >
+                        Log what I ate
+                      </button>
+                    )}
                   </div>
                 </details>
               </>
@@ -1070,11 +1077,19 @@ export default function Food({ area }: { area: string }) {
       {log.isError && (
         <small role="alert">Couldn’t confirm that meal. Check your history before retrying.</small>
       )}
-      <small>
-        {user
-          ? "Kitchen profiles, inventory, cart and drafts stay on this device."
-          : "Guest kitchen changes last for this browser session."}
-      </small>
+      {user ? (
+        <small>Kitchen profiles, inventory, cart and drafts stay on this device.</small>
+      ) : (
+        <small>
+          Guest kitchen changes last until you close this tab.{" "}
+          <JourneyLink
+            className="underline"
+            href={"/login?returnTo=" + encodeURIComponent(path(area))}
+          >
+            Sign in or create an account
+          </JourneyLink>
+        </small>
+      )}
     </Scene>
   );
 }

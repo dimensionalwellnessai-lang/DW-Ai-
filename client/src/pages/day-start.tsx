@@ -9,6 +9,7 @@ import { useEffect } from "react";
 import { format } from "date-fns";
 import type { Goal } from "@shared/schema";
 import { calendarAgendaItemHref, calendarViewHref } from "@/lib/calendar-view";
+import { useSupportExperience } from "@/hooks/use-support-experience";
 import { useAuth } from "@/hooks/use-auth";
 import { useScheduleAgenda } from "@/hooks/use-life-projections";
 import { PageHeader } from "@/components/page-header";
@@ -31,6 +32,8 @@ export default function DayStartPage() {
   const context = useAssistantLaunch();
   const prefs = getVoicePreferences();
   const { user } = useAuth();
+  const support = useSupportExperience(user?.id);
+  const quiet = !!user && support.verified && support.quiet;
   const goals = useQuery<Goal[]>({ queryKey: ["/api/goals"], enabled: !!user, retry: false });
   const activeGoals = user ? (goals.data ?? []).filter(goal => goal.isActive === true).slice(0, 3) : [];
   const now = new Date();
@@ -108,7 +111,10 @@ export default function DayStartPage() {
             </ul>
           </details>
         )}
-        {!adjusting && <div className="flex flex-wrap gap-2">
+        {!adjusting && quiet && <JourneyLink className="dw-quiet" href="/my-plan?view=support">
+          Quiet mode is on <span>Manage <ChevronRight size={16} /></span>
+        </JourneyLink>}
+        {!adjusting && !quiet && <div className="flex flex-wrap gap-2">
           <Button className="min-h-11" onClick={() => journey.open(homeChatIntentHref(user?.id, "Help me think through my day."))} data-testid="button-start-chat">
             Plan with DW
           </Button>

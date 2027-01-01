@@ -1,3 +1,4 @@
+import { lakeKey } from "./guest-work";
 import { useState, useRef, useLayoutEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
@@ -34,7 +35,7 @@ export const lastWeek = (date: string) =>
   date >= calendarLocalDate(daysAgo(6)) && date <= calendarLocalDate(new Date());
 export function useDevice<T>(name: string, initial: T) {
   const { user } = useAuth();
-  const key = "dwai.lake.1:" + name + (user ? ":owner:" + encodeURIComponent(user.id) : ":guest");
+  const key = lakeKey(name, user?.id);
   type State = { key: string; value: T; failed: boolean };
   function read(): State {
     try {

@@ -1,4 +1,5 @@
-import { Link, useLocation } from "wouter";
+import { useLocation } from "wouter";
+import { JourneyLink as Link } from "@/lib/journey-navigation";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { SwipeableDrawer } from "@/components/swipeable-drawer";

@@ -23,7 +23,6 @@ import { PlanWeekStatus, DWWorkStatus } from "@/components/life-plan-status";
 import { SavedKnowledgeSearch } from "@/components/knowledge-center";
 import { LIFE_AREA_LINKS, ORBIT_MODULES, type LifeDestination } from "@/config/navigation";
 import { TogetherButton } from "@/components/together";
-import { DWOrb } from "@/components/dw-orb";
 import { TransformationEntry } from "@/components/transformation-entry";
 import { PageHeader } from "@/components/page-header";
 import { usePageMeta } from "@/hooks/use-page-meta";
@@ -148,18 +147,18 @@ export default function MyLifePage() {
     !hasPendingSuggestions && pendingSuggestions.some((s) => s.status === "deferred");
 
   return (
-    <div className="w-full pb-28 max-w-lg mx-auto">
-      <PageHeader title="Master Life Plan" showBack={false} />
+    <div className="w-full pb-8 max-w-[760px] mx-auto">
+      <PageHeader title="Master Life Plan" showBack={journey.hasOrigin} />
 
       <div className="px-4 space-y-5">
         <nav aria-label="Master Life Plan views" className="grid grid-cols-4 border-b border-border/70">
           {VIEWS.map(v => (
-            <Link key={v.id} href={v.id === "plan" ? "/my-life" : `/my-life?view=${v.id}`}
+            <JourneyLink key={v.id} href={v.id === "plan" ? "/my-life" : `/my-life?view=${v.id}`}
               aria-current={currentView === v.id ? "page" : undefined}
               data-testid={`master-plan-view-${v.id}`}
               className={cn("flex items-center justify-center text-center text-xs min-h-11 border-b-2 focus-visible:ring-2 focus-visible:ring-primary", currentView === v.id ? "border-primary text-primary font-semibold" : "border-transparent text-muted-foreground")}>
               {v.label}
-            </Link>
+            </JourneyLink>
           ))}
         </nav>
         {/* AI suggestions pending banner */}
@@ -225,7 +224,7 @@ export default function MyLifePage() {
         {currentView === "plan" && <>
           <section className="space-y-3 border-b border-border/70 pb-4">
             <div className="flex items-start gap-3">
-              <DWOrb size={64} state="idle" />
+
               <div className="min-w-0 flex-1 space-y-1">
                 <h2 className="lake-editorial-title text-[1.65rem]">Your direction</h2>
                 {typeof direction === "string" && direction.trim() ? (
@@ -240,7 +239,6 @@ export default function MyLifePage() {
             </div>
             <div className="flex flex-wrap items-center gap-2 [&>button]:min-h-11">
               <TogetherButton label="With DW" />
-              <Button size="sm" variant="ghost" className="min-h-11" onClick={() => journey.open("/talk")} aria-label="Ask DW anything">Ask DW</Button>
             </div>
           </section>
           <TransformationEntry source="plan" />
@@ -292,7 +290,7 @@ export default function MyLifePage() {
                 <div className="absolute inset-0 rounded-full border border-primary/30" />
                 <div className="absolute inset-2 rounded-full border border-primary/50" />
                 <div className="absolute inset-4 rounded-full border border-primary/70" />
-                <DWOrb size={35} state="idle" />
+
               </div>
               <div className="min-w-0 flex-1"><h2 className="text-sm font-semibold">Your life map</h2><p className="text-xs text-muted-foreground">Core · Expression · Creation</p></div>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -328,13 +326,13 @@ export default function MyLifePage() {
           </details>
         </section>}
         {currentView === "review" && <section className="space-y-4">
+          <h2 className="font-semibold text-base">This week</h2>
+          {user ? <PlanWeekStatus review summary /> : hasKnownSession && <PrivatePlanNotice href={signInHref}>Sign in to review your recorded outcomes and DW’s work.</PrivatePlanNotice>}
           <JourneyLink href={reviewHref} className="flex items-center gap-4 py-3 border-b border-border/60">
-            <DWOrb size={60} state="idle" />
-            <div className="space-y-1"><h2 className="font-semibold text-base">What actually worked?</h2><p className="text-sm text-muted-foreground">{reviewHref === "/weekly-review" ? "Weekly review" : "Progress"}</p></div>
+
+            <div className="space-y-1"><h2 className="font-semibold text-base">What worked for you?</h2><p className="text-sm text-muted-foreground">{reviewHref === "/weekly-review" ? "Weekly review" : "Progress"}</p></div>
             <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" aria-hidden="true" />
           </JourneyLink>
-          <h2 className="font-semibold text-base">My life</h2>
-          {user ? <PlanWeekStatus review summary /> : hasKnownSession && <PrivatePlanNotice href={signInHref}>Sign in to review your recorded outcomes and DW’s work.</PrivatePlanNotice>}
           <DestinationList items={REVIEW.filter(item => item.href === "/profile/progress" || item.href === "/journal")} />
           <h2 className="font-semibold text-base">DW’s responsibilities</h2>
           {user && <DWWorkStatus compact />}

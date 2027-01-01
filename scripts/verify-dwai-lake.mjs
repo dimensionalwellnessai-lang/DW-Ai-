@@ -167,7 +167,26 @@ try {
   await page.reload();
   await see("Meal logged");
   await page.getByText("Meal logged", { exact: true }).first().scrollIntoViewIfNeeded();
+  for (const width of [320, 390, 430, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    const timer = page.getByLabel("Minutes", { exact: true });
+    await timer.scrollIntoViewIfNeeded();
+    const lines = await timer.evaluate((input) => {
+      const range = document.createRange();
+      range.selectNodeContents(input.parentElement.firstChild);
+      return range.getClientRects().length;
+    });
+    assert.equal(lines, 1);
+    if (width === 320 && out) await page.screenshot({ path: join(out, "timer-narrow.png") });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await snap("saved-meal");
+  await click("Start timer");
+  await expect(page.getByRole("timer")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("timer")).toHaveText(/^\d+:\d\d$/);
+  await click("Clear timer");
+  await expect(page.getByLabel("Minutes", { exact: true })).toBeVisible();
   await go("/wellness/nutrition");
   await page.getByPlaceholder("e.g. soy lecithin").fill("banana");
   await see("1 matching");
@@ -195,7 +214,8 @@ try {
     if (new URL(request.url()).pathname === "/api/visual-reading") sends++;
   });
   await page.locator("input[type=file]").first().setInputFiles("client/public/icon-192.png");
-  await see("Send photo to DW");
+  await see("Image reading is unavailable");
+  await expect(page.getByText("Send photo to DW")).toHaveCount(0);
   assert.equal(sends, 0);
   await click("Discard");
   assert.equal(sends, 0);
@@ -228,7 +248,7 @@ try {
   await click("Years");
   await snap("history");
   await go("/talk");
-  await page.getByPlaceholder("Ask DW", { exact: true }).fill("Help me budget for my first home");
+  await page.getByPlaceholder("Ask DW…", { exact: true }).fill("Help me budget for my first home");
   await page.getByTestId("button-send-talk").click();
   await see("Review my budget");
   await click("Review my budget");
@@ -286,7 +306,7 @@ try {
     await page.getByLabel("Return home", { exact: true }).click();
     await expect(page.getByTestId("home-lake-scene")).toBeVisible();
   }
-  await page.setViewportSize({width:390,height:844});
+  await page.setViewportSize({ width: 390, height: 844 });
   const demoDay = new Date();
   for (const [hour, phase] of [
     [8, "morning"],
@@ -310,6 +330,21 @@ try {
     await snap(phase);
   }
   console.log("PASS morning, midday, evening and night lake assets");
+  await page.getByRole("group", { name: "For you cards" }).press("Home");
+  await click("Tomorrow’s agenda");
+  const tomorrow = new Date(demoDay);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const localDate = [
+    tomorrow.getFullYear(),
+    String(tomorrow.getMonth() + 1).padStart(2, "0"),
+    String(tomorrow.getDate()).padStart(2, "0"),
+  ].join("-");
+  await page.waitForURL(
+    (url) => url.pathname === "/calendar" && url.searchParams.get("date") === localDate
+  );
+  await page.getByRole("button", { name: "Back to Home" }).click();
+  await expect(page.getByTestId("home-lake-scene")).toBeVisible();
+  console.log("PASS empty late evening opens the next local date and Back returns Home");
 
   expect(errors).toEqual([]);
   console.log("PASS real client + compiled server + PostgreSQL");

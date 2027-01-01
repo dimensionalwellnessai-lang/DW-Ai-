@@ -13,6 +13,7 @@ import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { copySelectedGuestWork, guestChoices, type GuestGroup } from "@/features/lake/guest-work";
 import { getGuestMessageCount } from "@/lib/guest-storage";
 import { initializeDemoMode, DEMO_CREDENTIALS } from "@/lib/demo-mode";
 import { BRAND } from "@/config/brand";
@@ -83,6 +84,8 @@ export function LoginPage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const guestMessageCount = getGuestMessageCount();
+  const [availableGuestWork] = useState(guestChoices);
+  const [selection, select] = useState<GuestGroup[]>([]);
 
   const loginMutation = useMutation({
     mutationFn: async (data: { email: string; password: string; rememberMe?: boolean }) => {
@@ -135,16 +138,20 @@ export function LoginPage() {
         const errorData = await res.json();
         throw new Error(errorData.error || "Registration failed");
       }
-      return res.json();
+      return res.json() as Promise<{ user: { id: string } }>;
     },
-    onSuccess: async () => {
+    onSuccess: async (created) => {
       await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      const current = queryClient.getQueryData<{ user?: { id: string } }>(["/api/auth/me"]);
+      const copied = current?.user?.id && current.user.id === created.user?.id
+        ? copySelectedGuestWork(current.user.id, selection) : [];
       setShowDemoFallback(false);
       toast({
-        title: "Account created!",
-        description: getGuestMessageCount() > 0
-          ? "Your guest messages are still saved on this device."
-          : undefined,
+        title: "Account created",
+        description: copied.length < selection.length
+          ? "Some work couldn’t be copied. Your guest originals are still in this tab."
+          : copied.length ? "Your selections are available on this device. Guest chats stay separate."
+          : guestMessageCount || availableGuestWork.length ? "Guest work stays separate. Sign out in this tab to return to it." : undefined,
       });
       setLocation(safeReturnTo ?? "/welcome", { replace: !!safeReturnTo });
     },
@@ -241,7 +248,7 @@ export function LoginPage() {
             </div>
             <CardTitle className="text-2xl sm:text-3xl font-display">Welcome</CardTitle>
             <CardDescription className="font-body text-sm sm:text-base">
-              {guestMessageCount > 0 
+              {availableGuestWork.length ? "Signing in keeps guest work separate. Sign out in this tab to return to it." : guestMessageCount > 0
                 ? "Your guest messages stay on this device when you sign up."
                 : "Sign in to your account or create a new one"}
             </CardDescription>
@@ -376,13 +383,15 @@ export function LoginPage() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="register-password" className="text-sm sm:text-base">Password</Label>
+                    <p id="password-length" className="text-sm text-muted-foreground">Use at least 6 characters.</p>
                     <div className="relative">
                       <Input
                         id="register-password"
                         type={showRegisterPassword ? "text" : "password"}
                         value={registerData.password}
                         onChange={(e) => setRegisterData({ ...registerData, password: e.target.value })}
-                        placeholder="Choose a password (min 6 characters)"
+                        aria-describedby="password-length"
+                        placeholder="Choose a password"
                         required
                         className="h-10 sm:h-11 text-base pr-11"
                         data-testid="input-register-password"
@@ -422,6 +431,20 @@ export function LoginPage() {
                       </button>
                     </div>
                   </div>
+                  {!!availableGuestWork.length && (
+                    <fieldset className="space-y-2 rounded-xl border p-3 text-sm" disabled={registerMutation.isPending}>
+                      <legend className="px-1 font-medium">Keep guest work on this device?</legend>
+                      <p>Choose what to copy to your new profile here. Only select your own work. Guest originals stay in this tab until you close it.</p>
+                      {availableGuestWork.map(({ group, label }) => (
+                        <label key={group} className="flex items-center gap-3 min-h-11">
+                          <input type="checkbox" className="size-5 shrink-0" checked={selection.includes(group)}
+                            onChange={e => select(e.target.checked ? [...selection, group] : selection.filter(key => key !== group))}/>
+                          {label}
+                        </label>
+                      ))}
+                      <p className="text-muted-foreground">No upload. Chats, photos and timers stay separate.</p>
+                    </fieldset>
+                  )}
                   <div className="flex items-start gap-2 min-h-[44px]">
                     <Checkbox
                       id="terms"

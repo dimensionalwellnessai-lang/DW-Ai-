@@ -11,6 +11,7 @@
   max-width: none;
   background: transparent;
 }
+.dw-immersive,
 .dw-scene,
 .dw-chat {
   --background: 185 89% 10%;
@@ -26,6 +27,9 @@
   --tint: #ffd6c1;
   --hero: clamp(186px, 27dvh, 276px);
   --g: clamp(18px, 6vw, 36px);
+}
+.dw-scene,
+.dw-chat {
   color: var(--foam);
   background: var(--ink);
   font:
@@ -38,17 +42,20 @@
   flex: 1;
   min-height: 0;
 }
+[data-daypart="midday"].dw-immersive,
 [data-daypart="midday"].dw-scene,
 [data-daypart="midday"].dw-chat {
   --sky: url(/home-scene/midday.webp);
   --tint: #d3efef;
 }
+[data-daypart="evening"].dw-immersive,
 [data-daypart="evening"].dw-scene,
 [data-daypart="evening"].dw-chat {
   --sky: url(/home-scene/evening.webp);
   --tint: #633f52;
   --light: #fff6e9;
 }
+[data-daypart="night"].dw-immersive,
 [data-daypart="night"].dw-scene,
 [data-daypart="night"].dw-chat {
   --sky: url(/home-scene/night.webp);

@@ -56,8 +56,8 @@ const GUIDE_SECTIONS: GuideSection[] = [
     id: "command-center",
     title: "Home",
     icon: Target,
-    description: "See what’s next, open your life areas from the orbit, and choose when to resume.",
-    tips: ["Open your Master Life Plan from the orbit", "Find a feature or a saved task with Search", "Use Support & quiet mode to set your preferences"],
+    description: "See what’s next, browse Discover and choose when to resume.",
+    tips: ["Use View all under For you to open your Master Life Plan", "Find a feature or a saved task with Search", "Use Support & quiet mode to set your preferences"],
     path: "/command-center"
   },
   {
@@ -104,17 +104,17 @@ const GUIDE_SECTIONS: GuideSection[] = [
     id: "workout",
     title: "Workouts",
     icon: Dumbbell,
-    description: "AI-generated workout plans, video form guides, and recovery tracking.",
-    tips: ["Describe your fitness goals and get a custom plan", "Add workouts to your calendar", "Track recovery to avoid burnout"],
-    path: "/workout"
+    description: "Build a session with or without equipment and review your recorded progress.",
+    tips: ["Choose movements or identify a machine", "Start with DW or go at your own pace", "Log sets and review History"],
+    path: "/wellness/workouts"
   },
   {
     id: "meal-prep",
     title: "Meal Planning",
     icon: Utensils,
-    description: "AI-generated meal plans based on your goals, preferences, and budget.",
-    tips: ["Set dietary preferences for personalized results", "Add meal events to your calendar", "Budget-conscious options available"],
-    path: "/meal-prep"
+    description: "Put together meals from your kitchen, compare products and log what you ate.",
+    tips: ["Review allergies and dietary preferences", "Check ingredients in your fridge and pantry", "Use Groceries to compare prices and labels"],
+    path: "/wellness/food"
   },
   {
     id: "journal",

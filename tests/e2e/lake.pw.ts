@@ -33,6 +33,7 @@ test("lake, two views, eight dimensions, kitchen, machine practice and budget", 
     const p = url.pathname.slice(4);
     const sources: Record<string, unknown> = {
       "/csrf-token": { token: "local-test" },
+      "/body-scan/availability": { available: true },
       "/health-metrics": [],
       "/auth/me": { user },
       "/finance/budgets": [{ userId: "qa", category: "Dinner", monthlyLimit: 300, spent: 98 }],
@@ -210,7 +211,7 @@ test("lake, two views, eight dimensions, kitchen, machine practice and budget", 
   await click("Years");
   await snap("history");
   await go("/talk");
-  await page.getByPlaceholder("Ask DW", { exact: true }).fill("Help me budget for my first home");
+  await page.getByPlaceholder("Ask DW…", { exact: true }).fill("Help me budget for my first home");
   await page.getByTestId("button-send-talk").click();
   await see("Review my budget");
   await click("Review my budget");

@@ -1,3 +1,5 @@
+import { isPlanningPage } from "@/features/lake/planning";
+import { Brand } from "@/features/lake/Brand";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Menu, GraduationCap, Clock, History } from "lucide-react";
 import { NotificationBell } from "@/components/notification-panel";
@@ -58,7 +60,8 @@ export function PageHeader({
   title, subtitle, description, icon, showBack = true, backPath, backLabel = "Go back",
   replaceBack = false, placement = "fixed", rightContent, showSearch = !rightContent,
 }: PageHeaderProps) {
-  const [, setLocation] = useLocation();
+  const [path, setLocation] = useLocation();
+  const planning = isPlanningPage(path);
   const journey = useJourneyNavigation();
   const [menuOpen, setMenuOpen] = useState(false);
   const { menuOpen: navMenuOpen, toggleMenu, closeMenu } = useNavigationStore();
@@ -103,7 +106,7 @@ export function PageHeader({
   };
 
   const handleBack = () => {
-    if (journey.hasOrigin || backPath) {
+    if (planning || journey.hasOrigin || backPath) {
       journey.back(backPath ?? "/command-center", { replace: replaceBack });
     } else if (window.history.length > 1) {
       window.history.back();
@@ -131,7 +134,7 @@ export function PageHeader({
   return (
     <>
       <header
-        className={`dw-page-header flex items-center gap-1 py-1 ${placement === "flow" ? "shrink-0" : "page-header-fixed"}`}
+        className={planning ? "dw-plan-bar" : `dw-page-header flex items-center gap-1 py-1 ${placement === "flow" ? "shrink-0" : "page-header-fixed"}`}
         data-testid="page-header"
       >
         <div className="flex items-center">
@@ -159,18 +162,27 @@ export function PageHeader({
             <Menu className="size-5 text-foreground" aria-hidden="true" />
           </Button>
         </div>
-        <div className="flex flex-1 min-w-0 items-center gap-2">
+        {planning && <>
+          <Link href="/command-center" aria-label="Return home"><Brand /></Link>
+          <div className="flex items-center"><HomeSearch /><NotificationBell /></div>
+        </>}
+        {!planning && <div className="flex flex-1 min-w-0 items-center gap-2">
           {icon && <span aria-hidden="true" className="shrink-0">{icon}</span>}
           <div className="min-w-0">
             <h1 className="font-display truncate text-lg font-medium text-foreground" data-testid="text-page-title">{title}</h1>
             {(subtitle || description) && <p className="text-xs text-muted-foreground truncate" title={subtitle || description}>{subtitle || description}</p>}
           </div>
-        </div>
-        {showSearch && <HomeSearch />}
-        <NotificationBell />
-        {rightContent}
+        </div>}
+        {!planning && <>{showSearch && <HomeSearch />}<NotificationBell />{rightContent}</>}
       </header>
-      {placement === "fixed" && <div className="page-header-spacer" aria-hidden="true" />}
+      {planning && <div className="dw-plan-title">
+        <div>
+          <h1 data-testid="text-page-title">{title}</h1>
+          {(subtitle || description) && <p>{subtitle || description}</p>}
+        </div>
+        {rightContent}
+      </div>}
+      {!planning && placement === "fixed" && <div className="page-header-spacer" aria-hidden="true" />}
 
       {/* Use new navigation if feature flag is enabled */}
       {useNewNavigation ? (
